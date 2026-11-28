@@ -1,0 +1,15 @@
+# Quarantined unit suites (Signet #779, step C).
+# @forge (Governance Sentinel)
+#
+# A quarantined suite still runs and reports, but a failure of it does not fail the Sovereign run, and it is
+# not judged as a repeat flaker. Quarantine is a short, owned, dated exception, not a place to leave a flaky
+# suite: fix the suite and remove the entry. One entry per line:
+#     <suite file name> <owner> <#issue> <expiry YYYY-MM-DD> <reason>
+# The suite file name ends in .test.zsh and names a file directly under tests/unit/ (no path). Every field is
+# mandatory. An entry with a missing field, an issue not written #<number>, a date that is not YYYY-MM-DD, an
+# expiry date in the past (UTC), a suite that does not exist, or a suite listed twice is an error: the runner
+# refuses to start, so this list cannot rot silently. Blank lines and # comments are ignored.
+# Only unit suites can be named here. The Proof of Life is never quarantined: a Proof of Life that fails is a
+# defect in the core, not a flake (docs/development/testing.md, Flake policy).
+#
+# The list is empty: no suite is quarantined.

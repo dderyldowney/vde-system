@@ -50,6 +50,47 @@ if [[ -n "${VDE_FLAKE_RERUN:-}" ]]; then
 fi
 # One line per suite that failed and then passed: "<suite> (first run: exit code N)".
 typeset -a FLAKY_TESTS=()
+# The suite names of FLAKY_TESTS, for the repeat-flake check below.
+typeset -a FLAKY_NAMES=()
+
+# --- Repeat flakes and the quarantine (Signet #779, step C) -----------------------------------
+# A suite that is FLAKY in this run and was FLAKY in FLAKE_FAIL_THRESHOLD or more of the last FLAKE_WINDOW_RUNS runs
+# (this run counted from memory, the others from the history file) fails the run, until it is fixed (a run in
+# which it does not flake is not judged) or quarantined. The defaults equal FLAKE_WINDOW_RUNS and
+# FLAKE_FAIL_THRESHOLD in tests/test-policy.conf (pinned by tests/unit/testing-policy-wiring.test.zsh);
+# VDE_FLAKE_WINDOW_RUNS and VDE_FLAKE_FAIL_THRESHOLD override them with a whole number from 1 to 9999, and the
+# threshold may not exceed the window (such a pair could never fail). Only VDE_TEST_HISTORY_FILE=off skips the
+# check; a missing or unavailable history (no git, a fixture copy) leaves just this run to count.
+# tests/flaky-quarantine.txt lists "<suite> <owner> <#issue> <expiry YYYY-MM-DD> <reason>" per line. A quarantined
+# suite still runs and reports; its failure is shown as QUARANTINED and does not fail the run. An entry with a
+# missing field, a malformed issue or date, an expiry date in the past (UTC), or a suite that does not exist is an
+# error before anything runs. Only unit suites can be named, so the Proof of Life can never be quarantined.
+typeset -ri VDE_FLAKE_WINDOW_RUNS_DEFAULT=20
+typeset -ri VDE_FLAKE_FAIL_THRESHOLD_DEFAULT=3
+typeset -i FLAKE_WINDOW_RUNS=${VDE_FLAKE_WINDOW_RUNS_DEFAULT}
+typeset -i FLAKE_FAIL_THRESHOLD=${VDE_FLAKE_FAIL_THRESHOLD_DEFAULT}
+typeset _flake_var
+for _flake_var in VDE_FLAKE_WINDOW_RUNS VDE_FLAKE_FAIL_THRESHOLD; do
+    [[ -n "${(P)_flake_var:-}" ]] || continue
+    if [[ "${(P)_flake_var}" == <-> ]] && (( 10#${(P)_flake_var} >= 1 && ${#${(P)_flake_var}} <= 4 )); then
+        typeset -i "${_flake_var#VDE_}=10#${(P)_flake_var}"
+    else
+        print -u2 -r -- "ERROR: ${_flake_var} must be a whole number from 1 to 9999, not '${(P)_flake_var}'"
+        exit 2
+    fi
+done
+unset _flake_var
+if (( FLAKE_FAIL_THRESHOLD > FLAKE_WINDOW_RUNS )); then
+    print -u2 -r -- "ERROR: the flake threshold (${FLAKE_FAIL_THRESHOLD}) must not exceed the flake window (${FLAKE_WINDOW_RUNS} runs): such a pair could never fail"
+    exit 2
+fi
+typeset QUARANTINE_FILE="${VDE_ROOT_DIR}/tests/flaky-quarantine.txt"
+# suite -> "<owner> <#issue> <expiry> <reason...>"
+typeset -A QUARANTINE=()
+# 1 only while the unit suites run: a quarantine entry names a unit suite, never the integration suite.
+typeset -i QUARANTINE_ACTIVE=0
+# Quarantined suites that failed, and suites the repeat-flake check failed, for the summary.
+typeset -a QUARANTINED_FAILS=() REPEAT_FLAKERS=()
 
 # --- Run history (Signet #779, step B) --------------------------------------------------------
 # Every run appends one JSON line per suite, the moment the suite is reported, to an append-only local file in the
@@ -89,12 +130,12 @@ _vde_history_init() {
     HISTORY_RUN_ID="$(TZ=UTC strftime '%Y%m%dT%H%M%SZ' ${EPOCHSECONDS})-$$-${(l:5::0:)RANDOM}"
 }
 
-# _vde_history_note <suite> <pass|fail|flaky>: appends the suite's line and clears the accumulators.
-_vde_history_note() {
-    local name="${1//\\/\\\\}" flaky=false line
+# _vde_json_escape <string>: REPLY is the string as it is written inside a JSON string. JSON allows no raw control
+# character, so each one (a tab or a newline in a file name) becomes \u00XX and a suite is always exactly one
+# physical line. The history writer and the repeat-flake reader both use it, so a name always matches itself.
+_vde_json_escape() {
+    local name="${1//\\/\\\\}"
     name="${name//\"/\\\"}"
-    # JSON allows no raw control character in a string: each one (a tab or a newline in a file name) becomes \u00XX,
-    # so a suite is always exactly one physical line.
     if [[ "${name}" == *[[:cntrl:]]* ]]; then
         local -i cc
         for (( cc = 1; cc < 32; cc++ )); do
@@ -102,6 +143,14 @@ _vde_history_note() {
         done
         name="${name//${(#)127}/\\u007f}"
     fi
+    REPLY="${name}"
+}
+
+# _vde_history_note <suite> <pass|fail|flaky>: appends the suite's line and clears the accumulators.
+_vde_history_note() {
+    local flaky=false line name
+    _vde_json_escape "$1"
+    name="${REPLY}"
     [[ "$2" == flaky ]] && flaky=true
     if [[ -n "${HISTORY_FILE}" ]]; then
         line="{\"v\":1,\"run\":\"${HISTORY_RUN_ID}\",\"ts\":\"$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' ${EPOCHSECONDS})\",\"tree\":\"${HISTORY_TREE}\",\"dirty\":${HISTORY_DIRTY},\"suite\":\"${name}\",\"seconds\":$(vde_test_fmt1 "${HIST_SECS}"),\"containers\":\"${HIST_CONTAINERS:-n/a}\",\"result\":\"$2\",\"flaky\":${flaky}}"
@@ -214,8 +263,55 @@ discover_unit_tests() {
     return 0
 }
 
+# _vde_load_quarantine: reads tests/flaky-quarantine.txt into QUARANTINE with the same parser as the other suite lists
+# (a *.test.zsh name only, an existing suite, no duplicate, a reason), then checks the fields. The first error is
+# printed to stderr and returns 1.
+_vde_load_quarantine() {
+    local name today epoch
+    local -a w
+    QUARANTINE=()
+    _vde_read_suite_list "${QUARANTINE_FILE}" tests/flaky-quarantine.txt "quarantine entry" || return 1
+    today="$(TZ=UTC strftime '%Y-%m-%d' ${EPOCHSECONDS})"
+    for name in ${(k)SUITE_LIST_RESULT}; do
+        w=( ${=SUITE_LIST_RESULT[${name}]} )
+        if (( ${#w} < 4 )); then
+            echo "ERROR: ${name}: a quarantine entry needs <suite> <owner> <#issue> <expiry YYYY-MM-DD> <reason>" >&2
+            return 1
+        fi
+        if [[ "${w[2]}" != '#'<-> ]]; then
+            echo "ERROR: ${name}: the issue must be written #<number>, not '${w[2]}'" >&2
+            return 1
+        fi
+        if [[ "${w[3]}" != [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] ]]; then
+            echo "ERROR: ${name}: the expiry must be a date YYYY-MM-DD, not '${w[3]}'" >&2
+            return 1
+        fi
+        # A date that only looks like one (2026-02-31, 9999-99-99) would never expire: it must survive a round trip.
+        if ! epoch="$(TZ=UTC strftime -r '%Y-%m-%d' "${w[3]}" 2>/dev/null)" || [[ "$(TZ=UTC strftime '%Y-%m-%d' "${epoch}")" != "${w[3]}" ]]; then
+            echo "ERROR: ${name}: the expiry ${w[3]} is not a real calendar date" >&2
+            return 1
+        fi
+        if [[ "${w[3]}" < "${today}" ]]; then
+            echo "ERROR: ${name}: the quarantine expired on ${w[3]} (today is ${today} UTC); fix the suite or renew the entry with a new date" >&2
+            return 1
+        fi
+        if (( ${+UNIT_EXCLUDED[${name}]} )); then
+            echo "ERROR: ${name}: in tests/flaky-quarantine.txt and also excluded in tests/ci-unit-exclusions.txt (an excluded suite never runs, so it cannot be quarantined)" >&2
+            return 1
+        fi
+        # The reason reaches the CI log: no backslash or control character, so it can never be read as an escape.
+        if [[ "${SUITE_LIST_RESULT[${name}]}" == *\\* || "${SUITE_LIST_RESULT[${name}]}" == *[[:cntrl:]]* ]]; then
+            echo "ERROR: ${name}: a quarantine entry must not contain a backslash or a control character" >&2
+            return 1
+        fi
+        QUARANTINE[${name}]="${SUITE_LIST_RESULT[${name}]}"
+    done
+    return 0
+}
+
 if [[ "${1:-}" == --list ]]; then
     discover_unit_tests || exit 1
+    _vde_load_quarantine || exit 1
     for f in "${UNIT_TESTS[@]}"; do print -r -- "run  ${f:t}"; done
     for name in ${(ko)UNIT_EXCLUDED}; do print -r -- "skip ${name} :: ${UNIT_EXCLUDED[$name]}"; done
     exit 0
@@ -409,11 +505,21 @@ _vde_note_result() {
         echo -e "${YELLOW}⚠ ${1} FLAKY: failed (exit code: ${4}), then passed on the rerun (${3})${RESET}"
         ((TOTAL_PASSED++))
         FLAKY_TESTS+=("${1} (first run: exit code ${4})")
+        FLAKY_NAMES+=("${1}")
         _vde_history_note "${1}" flaky
     elif [[ ${2} -eq 0 ]]; then
         echo -e "${GREEN}✓ ${1} passed (${3})${RESET}"
         ((TOTAL_PASSED++))
         _vde_history_note "${1}" pass
+    elif (( QUARANTINE_ACTIVE && ${+QUARANTINE[${1}]} )); then
+        # Quarantined (#779): it ran and reports, and it does not fail the run.
+        if [[ -n "${4:-}" ]]; then
+            echo -e "${YELLOW}⚠ ${1} QUARANTINED: failed (exit code: ${4}) and failed again on the rerun (exit code: ${2}); not failing the run (${3})${RESET}"
+        else
+            echo -e "${YELLOW}⚠ ${1} QUARANTINED: failed (exit code: ${2}); not failing the run (${3})${RESET}"
+        fi
+        QUARANTINED_FAILS+=("${1} (${QUARANTINE[${1}]})")
+        _vde_history_note "${1}" fail
     elif [[ -n "${4:-}" ]]; then
         echo -e "${RED}✗ ${1} failed (exit code: ${4}) and failed again on the rerun (exit code: ${2}) (${3})${RESET}"
         ((TOTAL_FAILED++))
@@ -580,10 +686,13 @@ echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━�
 echo -e "${BLUE}${BOLD}  PHASE 1: Unit Tests${RESET}"
 echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 
+QUARANTINE_ACTIVE=1
+
 # Ensure test-tmp directory exists
 mkdir -p "${VDE_ROOT_DIR}/.test-tmp"
 
 discover_unit_tests || exit 1
+_vde_load_quarantine || exit 1
 for name in ${(ko)UNIT_EXCLUDED}; do
     echo -e "${YELLOW}⚠ Excluded from CI: ${name} :: ${UNIT_EXCLUDED[$name]}${RESET}"
 done
@@ -626,6 +735,8 @@ done
 echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 echo -e "${BLUE}${BOLD}  PHASE 2: Integration Tests (Sovereign-Safe)${RESET}"
 echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+
+QUARANTINE_ACTIVE=0
 
 # Only run integration tests that don't call docker run/start
 INTEGRATION_TESTS=(
@@ -670,6 +781,60 @@ fi
 # =============================================================================
 # SUITE TIMING + FINAL SUMMARY
 # =============================================================================
+# _vde_repeat_flake_gate: every suite that was FLAKY in this run is counted over this run (from memory) plus the
+# previous FLAKE_WINDOW_RUNS - 1 runs of the history file (newest first, this run's own lines skipped). At
+# FLAKE_FAIL_THRESHOLD flakes it fails the run, unless the suite is quarantined. Only VDE_TEST_HISTORY_FILE=off
+# skips the check; a history that is missing, unreadable or unavailable (no git, a fixture copy) leaves just this
+# run to count, so the check never silently passes a flake.
+_vde_repeat_flake_gate() {
+    local line name key esc r
+    local -a lines prev known=() flaked=()
+    local -i take=$(( FLAKE_WINDOW_RUNS * 400 )) got c
+    (( ${#FLAKY_NAMES} )) || return 0
+    [[ "${VDE_TEST_HISTORY_FILE:-}" == off ]] && return 0
+    # This run is counted from memory, never from the file, so a history that could not be written cannot hide it:
+    # the file supplies only the PREVIOUS runs, the FLAKE_WINDOW_RUNS - 1 newest run ids before this one (run ids
+    # start with the UTC start time, so they sort in time order however the suites of two runs interleave). The
+    # tail grows until it holds enough distinct runs or the whole file has been read, so the number of suites per
+    # run is not assumed.
+    if [[ -n "${HISTORY_FILE}" && -r "${HISTORY_FILE}" ]]; then
+        while true; do
+            known=(); flaked=()
+            lines=( "${(@f)$(tail -n ${take} -- "${HISTORY_FILE}" 2>/dev/null)}" )
+            got=${#lines}
+            for line in "${lines[@]}"; do
+                [[ "${line}" =~ '"run":"([^"]*)".*"suite":"(([^"\\]|\\.)*)".*"result":"([a-z]+)"' ]] || continue
+                [[ "${match[1]}" == "${HISTORY_RUN_ID}" ]] && continue
+                known+=( "${match[1]}" )
+                [[ "${match[4]}" == flaky ]] && flaked+=( "${match[1]}|${match[2]}" )
+            done
+            known=( ${(Ou)known} )
+            (( ${#known} >= FLAKE_WINDOW_RUNS - 1 || got < take )) && break
+            take=$(( take * 4 ))
+        done
+        prev=( ${known[1,FLAKE_WINDOW_RUNS - 1]} )
+    fi
+    for name in "${FLAKY_NAMES[@]}"; do
+        _vde_json_escape "${name}"
+        esc="${REPLY}"
+        c=1
+        for r in "${prev[@]}"; do
+            key="${r}|${esc}"
+            (( ${flaked[(Ie)${key}]} )) && c+=1
+        done
+        (( c >= FLAKE_FAIL_THRESHOLD )) || continue
+        if (( ${+QUARANTINE[${name}]} )); then
+            echo -e "${YELLOW}⚠ ${name} is a repeat flaker (${c} of the last $(( ${#prev} + 1 )) runs) but is quarantined: ${QUARANTINE[${name}]}${RESET}"
+        else
+            echo -e "${RED}✗ ${name} is a repeat flaker: FLAKY in ${c} of the last $(( ${#prev} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD}). Fix it, or quarantine it in tests/flaky-quarantine.txt with an owner, an issue and an expiry date.${RESET}"
+            ((TOTAL_FAILED++))
+            FAILED_TESTS+=("${name} [REPEAT FLAKE: ${c} of the last $(( ${#prev} + 1 )) runs]")
+            REPEAT_FLAKERS+=("${name}")
+        fi
+    done
+}
+_vde_repeat_flake_gate
+
 _vde_print_timing
 typeset -i timing_rc=0
 _vde_write_timing_file || timing_rc=1
@@ -678,6 +843,10 @@ echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━�
 echo -e "${BLUE}${BOLD}  VDE TEST SUMMARY${RESET}"
 echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 
+if (( ${#QUARANTINED_FAILS} )); then
+    echo -e "${YELLOW}${BOLD}WARNING: ${#QUARANTINED_FAILS} QUARANTINED suite(s) failed and are not failing the run. Each entry expires; fix the suite.${RESET}"
+    for flaky in "${QUARANTINED_FAILS[@]}"; do echo -e "${YELLOW}  QUARANTINED: ${flaky}${RESET}"; done
+fi
 if (( ${#FLAKY_TESTS} )); then
     echo -e "${YELLOW}${BOLD}WARNING: ${#FLAKY_TESTS} FLAKY suite(s): each failed, then passed on the rerun. A flaky test is a defect: fix it (docs/development/testing.md, Flake policy).${RESET}"
     for flaky in "${FLAKY_TESTS[@]}"; do echo -e "${YELLOW}  FLAKY: ${flaky}${RESET}"; done
