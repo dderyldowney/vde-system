@@ -55,11 +55,12 @@ typeset -a FLAKY_NAMES=()
 
 # --- Repeat flakes and the quarantine (Signet #779, step C) -----------------------------------
 # A suite that is FLAKY in this run and was FLAKY in FLAKE_FAIL_THRESHOLD or more of the last FLAKE_WINDOW_RUNS runs
-# of the history (this run included) fails the run, until it is fixed (a run in which it does not flake is not
-# judged) or quarantined. The defaults equal FLAKE_WINDOW_RUNS and FLAKE_FAIL_THRESHOLD in tests/test-policy.conf
-# (pinned by tests/unit/testing-policy-wiring.test.zsh); VDE_FLAKE_WINDOW_RUNS and VDE_FLAKE_FAIL_THRESHOLD
-# override them with a positive whole number. Without a history (VDE_TEST_HISTORY_FILE=off, a fixture copy) nothing
-# can be counted and the check is skipped.
+# (this run counted from memory, the others from the history file) fails the run, until it is fixed (a run in
+# which it does not flake is not judged) or quarantined. The defaults equal FLAKE_WINDOW_RUNS and
+# FLAKE_FAIL_THRESHOLD in tests/test-policy.conf (pinned by tests/unit/testing-policy-wiring.test.zsh);
+# VDE_FLAKE_WINDOW_RUNS and VDE_FLAKE_FAIL_THRESHOLD override them with a whole number from 1 to 9999, and the
+# threshold may not exceed the window (such a pair could never fail). Only VDE_TEST_HISTORY_FILE=off skips the
+# check; a missing or unavailable history (no git, a fixture copy) leaves just this run to count.
 # tests/flaky-quarantine.txt lists "<suite> <owner> <#issue> <expiry YYYY-MM-DD> <reason>" per line. A quarantined
 # suite still runs and reports; its failure is shown as QUARANTINED and does not fail the run. An entry with a
 # missing field, a malformed issue or date, an expiry date in the past (UTC), or a suite that does not exist is an
@@ -79,9 +80,15 @@ for _flake_var in VDE_FLAKE_WINDOW_RUNS VDE_FLAKE_FAIL_THRESHOLD; do
     fi
 done
 unset _flake_var
+if (( FLAKE_FAIL_THRESHOLD > FLAKE_WINDOW_RUNS )); then
+    print -u2 -r -- "ERROR: the flake threshold (${FLAKE_FAIL_THRESHOLD}) must not exceed the flake window (${FLAKE_WINDOW_RUNS} runs): such a pair could never fail"
+    exit 2
+fi
 typeset QUARANTINE_FILE="${VDE_ROOT_DIR}/tests/flaky-quarantine.txt"
 # suite -> "<owner> <#issue> <expiry> <reason...>"
 typeset -A QUARANTINE=()
+# 1 only while the unit suites run: a quarantine entry names a unit suite, never the integration suite.
+typeset -i QUARANTINE_ACTIVE=0
 # Quarantined suites that failed, and suites the repeat-flake check failed, for the summary.
 typeset -a QUARANTINED_FAILS=() REPEAT_FLAKERS=()
 
@@ -123,12 +130,12 @@ _vde_history_init() {
     HISTORY_RUN_ID="$(TZ=UTC strftime '%Y%m%dT%H%M%SZ' ${EPOCHSECONDS})-$$-${(l:5::0:)RANDOM}"
 }
 
-# _vde_history_note <suite> <pass|fail|flaky>: appends the suite's line and clears the accumulators.
-_vde_history_note() {
-    local name="${1//\\/\\\\}" flaky=false line
+# _vde_json_escape <string>: REPLY is the string as it is written inside a JSON string. JSON allows no raw control
+# character, so each one (a tab or a newline in a file name) becomes \u00XX and a suite is always exactly one
+# physical line. The history writer and the repeat-flake reader both use it, so a name always matches itself.
+_vde_json_escape() {
+    local name="${1//\\/\\\\}"
     name="${name//\"/\\\"}"
-    # JSON allows no raw control character in a string: each one (a tab or a newline in a file name) becomes \u00XX,
-    # so a suite is always exactly one physical line.
     if [[ "${name}" == *[[:cntrl:]]* ]]; then
         local -i cc
         for (( cc = 1; cc < 32; cc++ )); do
@@ -136,6 +143,14 @@ _vde_history_note() {
         done
         name="${name//${(#)127}/\\u007f}"
     fi
+    REPLY="${name}"
+}
+
+# _vde_history_note <suite> <pass|fail|flaky>: appends the suite's line and clears the accumulators.
+_vde_history_note() {
+    local flaky=false line name
+    _vde_json_escape "$1"
+    name="${REPLY}"
     [[ "$2" == flaky ]] && flaky=true
     if [[ -n "${HISTORY_FILE}" ]]; then
         line="{\"v\":1,\"run\":\"${HISTORY_RUN_ID}\",\"ts\":\"$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' ${EPOCHSECONDS})\",\"tree\":\"${HISTORY_TREE}\",\"dirty\":${HISTORY_DIRTY},\"suite\":\"${name}\",\"seconds\":$(vde_test_fmt1 "${HIST_SECS}"),\"containers\":\"${HIST_CONTAINERS:-n/a}\",\"result\":\"$2\",\"flaky\":${flaky}}"
@@ -278,6 +293,15 @@ _vde_load_quarantine() {
         fi
         if [[ "${w[3]}" < "${today}" ]]; then
             echo "ERROR: ${name}: the quarantine expired on ${w[3]} (today is ${today} UTC); fix the suite or renew the entry with a new date" >&2
+            return 1
+        fi
+        if (( ${+UNIT_EXCLUDED[${name}]} )); then
+            echo "ERROR: ${name}: in tests/flaky-quarantine.txt and also excluded in tests/ci-unit-exclusions.txt (an excluded suite never runs, so it cannot be quarantined)" >&2
+            return 1
+        fi
+        # The reason reaches the CI log: no backslash or control character, so it can never be read as an escape.
+        if [[ "${SUITE_LIST_RESULT[${name}]}" == *\\* || "${SUITE_LIST_RESULT[${name}]}" == *[[:cntrl:]]* ]]; then
+            echo "ERROR: ${name}: a quarantine entry must not contain a backslash or a control character" >&2
             return 1
         fi
         QUARANTINE[${name}]="${SUITE_LIST_RESULT[${name}]}"
@@ -487,7 +511,7 @@ _vde_note_result() {
         echo -e "${GREEN}✓ ${1} passed (${3})${RESET}"
         ((TOTAL_PASSED++))
         _vde_history_note "${1}" pass
-    elif (( ${+QUARANTINE[${1}]} )); then
+    elif (( QUARANTINE_ACTIVE && ${+QUARANTINE[${1}]} )); then
         # Quarantined (#779): it ran and reports, and it does not fail the run.
         if [[ -n "${4:-}" ]]; then
             echo -e "${YELLOW}⚠ ${1} QUARANTINED: failed (exit code: ${4}) and failed again on the rerun (exit code: ${2}); not failing the run (${3})${RESET}"
@@ -662,6 +686,8 @@ echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━�
 echo -e "${BLUE}${BOLD}  PHASE 1: Unit Tests${RESET}"
 echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 
+QUARANTINE_ACTIVE=1
+
 # Ensure test-tmp directory exists
 mkdir -p "${VDE_ROOT_DIR}/.test-tmp"
 
@@ -709,6 +735,8 @@ done
 echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 echo -e "${BLUE}${BOLD}  PHASE 2: Integration Tests (Sovereign-Safe)${RESET}"
 echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+
+QUARANTINE_ACTIVE=0
 
 # Only run integration tests that don't call docker run/start
 INTEGRATION_TESTS=(
@@ -759,35 +787,48 @@ fi
 # skips the check; a history that is missing, unreadable or unavailable (no git, a fixture copy) leaves just this
 # run to count, so the check never silently passes a flake.
 _vde_repeat_flake_gate() {
-    local line name n seen_run
-    local -a lines runs
-    local -A count=()
+    local line name key esc r
+    local -a lines prev known=() flaked=()
+    local -i take=$(( FLAKE_WINDOW_RUNS * 400 )) got c
     (( ${#FLAKY_NAMES} )) || return 0
     [[ "${VDE_TEST_HISTORY_FILE:-}" == off ]] && return 0
     # This run is counted from memory, never from the file, so a history that could not be written cannot hide it:
-    # the file supplies only the PREVIOUS runs (the last FLAKE_WINDOW_RUNS - 1 distinct run ids before this one).
+    # the file supplies only the PREVIOUS runs, the FLAKE_WINDOW_RUNS - 1 newest run ids before this one (run ids
+    # start with the UTC start time, so they sort in time order however the suites of two runs interleave). The
+    # tail grows until it holds enough distinct runs or the whole file has been read, so the number of suites per
+    # run is not assumed.
     if [[ -n "${HISTORY_FILE}" && -r "${HISTORY_FILE}" ]]; then
-        lines=( "${(@Oa)${(@f)$(tail -n $(( FLAKE_WINDOW_RUNS * 400 )) -- "${HISTORY_FILE}" 2>/dev/null)}}" )
-        for line in "${lines[@]}"; do
-            [[ "${line}" =~ '"run":"([^"]*)".*"suite":"([^"]*)".*"result":"([a-z]+)"' ]] || continue
-            seen_run="${match[1]}"
-            [[ "${seen_run}" == "${HISTORY_RUN_ID}" ]] && continue
-            if (( ${runs[(Ie)${seen_run}]} == 0 )); then
-                (( ${#runs} >= FLAKE_WINDOW_RUNS - 1 )) && break
-                runs+=( "${seen_run}" )
-            fi
-            [[ "${match[3]}" == flaky ]] && count[${match[2]}]=$(( ${count[${match[2]}]:-0} + 1 ))
+        while true; do
+            known=(); flaked=()
+            lines=( "${(@f)$(tail -n ${take} -- "${HISTORY_FILE}" 2>/dev/null)}" )
+            got=${#lines}
+            for line in "${lines[@]}"; do
+                [[ "${line}" =~ '"run":"([^"]*)".*"suite":"(([^"\\]|\\.)*)".*"result":"([a-z]+)"' ]] || continue
+                [[ "${match[1]}" == "${HISTORY_RUN_ID}" ]] && continue
+                known+=( "${match[1]}" )
+                [[ "${match[4]}" == flaky ]] && flaked+=( "${match[1]}|${match[2]}" )
+            done
+            known=( ${(Ou)known} )
+            (( ${#known} >= FLAKE_WINDOW_RUNS - 1 || got < take )) && break
+            take=$(( take * 4 ))
         done
+        prev=( ${known[1,FLAKE_WINDOW_RUNS - 1]} )
     fi
     for name in "${FLAKY_NAMES[@]}"; do
-        n=$(( ${count[${name}]:-0} + 1 ))
-        (( n >= FLAKE_FAIL_THRESHOLD )) || continue
+        _vde_json_escape "${name}"
+        esc="${REPLY}"
+        c=1
+        for r in "${prev[@]}"; do
+            key="${r}|${esc}"
+            (( ${flaked[(Ie)${key}]} )) && c+=1
+        done
+        (( c >= FLAKE_FAIL_THRESHOLD )) || continue
         if (( ${+QUARANTINE[${name}]} )); then
-            echo -e "${YELLOW}⚠ ${name} is a repeat flaker (${n} of the last $(( ${#runs} + 1 )) runs) but is quarantined: ${QUARANTINE[${name}]}${RESET}"
+            echo -e "${YELLOW}⚠ ${name} is a repeat flaker (${c} of the last $(( ${#prev} + 1 )) runs) but is quarantined: ${QUARANTINE[${name}]}${RESET}"
         else
-            echo -e "${RED}✗ ${name} is a repeat flaker: FLAKY in ${n} of the last $(( ${#runs} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD}). Fix it, or quarantine it in tests/flaky-quarantine.txt with an owner, an issue and an expiry date.${RESET}"
+            echo -e "${RED}✗ ${name} is a repeat flaker: FLAKY in ${c} of the last $(( ${#prev} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD}). Fix it, or quarantine it in tests/flaky-quarantine.txt with an owner, an issue and an expiry date.${RESET}"
             ((TOTAL_FAILED++))
-            FAILED_TESTS+=("${name} [REPEAT FLAKE: ${n} of the last $(( ${#runs} + 1 )) runs]")
+            FAILED_TESTS+=("${name} [REPEAT FLAKE: ${c} of the last $(( ${#prev} + 1 )) runs]")
             REPEAT_FLAKERS+=("${name}")
         fi
     done

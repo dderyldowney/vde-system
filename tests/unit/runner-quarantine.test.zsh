@@ -41,8 +41,9 @@ zmodload zsh/datetime
 #        flaker message, the FAILED entry [REPEAT FLAKE: 3 of the last 3 runs].
 #   R2   1 earlier flaky run + this = 2 < 3: rc 0, the FLAKY warning, no repeat flaker message.
 #   R3   3 earlier flaky runs but the suite passes cleanly this run: not judged, rc 0 ("until it is fixed").
-#   R4a  5 old flaky runs, VDE_FLAKE_WINDOW_RUNS=2: only this run and one earlier run are counted (2 < 3): rc 0.
-#   R4b  the same 5 old flaky runs with the default window: 6 of the last 6 runs: rc 1.
+#   R4a  4 old flaky runs and a clean run newer than them, threshold 2: VDE_FLAKE_WINDOW_RUNS=2 counts this run and the
+#        clean run only (1 < 2): rc 0; the same history with the default window (20) counts 5 of the last 6 runs: rc 1.
+#   R4b  5 old flaky runs with the default window and threshold: 6 of the last 6 runs: rc 1.
 #   R5   R1's history with the suite quarantined: rc 0, the "is a repeat flaker ... but is quarantined" warning.
 #   R6   VDE_FLAKE_FAIL_THRESHOLD=2 makes R2's history fail: rc 1.
 #   R7   VDE_TEST_HISTORY_FILE=off: the repeat check is skipped even though the suite is FLAKY: rc 0.
@@ -63,6 +64,20 @@ zmodload zsh/datetime
 #   R15  no history at all (VDE_TEST_HISTORY_FILE unset, a non-repo fixture, no history file anywhere), a fail-then-pass suite:
 #        (a) default threshold 3: rc 0, the FLAKY warning (1 < 3); (b) VDE_FLAKE_FAIL_THRESHOLD=1: rc 1, 'is a repeat flaker:
 #        FLAKY in 1 of the last 1 runs', the '[REPEAT FLAKE: 1 of the last 1 runs]' entry, and no history file created.
+#   T1   VDE_FLAKE_FAIL_THRESHOLD above VDE_FLAKE_WINDOW_RUNS exits 2 before any suite runs, the error names both numbers
+#        (window 2 alone, with the default threshold 3; window 5 with threshold 6); equal values (2/2, 5/5) are accepted: rc 0.
+#   E13  a suite in tests/flaky-quarantine.txt that is also in tests/ci-unit-exclusions.txt: exit 1, error names the suite.
+#   E14  a quarantine reason with a backslash, or with a control character (BEL, $'\a'): exit 1 each, error names the suite.
+#   E15  a quarantine reason with glob characters ([ab]?*): accepted, and the QUARANTINED summary shows it literally.
+#   I1   a quarantined unit suite named vm-lifecycle-integration.test.zsh does not mask the failing integration suite of that
+#        name (quarantine is unit-only): rc 1.
+#   G1   3 earlier runs of 3000 history lines each (9000 lines, more than the fixed tail W*400 = 8000 lines at the default
+#        window). The oldest is a flaky run beyond that tail, the middle one is flaky inside it, the newest is clean. The
+#        adaptive read finds both flaky runs: this run + 2 of the 3 previous = 3 of the last 4 runs: rc 1.
+#   G2   suites named q"t.test.zsh and b\s.test.zsh, their escaped names pre-seeded in 2 earlier flaky runs: both fail the run
+#        as repeat flakers (3 of the last 3 runs): rc 1, a REPEAT FLAKE entry for each.
+#   G3   the history appends R-003 (clean) before R-001 and R-002 (both flaky); window 3 counts the 2 newest run ids BY ID
+#        (R-003, R-002): 2 < 3: rc 0 (append order would count 3 and fail).
 
 # GIT_* scrub (Signet #656): the variables that select a repository would make the fixture write into the enclosing one.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TEMPLATE_DIR
@@ -90,9 +105,9 @@ SCRATCH="$(vde_test_env_dir)" && [[ -n "${SCRATCH}" ]] || exit 1
 SCRATCH="$(mktemp -d "${SCRATCH}/runner-quarantine.XXXXXX")" || exit 1
 trap 'rm -rf -- "${SCRATCH}"' EXIT
 
-# Dates for the expiry cases, computed from now in UTC: today is still valid, yesterday is not.
-typeset TODAY YESTERDAY
-TODAY="$(TZ=UTC strftime '%Y-%m-%d' ${EPOCHSECONDS})"
+# The expiry date of yesterday (UTC) for E4. Q0 computes today when its file is written, never at startup, so a run that
+# crosses UTC midnight cannot fail on a stale date. Yesterday computed at startup stays expired on any later run.
+typeset YESTERDAY
 YESTERDAY="$(TZ=UTC strftime '%Y-%m-%d' $(( EPOCHSECONDS - 86400 )))"
 
 # ---------------------------------------------------------------------------
@@ -352,6 +367,47 @@ run_par "${FIXE12V}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off
 has_line 'ok-q.test.zsh passed (' || WHYE12+=" 2096-02-29: no plain 'passed (' line"
 if [[ -z "${WHYE12}" ]]; then test_pass "E12 four non-calendar dates exit 1 with the error line, no suite ran; 2096-02-29 accepted, rc 0"; else test_fail "E12 the expiry must be a real calendar date" "${WHYE12# }"; fi
 
+test_start "E13 a suite both quarantined and excluded in tests/ci-unit-exclusions.txt: exit 1, error names the suite and both files, no suite runs"
+new_fixture e13 || exit 1
+typeset FIXE13="${SCRATCH}/e13"
+count_suite "${FIXE13}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
+print -r -- 'fl-flaky.test.zsh excluded from CI in this fixture' > "${FIXE13}/tests/ci-unit-exclusions.txt" || exit 1
+load_error_case "${FIXE13}" 'fl-flaky.test.zsh dderyl #5 2099-12-31 reason' fl-flaky.test.zsh 'also excluded in tests/ci-unit-exclusions.txt'
+if [[ -z "${FWHY}" ]]; then test_pass "E13 excluded and quarantined: exit 1, ERROR names fl-flaky.test.zsh and both files, no suite ran"; else test_fail "E13 an excluded suite cannot be quarantined" "${FWHY# }"; fi
+
+test_start "E14 a quarantine reason with a backslash, or with a control character (BEL): exit 1 each, error names the suite, no suite runs"
+typeset WHYE14='' FIXE14A FIXE14B
+new_fixture e14a || exit 1
+FIXE14A="${SCRATCH}/e14a"
+count_suite "${FIXE14A}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
+load_error_case "${FIXE14A}" 'fl-flaky.test.zsh dderyl #5 2099-12-31 a back\slash' fl-flaky.test.zsh 'must not contain a backslash or a control character'
+[[ -z "${FWHY}" ]] || WHYE14+=" backslash:${FWHY}"
+new_fixture e14b || exit 1
+FIXE14B="${SCRATCH}/e14b"
+count_suite "${FIXE14B}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
+load_error_case "${FIXE14B}" $'fl-flaky.test.zsh dderyl #5 2099-12-31 a bell\a here' fl-flaky.test.zsh 'must not contain a backslash or a control character'
+[[ -z "${FWHY}" ]] || WHYE14+=" BEL:${FWHY}"
+if [[ -z "${WHYE14}" ]]; then test_pass "E14 a backslash and a BEL in a reason each exit 1 with the error line, no suite ran"; else test_fail "E14 a reason with a backslash or a control character is a load error" "${WHYE14# }"; fi
+
+test_start "T1 VDE_FLAKE_FAIL_THRESHOLD above VDE_FLAKE_WINDOW_RUNS: exit 2 before any suite runs, the error names both numbers (window 2 alone with the default threshold 3; window 5 with threshold 6); equal values (2/2, 5/5) are accepted: rc 0"
+new_fixture t1 || exit 1
+typeset FIXT1="${SCRATCH}/t1"
+count_suite "${FIXT1}/tests/unit/ok-q.test.zsh" 0 0 || exit 1
+typeset WHYT1=''
+run_par "${FIXT1}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off VDE_FLAKE_WINDOW_RUNS=2
+[[ "${RC}" == 2 ]] || WHYT1+=" window 2 alone: rc=${RC}(want 2)"
+has_line 'ERROR: the flake threshold (3) must not exceed the flake window (2 runs): such a pair could never fail' || WHYT1+=" window 2 alone: no error line"
+no_suite_ran "${FIXT1}/state" || WHYT1+=" window 2 alone: a suite ran"
+run_par "${FIXT1}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off VDE_FLAKE_WINDOW_RUNS=5 VDE_FLAKE_FAIL_THRESHOLD=6
+[[ "${RC}" == 2 ]] || WHYT1+=" 5/6: rc=${RC}(want 2)"
+has_line 'ERROR: the flake threshold (6) must not exceed the flake window (5 runs): such a pair could never fail' || WHYT1+=" 5/6: no error line"
+no_suite_ran "${FIXT1}/state" || WHYT1+=" 5/6: a suite ran"
+run_par "${FIXT1}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off VDE_FLAKE_WINDOW_RUNS=2 VDE_FLAKE_FAIL_THRESHOLD=2
+[[ "${RC}" == 0 ]] || WHYT1+=" 2/2: rc=${RC}(want 0)"
+run_par "${FIXT1}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off VDE_FLAKE_WINDOW_RUNS=5 VDE_FLAKE_FAIL_THRESHOLD=5
+[[ "${RC}" == 0 ]] || WHYT1+=" 5/5: rc=${RC}(want 0)"
+if [[ -z "${WHYT1}" ]]; then test_pass "T1 threshold above window exits 2 (both pairs) before any suite runs; equal values accepted, rc 0"; else test_fail "T1 the threshold may not exceed the window" "${WHYT1# }"; fi
+
 # ---------------------------------------------------------------------------
 # Q0-Q2: a quarantined suite runs and reports; a failing one does not fail the run
 # ---------------------------------------------------------------------------
@@ -360,7 +416,8 @@ test_start "Q0 a valid file (comment, blank line, expiry today UTC) quarantines 
 new_fixture q0 || exit 1
 typeset FIXQ0="${SCRATCH}/q0"
 count_suite "${FIXQ0}/tests/unit/ok-q.test.zsh" 0 0 || exit 1
-print -r -- "# header comment" "" "ok-q.test.zsh dderyl #9 ${TODAY} passing, listed for the test of the file" > "${FIXQ0}/tests/flaky-quarantine.txt"
+typeset Q0TODAY="$(TZ=UTC strftime '%Y-%m-%d' ${EPOCHSECONDS})"
+print -r -- "# header comment" "" "ok-q.test.zsh dderyl #9 ${Q0TODAY} passing, listed for the test of the file" > "${FIXQ0}/tests/flaky-quarantine.txt"
 run_par "${FIXQ0}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${FIXQ0}/history.jsonl"
 typeset WHYQ0=''
 [[ "${RC}" == 0 ]] || WHYQ0+=" rc=${RC}(want 0)"
@@ -417,6 +474,32 @@ has_line 'ok-a.test.zsh passed (' || WHYQ2+=" ok-a has no plain pass line"
 has_line 'FAIL: ' && WHYQ2+=" a FAIL line is present"
 if [[ -z "${WHYQ2}" ]]; then test_pass "Q2 pool: QUARANTINED, rc 0, fl-bad 2 runs, ok-a 1 run"; else test_fail "Q2 a quarantined failure does not fail the run (pool)" "${WHYQ2# }"; fi
 
+test_start "E15 a quarantine reason with glob characters ([ab]?* and *): accepted, rc 0, and the QUARANTINED summary shows the reason literally (not expanded)"
+new_fixture e15 || exit 1
+typeset FIXE15="${SCRATCH}/e15"
+count_suite "${FIXE15}/tests/unit/fl-bad.test.zsh" 3 3 || exit 1
+print -r -- 'fl-bad.test.zsh dderyl #41 2099-12-31 known broken [ab]?* fixture' > "${FIXE15}/tests/flaky-quarantine.txt"
+run_par "${FIXE15}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off
+typeset WHYE15=''
+[[ "${RC}" == 0 ]] || WHYE15+=" rc=${RC}(want 0)"
+has_line 'fl-bad.test.zsh QUARANTINED: failed (exit code: 3) and failed again on the rerun (exit code: 3); not failing the run' || WHYE15+=" no QUARANTINED line"
+has_line '  QUARANTINED: fl-bad.test.zsh (dderyl #41 2099-12-31 known broken [ab]?* fixture)' || WHYE15+=" the reason is not shown literally ([ab]?*)"
+if [[ -z "${WHYE15}" ]]; then test_pass "E15 glob characters in a reason are accepted and shown literally, rc 0"; else test_fail "E15 a glob reason is literal text" "${WHYE15# }"; fi
+
+test_start "I1 a quarantined unit suite named vm-lifecycle-integration.test.zsh does not mask the failing integration suite of that name: rc 1 (quarantine is unit-only)"
+new_fixture i1 || exit 1
+typeset FIXI1="${SCRATCH}/i1"
+count_suite "${FIXI1}/tests/unit/vm-lifecycle-integration.test.zsh" 3 3 || exit 1
+print -l -- '#!/usr/bin/env zsh' 'exit 1' > "${FIXI1}/tests/integration/vm-lifecycle-integration.test.zsh" || exit 1
+chmod +x "${FIXI1}/tests/integration/vm-lifecycle-integration.test.zsh" || exit 1
+print -r -- 'vm-lifecycle-integration.test.zsh dderyl #41 2099-12-31 unit copy only' > "${FIXI1}/tests/flaky-quarantine.txt"
+run_par "${FIXI1}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off
+typeset WHYI1=''
+[[ "${RC}" == 1 ]] || WHYI1+=" rc=${RC}(want 1)"
+has_line 'vm-lifecycle-integration.test.zsh QUARANTINED: ' || WHYI1+=" the unit copy is not QUARANTINED"
+has_line 'vm-lifecycle-integration.test.zsh failed (exit code: 1)' || WHYI1+=" the integration suite did not fail"
+if [[ -z "${WHYI1}" ]]; then test_pass "I1 the unit quarantine does not mask the integration failure: rc 1"; else test_fail "I1 quarantine applies to unit suites only" "${WHYI1# }"; fi
+
 # ---------------------------------------------------------------------------
 # R1-R10: the repeat-flake gate, judged on a pre-seeded history
 # ---------------------------------------------------------------------------
@@ -449,12 +532,27 @@ has_line 'repeat flaker' && WHYR3+=" a repeat flaker message is present (a run t
 has_line 'FLAKY' && WHYR3+=" a FLAKY word is present"
 if [[ -z "${WHYR3}" ]]; then test_pass "R3 no flake this run: not judged, rc 0, plain pass"; else test_fail "R3 a repeat flaker that passes this run is not judged" "${WHYR3# }"; fi
 
-test_start "R4a serial, VDE_FLAKE_WINDOW_RUNS=2: 5 old flaky runs are outside the window (this run + 1 = 2 < 3): rc 0"
-rep_fixture r4a 7 0 5 || exit 1
-typeset FIXR4A="${FIXR}"
-run_par "${FIXR4A}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${FIXR4A}/history.jsonl" VDE_FLAKE_WINDOW_RUNS=2
+test_start "R4a serial, threshold 2: 4 old flaky runs, then a clean run (the newest). VDE_FLAKE_WINDOW_RUNS=2 counts this run and the clean run only (1 < 2): rc 0. The same history with the default window (20) counts 5 of the last 6 runs: rc 1"
+new_fixture r4a || exit 1
+typeset FIXR4A="${SCRATCH}/r4a"
+count_suite "${FIXR4A}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
+: > "${FIXR4A}/history.jsonl"
+typeset -i i4a
+for (( i4a = 1; i4a <= 4; i4a++ )); do
+    seed_flake "${FIXR4A}/history.jsonl" "S-r4a-${i4a}" fl-flaky.test.zsh flaky
+done
+seed_flake "${FIXR4A}/history.jsonl" S-r4a-5 fl-flaky.test.zsh pass
+new_fixture r4a-wide || exit 1
+typeset FIXR4W="${SCRATCH}/r4a-wide"
+count_suite "${FIXR4W}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
+cp "${FIXR4A}/history.jsonl" "${FIXR4W}/history.jsonl" || exit 1
+run_par "${FIXR4A}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${FIXR4A}/history.jsonl" VDE_FLAKE_WINDOW_RUNS=2 VDE_FLAKE_FAIL_THRESHOLD=2
 flaky_pass_findings
-if [[ -z "${FWHY}" ]]; then test_pass "R4a the old flakes outside a 2-run window are not counted: rc 0"; else test_fail "R4a flakes outside the window are not counted" "${FWHY# }"; fi
+typeset WHYR4A="${FWHY}"
+run_par "${FIXR4W}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${FIXR4W}/history.jsonl" VDE_FLAKE_FAIL_THRESHOLD=2
+repeat_fail_findings 5 6
+WHYR4A+="${FWHY}"
+if [[ -z "${WHYR4A}" ]]; then test_pass "R4a window 2 does not count the old flakes (rc 0); the default window does (rc 1, 5 of the last 6 runs)"; else test_fail "R4a flakes outside the window are not counted" "${WHYR4A# }"; fi
 
 test_start "R4b the same 5 old flaky runs with the default window (20): 6 of the last 6 runs: rc 1"
 rep_fixture r4b 7 0 5 || exit 1
@@ -611,6 +709,72 @@ repeat_fail_findings 1 1
 no_history_file "${FIXR15B}" || WHYR15+=" (b): a history file was created"
 
 if [[ -z "${WHYR15}" ]]; then test_pass "R15 no history: (a) threshold 3 rc 0 with FLAKY warning; (b) threshold 1 rc 1 as repeat flaker of 1 of the last 1 runs, no history file"; else test_fail "R15 with no history this run is still counted from memory" "${WHYR15# }"; fi
+
+# ---------------------------------------------------------------------------
+# G1-G3: the history reader. Histories are pre-seeded; the gate reads the tail adaptively, escapes names as the writer
+# does, and orders the previous runs by run id.
+# ---------------------------------------------------------------------------
+
+hist_json() {  # hist_json RUN SUITE RESULT -> REPLY: one history line in the exact schema (SUITE already JSON-escaped)
+    local fl=false
+    [[ "$3" == flaky ]] && fl=true
+    REPLY="{\"v\":1,\"run\":\"$1\",\"ts\":\"2026-11-01T10:00:00Z\",\"tree\":\"t\",\"dirty\":false,\"suite\":\"$2\",\"seconds\":1.0,\"containers\":\"n/a\",\"result\":\"$3\",\"flaky\":${fl}}"
+}
+
+test_start "G1 3 earlier runs of 3000 history lines each (9000 lines, more than the fixed tail W*400 = 8000 at the default window): the oldest is flaky beyond that tail, the middle one flaky inside it, the newest clean; the adaptive read finds both flaky runs: rc 1, 3 of the last 4 runs"
+new_fixture g1 || exit 1
+typeset FIXG1="${SCRATCH}/g1"
+count_suite "${FIXG1}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
+typeset -a gl=()
+typeset -i gi gk
+for gi in 1 2 3; do
+    if (( gi == 3 )); then hist_json "G-${gi}" fl-flaky.test.zsh pass; else hist_json "G-${gi}" fl-flaky.test.zsh flaky; fi
+    gl+=( "${REPLY}" )
+    for (( gk = 1; gk <= 2999; gk++ )); do
+        hist_json "G-${gi}" "filler-${gk}.test.zsh" pass
+        gl+=( "${REPLY}" )
+    done
+done
+print -rl -- "${gl[@]}" > "${FIXG1}/history.jsonl" || exit 1
+run_par "${FIXG1}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${FIXG1}/history.jsonl"
+repeat_fail_findings 3 4
+if [[ -z "${FWHY}" ]]; then test_pass "G1 the adaptive read counts the flaky run beyond the fixed tail: rc 1, 3 of the last 4 runs"; else test_fail "G1 the history read is not a fixed tail" "${FWHY# }"; fi
+
+test_start "G2 suites whose names hold a double quote (q\"t.test.zsh) and a backslash, their escaped names pre-seeded in 2 earlier flaky runs: both fail the run as repeat flakers (3 of the last 3 runs): rc 1, a REPEAT FLAKE entry for each"
+new_fixture g2 || exit 1
+typeset FIXG2="${SCRATCH}/g2"
+count_suite "${FIXG2}/tests/unit/q\"t.test.zsh" 7 0 || exit 1
+count_suite "${FIXG2}/tests/unit/b\\s.test.zsh" 7 0 || exit 1
+: > "${FIXG2}/history.jsonl"
+seed_flake "${FIXG2}/history.jsonl" G2-1 'q\"t.test.zsh' flaky
+seed_flake "${FIXG2}/history.jsonl" G2-1 'b\\s.test.zsh' flaky
+seed_flake "${FIXG2}/history.jsonl" G2-2 'q\"t.test.zsh' flaky
+seed_flake "${FIXG2}/history.jsonl" G2-2 'b\\s.test.zsh' flaky
+run_par "${FIXG2}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${FIXG2}/history.jsonl"
+typeset WHYG2=''
+typeset n2
+[[ "${RC}" == 1 ]] || WHYG2+=" rc=${RC}(want 1)"
+for n2 in 'q"t.test.zsh' 'b\s.test.zsh'; do
+    has_line "${n2} FLAKY: failed (exit code: 7), then passed on the rerun" || WHYG2+=" [${n2}] no FLAKY line"
+    has_line "${n2} is a repeat flaker: FLAKY in 3 of the last 3 runs" || WHYG2+=" [${n2}] no repeat flaker line"
+    has_line "${n2} [REPEAT FLAKE: 3 of the last 3 runs]" || WHYG2+=" [${n2}] no REPEAT FLAKE entry"
+done
+has_line 'FAIL: 2 test suites failed' || WHYG2+=" no 'FAIL: 2 test suites failed' line"
+if [[ -z "${WHYG2}" ]]; then test_pass "G2 escaped names match their earlier flaky lines: rc 1, both REPEAT FLAKE entries"; else test_fail "G2 names with a quote or a backslash match their own history lines" "${WHYG2# }"; fi
+
+test_start "G3 id order, not append order: the history appends R-003 (clean) before R-001 and R-002 (both flaky); window 3 counts the 2 newest run ids by id (R-003, R-002): 2 < 3, rc 0 with the FLAKY warning"
+new_fixture g3 || exit 1
+typeset FIXG3="${SCRATCH}/g3"
+count_suite "${FIXG3}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
+: > "${FIXG3}/history.jsonl"
+seed_flake "${FIXG3}/history.jsonl" R-003 fl-flaky.test.zsh pass
+seed_flake "${FIXG3}/history.jsonl" R-001 fl-flaky.test.zsh flaky
+seed_flake "${FIXG3}/history.jsonl" R-002 fl-flaky.test.zsh flaky
+run_par "${FIXG3}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${FIXG3}/history.jsonl" VDE_FLAKE_WINDOW_RUNS=3
+flaky_pass_findings
+typeset WHYG3="${FWHY}"
+has_line 'WARNING: 1 FLAKY suite(s)' || WHYG3+=" no FLAKY warning in the summary"
+if [[ -z "${WHYG3}" ]]; then test_pass "G3 the previous runs are ordered by run id: 2 of the last 3 runs, rc 0"; else test_fail "G3 the window is ordered by run id, not by append order" "${WHYG3# }"; fi
 
 # ---------------------------------------------------------------------------
 # R11: VDE_FLAKE_WINDOW_RUNS and VDE_FLAKE_FAIL_THRESHOLD must be whole numbers from 1 to 9999
