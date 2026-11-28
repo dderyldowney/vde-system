@@ -1,0 +1,662 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Unit Tests: the test report over the run history (Signet #779, step D): bin/vde-test-report.zsh
+#
+#   [--file PATH] [--runs N] [--top N] [--format text|json]
+#
+# Cases (hand-made history files under SCRATCH, expected numbers computed by hand below):
+#   S1  slowest suites: mean-descending rows, each with its mean, max and runs
+#   S2  flakiest suites: flaky and fail counts, a clean suite absent; 'none' when nothing flaked
+#   S3  run time trend: rows oldest first with seconds sums and flaky/fail counts; slower, faster, steady;
+#       fewer than 4 runs prints 'trend: not enough runs (need 4)'
+#   S4  window: --runs keeps the newest N run ids by id order, whatever the file order
+#   S5  malformed lines (garbage, a v:2 line, a truncated line, an extra field) are skipped and counted
+#   S5b suite names: only the JSON escapes are readable; \q, \x41, \u12 (short), \uZZZZ and a trailing lone backslash
+#       are each skipped and counted; the valid escapes \" \\ \/ \b \f \n \r \t \u0041 are each accepted as a record
+#   S6  an empty file and a missing default file print 'No test history yet' (exit 0); a missing --file exits 2
+#   S7  usage errors exit 2 with usage on stderr and nothing on stdout; -h exits 0
+#   S8  --top limits the table rows
+#   S9  json: one line, the exact shape, counts equal the text report's, escaped suite names kept
+#   S10 LC_ALL=en_DK.utf8 gives the same text output as LC_ALL=C (skips loudly without the locale)
+#   S11 the header counts the runs recorded on a dirty tree
+#   S12 the default file: VDE_TEST_HISTORY_FILE is honoured; 'off' is not a path; no crash
+#   S13 a suite name with $(...) and backticks is data: no command runs, the name prints literally
+#   S14 a 20 000-line history finishes within 20 s (a generous sanity bound)
+
+typeset ROOT="${0:A:h:h:h}"
+typeset REPORT="${ROOT}/bin/vde-test-report.zsh"
+typeset -r TREE=0123456789abcdef0123456789abcdef01234567
+typeset -r R1=20261101T100000Z-100-00001 R2=20261102T100000Z-200-00001 R3=20261103T100000Z-300-00001 \
+    R4=20261104T100000Z-400-00001 R5=20261105T100000Z-500-00001
+typeset -r TS1=2026-11-01T10:00:00Z TS2=2026-11-02T10:00:00Z TS3=2026-11-03T10:00:00Z \
+    TS4=2026-11-04T10:00:00Z TS5=2026-11-05T10:00:00Z
+typeset -g OUT='' ERR='' RC=0 REP_CWD='' SEC='' SEC_FOUND='' ROW='' REASON='' WHY='' UWHY=''
+typeset -ga REP_EXTRA=() ORD=() INTS=()
+typeset TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+# not ((x++)): that returns 1 when x was 0 and would trip the `&& pass || fail` pattern
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+
+# finish_case PASS-MESSAGE FAIL-NAME: the case passes when WHY is empty
+finish_case() {
+    if [[ -z "${WHY}" ]]; then
+        test_pass "$1"
+    else
+        test_fail "$2" "${WHY# }"
+    fi
+    WHY=''
+}
+
+if [[ ! -x "${REPORT}" ]]; then
+    test_start "the report script exists and is executable (bin/vde-test-report.zsh)"
+    test_fail "bin/vde-test-report.zsh" "missing or not executable; no case ran"
+    print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+    exit 1
+fi
+
+typeset SCRATCH
+SCRATCH="$(vde_test_env_dir)" && [[ -n "${SCRATCH}" ]] || exit 1
+SCRATCH="$(mktemp -d "${SCRATCH}/test-report.XXXXXX")" || exit 1
+trap 'rm -rf -- "${SCRATCH}"' EXIT
+mkdir -p "${SCRATCH}/home" || exit 1
+
+# ---------------------------------------------------------------------------
+# Harness
+# ---------------------------------------------------------------------------
+
+mkl() {  # mkl RUN TS SUITE SECONDS RESULT [DIRTY]: one history line in the v1 shape (the suite text is written verbatim)
+    local fl=false
+    [[ "$5" == flaky ]] && fl=true
+    print -r -- "{\"v\":1,\"run\":\"$1\",\"ts\":\"$2\",\"tree\":\"${TREE}\",\"dirty\":${6:-false},\"suite\":\"$3\",\"seconds\":$4,\"containers\":\"n/a\",\"result\":\"$5\",\"flaky\":${fl}}"
+}
+
+wfile() {  # wfile PATH LINE...: write the lines to PATH, one per line
+    print -r -l -- "${@:2}" > "$1"
+}
+
+run_rep() {  # run_rep ARGS...: run the report in REP_CWD (default SCRATCH) with a clean environment -> OUT, ERR, RC
+    ( cd -- "${REP_CWD:-${SCRATCH}}" && env -i HOME="${SCRATCH}/home" PATH="${PATH}" LC_ALL=C \
+        "${REP_EXTRA[@]}" zsh "${REPORT}" "$@" ) > "${SCRATCH}/cap.out" 2> "${SCRATCH}/cap.err"
+    RC=$?
+    OUT="$(<"${SCRATCH}/cap.out")"
+    ERR="$(<"${SCRATCH}/cap.err")"
+}
+
+section_of() {  # section_of START END -> SEC: the OUT lines after the line holding START, up to the line holding END (END empty: to the end); SEC_FOUND when START is present
+    local line
+    local -i on=0
+    SEC=''
+    SEC_FOUND=''
+    for line in "${(@f)OUT}"; do
+        if (( on == 0 )); then
+            if [[ "${line}" == *"$1"* ]]; then
+                on=1
+                SEC_FOUND=1
+            fi
+            continue
+        fi
+        if [[ -n "$2" && "${line}" == *"$2"* ]]; then break; fi
+        SEC+="${line}"$'\n'
+    done
+}
+
+order_in() {  # order_in TEXT NAME... -> ORD: the NAMEs in the order of their first line in TEXT (absent NAMEs are left out)
+    local line n
+    ORD=()
+    for line in "${(@f)1}"; do
+        for n in "${@:2}"; do
+            [[ "${line}" == *"${n}"* ]] || continue
+            (( ${ORD[(Ie)${n}]} == 0 )) && ORD+=( "${n}" )
+        done
+    done
+}
+
+row_of() {  # row_of TEXT NAME -> ROW: the first line of TEXT that holds NAME; status 1 when there is none
+    local line
+    ROW=''
+    for line in "${(@f)1}"; do
+        if [[ "${line}" == *"$2"* ]]; then
+            ROW="${line}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+ints_of() {  # ints_of TEXT -> INTS: the whole-number tokens of TEXT, numerically sorted (tokens with letters and decimals are skipped)
+    local tok t
+    INTS=()
+    for tok in ${=1}; do
+        [[ "${tok}" == *[[:alpha:]]* ]] && continue
+        t="${tok//[^0-9.]/}"
+        [[ -n "${t}" && "${t}" != *[^0-9]* ]] && INTS+=( "${t}" )
+    done
+    INTS=( ${(n)INTS} )
+}
+
+row_reason() {  # row_reason TEXT NAME "DECIMALS" "INTS" -> REASON: empty when NAME's row holds every DECIMAL and exactly the sorted whole numbers INTS
+    local d
+    REASON=''
+    if ! row_of "$1" "$2"; then
+        REASON=" ${2}: no row"
+        return 0
+    fi
+    for d in ${=3}; do
+        [[ "${ROW}" == *"${d}"* ]] || REASON+=" ${2}: row lacks ${d}"
+    done
+    ints_of "${ROW}"
+    [[ "${INTS[*]}" == "${4}" ]] || REASON+=" ${2}: whole numbers [${INTS[*]}](want [${4}])"
+}
+
+usage_case() {  # usage_case ARGS...: a usage error: exit 2, nothing on stdout, usage on stderr -> UWHY
+    run_rep "$@"
+    UWHY=''
+    [[ "${RC}" == 2 ]] || UWHY+=" rc=${RC}(want 2)"
+    [[ -z "${OUT}" ]] || UWHY+=" stdout is not empty"
+    [[ "${(L)ERR}" == *usage* ]] || UWHY+=" no usage on stderr"
+}
+
+typeset LOC_PROBE=''
+LOC_PROBE="$(LC_ALL=en_DK.utf8 zsh -c 'printf "%.1f" 1.5' 2>/dev/null)"
+
+# ---------------------------------------------------------------------------
+# S1: slowest suites: mean-descending rows; mean, max and runs
+#   slow-a: 1.0, 3.0 -> mean 2.0 max 3.0 runs 2
+#   slow-b: 5.0, 6.0 -> mean 5.5 max 6.0 runs 2
+#   fast-c: 0.5, 0.5 -> mean 0.5 max 0.5 runs 2
+# ---------------------------------------------------------------------------
+
+test_start "S1 slowest suites: rows in mean order (slow-b, slow-a, fast-c); each row holds its mean, max and runs"
+typeset F1="${SCRATCH}/s1.jsonl"
+wfile "${F1}" \
+    "$(mkl "${R1}" "${TS1}" slow-a.test.zsh 1.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" slow-a.test.zsh 3.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" slow-b.test.zsh 5.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" slow-b.test.zsh 6.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" fast-c.test.zsh 0.5 pass)" \
+    "$(mkl "${R2}" "${TS2}" fast-c.test.zsh 0.5 pass)"
+run_rep --file "${F1}"
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+section_of 'SLOWEST SUITES' 'FLAKIEST SUITES'
+[[ -n "${SEC_FOUND}" ]] || WHY+=" no SLOWEST SUITES heading"
+order_in "${SEC}" slow-a.test.zsh slow-b.test.zsh fast-c.test.zsh
+[[ "${ORD[*]}" == 'slow-b.test.zsh slow-a.test.zsh fast-c.test.zsh' ]] || WHY+=" row order=[${ORD[*]}]"
+row_reason "${SEC}" slow-b.test.zsh '5.5 6.0' '2'; WHY+="${REASON}"
+row_reason "${SEC}" slow-a.test.zsh '2.0 3.0' '2'; WHY+="${REASON}"
+row_reason "${SEC}" fast-c.test.zsh '0.5' '2'; WHY+="${REASON}"
+finish_case "S1 slowest: slow-b (mean 5.5, max 6.0, runs 2), slow-a (2.0, 3.0, 2), fast-c (0.5, 0.5, 2), in that order" \
+    "S1 slowest suites"
+
+# ---------------------------------------------------------------------------
+# S2: flakiest suites: flaky and fail counts; a clean suite is absent; 'none' when nothing flaked
+#   flk-x: flaky, flaky, pass    -> flaky 2 fail 0 runs 3
+#   bad-y: fail, fail, pass      -> flaky 0 fail 2 runs 3
+#   mix-z: flaky, fail, fail     -> flaky 1 fail 2 runs 3
+#   clean-w: pass, pass, pass    -> absent
+# ---------------------------------------------------------------------------
+
+test_start "S2 flakiest suites: flaky and fail counts per suite; a clean suite is absent from the table"
+typeset F2="${SCRATCH}/s2.jsonl"
+wfile "${F2}" \
+    "$(mkl "${R1}" "${TS1}" flk-x.test.zsh 1.0 flaky)" \
+    "$(mkl "${R2}" "${TS2}" flk-x.test.zsh 1.0 flaky)" \
+    "$(mkl "${R3}" "${TS3}" flk-x.test.zsh 1.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" bad-y.test.zsh 1.0 fail)" \
+    "$(mkl "${R2}" "${TS2}" bad-y.test.zsh 1.0 fail)" \
+    "$(mkl "${R3}" "${TS3}" bad-y.test.zsh 1.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" mix-z.test.zsh 1.0 flaky)" \
+    "$(mkl "${R2}" "${TS2}" mix-z.test.zsh 1.0 fail)" \
+    "$(mkl "${R3}" "${TS3}" mix-z.test.zsh 1.0 fail)" \
+    "$(mkl "${R1}" "${TS1}" clean-w.test.zsh 1.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" clean-w.test.zsh 1.0 pass)" \
+    "$(mkl "${R3}" "${TS3}" clean-w.test.zsh 1.0 pass)"
+run_rep --file "${F2}"
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+section_of 'FLAKIEST SUITES' 'RUN TIME TREND'
+[[ -n "${SEC_FOUND}" ]] || WHY+=" no FLAKIEST SUITES heading"
+row_reason "${SEC}" flk-x.test.zsh '' '0 2 3'; WHY+="${REASON}"
+row_reason "${SEC}" bad-y.test.zsh '' '0 2 3'; WHY+="${REASON}"
+row_reason "${SEC}" mix-z.test.zsh '' '1 2 3'; WHY+="${REASON}"
+[[ "${SEC}" != *clean-w* ]] || WHY+=" clean-w is in the FLAKIEST table"
+finish_case "S2 flakiest: flk-x (flaky 2, fail 0), bad-y (0, 2), mix-z (1, 2) with runs 3; clean-w absent" \
+    "S2 flakiest suites"
+
+test_start "S2b flakiest suites: nothing flaked or failed -> 'none' in the FLAKIEST table"
+typeset F2B="${SCRATCH}/s2b.jsonl"
+wfile "${F2B}" \
+    "$(mkl "${R1}" "${TS1}" clean-w.test.zsh 1.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" clean-w.test.zsh 1.0 pass)"
+run_rep --file "${F2B}"
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+section_of 'FLAKIEST SUITES' 'RUN TIME TREND'
+[[ "${SEC}" == *none* ]] || WHY+=" no 'none' in the FLAKIEST table"
+[[ "${SEC}" != *clean-w* ]] || WHY+=" clean-w is in the FLAKIEST table"
+finish_case "S2b flakiest: 'none' when no suite flaked or failed" "S2b flakiest none"
+
+# ---------------------------------------------------------------------------
+# S3: run time trend. One suite (tr-a) per run, so each run's total is its seconds.
+#   slower: 2.0, 3.0 (flaky), 4.0 (fail), 6.0 (fail): halves 2.5 and 5.0 -> +100 percent
+#   faster: 6.0, 4.0, 3.0, 2.0: halves 5.0 and 2.5 -> -50 percent
+#   steady: 2.0, 2.1, 2.0, 2.1: halves 2.05 and 2.05 -> 0 percent
+# ---------------------------------------------------------------------------
+
+test_start "S3 trend: rows oldest first with seconds sums, flaky and fail counts; slower, faster, steady; fewer than 4 runs is refused"
+typeset F3S="${SCRATCH}/s3-slower.jsonl"
+wfile "${F3S}" \
+    "$(mkl "${R1}" "${TS1}" tr-a.test.zsh 2.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" tr-a.test.zsh 3.0 flaky)" \
+    "$(mkl "${R3}" "${TS3}" tr-a.test.zsh 4.0 fail)" \
+    "$(mkl "${R4}" "${TS4}" tr-a.test.zsh 6.0 fail)"
+run_rep --file "${F3S}"
+[[ "${RC}" == 0 ]] || WHY+=" slower: rc=${RC}(want 0)"
+section_of 'RUN TIME TREND' ''
+typeset TREND_S="${SEC}"
+[[ -n "${SEC_FOUND}" ]] || WHY+=" slower: no RUN TIME TREND heading"
+order_in "${TREND_S}" "${R1}" "${R2}" "${R3}" "${R4}"
+[[ "${ORD[*]}" == "${R1} ${R2} ${R3} ${R4}" ]] || WHY+=" slower: trend row order=[${ORD[*]}]"
+row_reason "${TREND_S}" "${R1}" '2.0' '0 0'; WHY+="${REASON}"
+row_reason "${TREND_S}" "${R2}" '3.0' '0 1'; WHY+="${REASON}"
+row_reason "${TREND_S}" "${R3}" '4.0' '0 1'; WHY+="${REASON}"
+row_reason "${TREND_S}" "${R4}" '6.0' '0 1'; WHY+="${REASON}"
+[[ "${TREND_S}" == *slower* ]] || WHY+=" slower: no 'slower' verdict"
+[[ "${TREND_S}" == *100* ]] || WHY+=" slower: no 100 percent change"
+[[ "${TREND_S}" != *faster* && "${TREND_S}" != *steady* ]] || WHY+=" slower: a faster or steady verdict is also printed"
+
+typeset F3F="${SCRATCH}/s3-faster.jsonl"
+wfile "${F3F}" \
+    "$(mkl "${R1}" "${TS1}" tr-a.test.zsh 6.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" tr-a.test.zsh 4.0 pass)" \
+    "$(mkl "${R3}" "${TS3}" tr-a.test.zsh 3.0 pass)" \
+    "$(mkl "${R4}" "${TS4}" tr-a.test.zsh 2.0 pass)"
+run_rep --file "${F3F}"
+section_of 'RUN TIME TREND' ''
+[[ "${SEC}" == *faster* ]] || WHY+=" faster: no 'faster' verdict"
+[[ "${SEC}" != *slower* && "${SEC}" != *steady* ]] || WHY+=" faster: a slower or steady verdict is also printed"
+
+typeset F3T="${SCRATCH}/s3-steady.jsonl"
+wfile "${F3T}" \
+    "$(mkl "${R1}" "${TS1}" tr-a.test.zsh 2.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" tr-a.test.zsh 2.1 pass)" \
+    "$(mkl "${R3}" "${TS3}" tr-a.test.zsh 2.0 pass)" \
+    "$(mkl "${R4}" "${TS4}" tr-a.test.zsh 2.1 pass)"
+run_rep --file "${F3T}"
+section_of 'RUN TIME TREND' ''
+[[ "${SEC}" == *steady* ]] || WHY+=" steady: no 'steady' verdict"
+[[ "${SEC}" != *slower* && "${SEC}" != *faster* ]] || WHY+=" steady: a slower or faster verdict is also printed"
+
+typeset F3N="${SCRATCH}/s3-few.jsonl"
+wfile "${F3N}" \
+    "$(mkl "${R1}" "${TS1}" tr-a.test.zsh 2.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" tr-a.test.zsh 2.0 pass)" \
+    "$(mkl "${R3}" "${TS3}" tr-a.test.zsh 2.0 pass)"
+run_rep --file "${F3N}"
+[[ "${RC}" == 0 ]] || WHY+=" few: rc=${RC}(want 0)"
+[[ "${OUT}" == *'trend: not enough runs (need 4)'* ]] || WHY+=" few: no 'trend: not enough runs (need 4)'"
+finish_case "S3 trend: slower (+100), faster (-50), steady (0) verdicts; rows oldest first with sums and counts; 3 runs refused" \
+    "S3 run time trend"
+
+# ---------------------------------------------------------------------------
+# S4: window: --runs keeps the newest N run ids by id order, whatever the file order
+#   the file is written as R5, R1, R3, R2, R4
+#   win-old: R1, R2, R3 (9.0 each); win-mid: R3 (4.0); win-new: R4, R5 (1.0)
+# ---------------------------------------------------------------------------
+
+typeset F4="${SCRATCH}/s4.jsonl"
+wfile "${F4}" \
+    "$(mkl "${R5}" "${TS5}" win-new.test.zsh 1.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" win-old.test.zsh 9.0 pass)" \
+    "$(mkl "${R3}" "${TS3}" win-old.test.zsh 9.0 pass)" \
+    "$(mkl "${R3}" "${TS3}" win-mid.test.zsh 4.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" win-old.test.zsh 9.0 pass)" \
+    "$(mkl "${R4}" "${TS4}" win-new.test.zsh 1.0 pass)"
+
+test_start "S4 window: --runs 2 ignores the older runs (win-old, win-mid absent); the newest two by run id are kept"
+run_rep --file "${F4}" --runs 2
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+[[ "${OUT}" == *win-new* ]] || WHY+=" win-new (the newest runs) is absent"
+[[ "${OUT}" != *win-old* ]] || WHY+=" win-old (older than the window) is reported"
+[[ "${OUT}" != *win-mid* ]] || WHY+=" win-mid (older than the window) is reported"
+finish_case "S4 window: --runs 2 reports only the newest two runs" "S4 window of two runs"
+
+test_start "S4b window: --runs 4 keeps R2..R5 in id order (R1 absent); --runs 5 keeps R1..R5 in id order"
+run_rep --file "${F4}" --runs 4
+section_of 'RUN TIME TREND' ''
+order_in "${SEC}" "${R2}" "${R3}" "${R4}" "${R5}"
+[[ "${ORD[*]}" == "${R2} ${R3} ${R4} ${R5}" ]] || WHY+=" --runs 4: trend order=[${ORD[*]}]"
+[[ "${OUT}" != *"${R1}"* ]] || WHY+=" --runs 4: R1 is reported"
+run_rep --file "${F4}" --runs 5
+[[ "${OUT}" == *win-old* ]] || WHY+=" --runs 5: win-old is absent"
+section_of 'RUN TIME TREND' ''
+order_in "${SEC}" "${R1}" "${R2}" "${R3}" "${R4}" "${R5}"
+[[ "${ORD[*]}" == "${R1} ${R2} ${R3} ${R4} ${R5}" ]] || WHY+=" --runs 5: trend order=[${ORD[*]}]"
+finish_case "S4b window: the runs are ordered by run id even when the file is not" "S4b window order"
+
+# ---------------------------------------------------------------------------
+# S5: malformed lines are skipped and counted; the valid lines are still reported
+#   ok-s: 2.0 (R1), 4.0 (R2) -> mean 3.0 max 4.0 runs 2
+#   skipped: garbage, a v:2 line, a truncated line, a line with an extra field -> 4
+# ---------------------------------------------------------------------------
+
+test_start "S5 malformed lines (garbage, v:2, truncated, extra field) are skipped and counted; valid lines still reported; rc 0"
+typeset F5="${SCRATCH}/s5.jsonl"
+typeset V2_5="{\"v\":2,\"run\":\"${R3}\",\"ts\":\"${TS3}\",\"tree\":\"${TREE}\",\"dirty\":false,\"suite\":\"v2-s.test.zsh\",\"seconds\":9.0,\"containers\":\"n/a\",\"result\":\"pass\",\"flaky\":false}"
+typeset X5="$(mkl "${R3}" "${TS3}" x-s.test.zsh 9.0 pass)"
+X5="${X5%\}}"
+X5+=',"extra":1}'
+typeset T5="$(mkl "${R3}" "${TS3}" trunc-s.test.zsh 9.0 pass)"
+T5="${T5[1,70]}"
+wfile "${F5}" \
+    "$(mkl "${R1}" "${TS1}" ok-s.test.zsh 2.0 pass)" \
+    'this is not a history line' \
+    "${V2_5}" \
+    "${T5}" \
+    "${X5}" \
+    "$(mkl "${R2}" "${TS2}" ok-s.test.zsh 4.0 pass)"
+run_rep --file "${F5}"
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+[[ "${OUT}" == *'lines skipped as unreadable: 4'* ]] || WHY+=" no 'lines skipped as unreadable: 4'"
+[[ "${OUT}" != *v2-s* ]] || WHY+=" the v:2 line is reported"
+[[ "${OUT}" != *x-s.test.zsh* ]] || WHY+=" the extra-field line is reported"
+section_of 'SLOWEST SUITES' 'FLAKIEST SUITES'
+row_reason "${SEC}" ok-s.test.zsh '3.0 4.0' '2'; WHY+="${REASON}"
+finish_case "S5 malformed: 4 lines skipped and counted, ok-s still reported (mean 3.0, max 4.0, runs 2), rc 0" \
+    "S5 malformed lines"
+
+# ---------------------------------------------------------------------------
+# S5b: a suite name may hold only the JSON escapes; any other backslash sequence makes the line unreadable
+#   skipped (5): \q, \x41, \u12 (short), \uZZZZ, a trailing lone backslash (names start bad-, so they must not print)
+#   accepted (9, each its own run, so 11 runs recorded with ok-b): \" \\ \/ \b \f \n \r \t A
+#   ok-b.test.zsh: 2.0 (R1), 4.0 (R2) -> mean 3.0 max 4.0 runs 2
+# ---------------------------------------------------------------------------
+
+test_start "S5b suite names with unreadable escapes are skipped and counted; the JSON escapes are accepted; valid lines still reported; rc 0"
+typeset F5B="${SCRATCH}/s5b-escapes.jsonl"
+typeset -a BAD5B=( 'bad-q\q.test.zsh' 'bad-x\x41.test.zsh' 'bad-u\u12.test.zsh' 'bad-uz\uZZZZ.test.zsh' 'bad-trail\' )
+typeset -a VAL5B=( 'v-dq\".test.zsh' 'v-bs\\.test.zsh' 'v-sl\/.test.zsh' 'v-b\b.test.zsh' 'v-f\f.test.zsh' 'v-n\n.test.zsh' 'v-r\r.test.zsh' 'v-t\t.test.zsh' 'v-u\u0041.test.zsh' )
+typeset -a L5B=( "$(mkl "${R1}" "${TS1}" ok-b.test.zsh 2.0 pass)" "$(mkl "${R2}" "${TS2}" ok-b.test.zsh 4.0 pass)" )
+typeset -i i5b
+typeset RID5B=''
+for name in "${BAD5B[@]}"; do
+    L5B+=( "$(mkl "${R3}" "${TS3}" "${name}" 9.0 pass)" )
+done
+for (( i5b = 1; i5b <= ${#VAL5B[@]}; i5b++ )); do
+    printf -v RID5B '20261201T000000Z-%03d-00001' "${i5b}"
+    L5B+=( "$(mkl "${RID5B}" "${TS1}" "${VAL5B[i5b]}" 1.0 pass)" )
+done
+wfile "${F5B}" "${L5B[@]}"
+run_rep --file "${F5B}"
+typeset TXT5B="${OUT}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${TXT5B}" == *'lines skipped as unreadable: 5'* ]] || WHY+=" text: no 'lines skipped as unreadable: 5'"
+[[ "${TXT5B}" == *'runs in window: 11 of 11 recorded'* ]] || WHY+=" text: the valid escape runs and ok-b are not 11 recorded runs"
+for name in "${BAD5B[@]}"; do
+    [[ "${TXT5B}" != *"${name}"* ]] || WHY+=" text: unreadable name ${name} is reported"
+done
+for (( i5b = 1; i5b <= ${#VAL5B[@]}; i5b++ )); do
+    [[ "${TXT5B}" == *"${VAL5B[i5b]}"* ]] || WHY+=" text: valid name ${VAL5B[i5b]} is not reported"
+done
+section_of 'SLOWEST SUITES' 'FLAKIEST SUITES'
+row_reason "${SEC}" ok-b.test.zsh '3.0 4.0' '2'; WHY+="${REASON}"
+run_rep --file "${F5B}" --format json
+typeset JS5B="${OUT}" JRC5B="${RC}"
+[[ "${JRC5B}" == 0 ]] || WHY+=" json: rc=${JRC5B}(want 0)"
+[[ "${JS5B}" == *'"skipped_lines":5,'* ]] || WHY+=" json: skipped_lines is not 5"
+[[ "${JS5B}" == *'"recorded_runs":11,'* ]] || WHY+=" json: recorded_runs is not 11"
+for name in "${BAD5B[@]}"; do
+    [[ "${JS5B}" != *"${name}"* ]] || WHY+=" json: unreadable name ${name} is in the output"
+done
+for (( i5b = 1; i5b <= ${#VAL5B[@]}; i5b++ )); do
+    [[ "${JS5B}" == *"${VAL5B[i5b]}"* ]] || WHY+=" json: valid name ${VAL5B[i5b]} is not kept unchanged"
+done
+finish_case "S5b unreadable escapes: 5 lines skipped and counted, 9 valid escape runs and ok-b reported, JSON clean, rc 0" \
+    "S5b suite escapes"
+
+# ---------------------------------------------------------------------------
+# S6: an empty file and a missing default file print 'No test history yet' (exit 0); a missing --file exits 2
+# ---------------------------------------------------------------------------
+
+test_start "S6 an empty file and a missing default file print 'No test history yet' and exit 0; a missing --file exits 2"
+typeset FE6="${SCRATCH}/s6-empty.jsonl"
+: > "${FE6}"
+run_rep --file "${FE6}"
+[[ "${RC}" == 0 ]] || WHY+=" empty file: rc=${RC}(want 0)"
+[[ "${OUT}" == *'No test history yet'* ]] || WHY+=" empty file: no 'No test history yet'"
+REP_EXTRA=( VDE_TEST_HISTORY_FILE="${SCRATCH}/s6-missing-default.jsonl" )
+run_rep
+[[ "${RC}" == 0 ]] || WHY+=" missing default: rc=${RC}(want 0)"
+[[ "${OUT}" == *'No test history yet'* ]] || WHY+=" missing default: no 'No test history yet'"
+run_rep --format json
+[[ "${RC}" == 0 ]] || WHY+=" missing default json: rc=${RC}(want 0)"
+[[ "${OUT}" == *'"runs":0'* ]] || WHY+=" missing default json: no \"runs\":0"
+REP_EXTRA=()
+run_rep --file "${SCRATCH}/s6-no-such-file.jsonl"
+[[ "${RC}" == 2 ]] || WHY+=" missing --file: rc=${RC}(want 2)"
+[[ -n "${ERR}" ]] || WHY+=" missing --file: nothing on stderr"
+finish_case "S6 empty file and missing default: 'No test history yet', rc 0; missing --file: rc 2" \
+    "S6 no history"
+
+# ---------------------------------------------------------------------------
+# S7: usage errors exit 2 with usage on stderr and nothing on stdout; -h exits 0
+# ---------------------------------------------------------------------------
+
+test_start "S7 usage errors (--runs 0, --runs x, --top 1000, an unknown option, a missing value) exit 2 with usage on stderr and nothing on stdout; -h exits 0"
+typeset WHY7=''
+usage_case --file "${F1}" --runs 0;      WHY7+="${UWHY:+ --runs 0:${UWHY}}"
+usage_case --file "${F1}" --runs x;      WHY7+="${UWHY:+ --runs x:${UWHY}}"
+usage_case --file "${F1}" --top 1000;    WHY7+="${UWHY:+ --top 1000:${UWHY}}"
+usage_case --file "${F1}" --bogus;       WHY7+="${UWHY:+ --bogus:${UWHY}}"
+usage_case --file "${F1}" --runs;        WHY7+="${UWHY:+ --runs (no value):${UWHY}}"
+run_rep -h
+[[ "${RC}" == 0 ]] || WHY7+=" -h: rc=${RC}(want 0)"
+[[ "${OUT}${ERR}" == *[Uu]sage* ]] || WHY7+=" -h: no usage text"
+WHY="${WHY7}"
+finish_case "S7 usage: five usage errors exit 2 with usage on stderr and empty stdout; -h exits 0" "S7 usage errors"
+
+# ---------------------------------------------------------------------------
+# S8: --top limits the slowest table: the two slowest only
+# ---------------------------------------------------------------------------
+
+test_start "S8 --top 2: the slowest table keeps only the two slowest suites (top-5, top-4)"
+typeset F8="${SCRATCH}/s8.jsonl"
+wfile "${F8}" \
+    "$(mkl "${R1}" "${TS1}" top-1.test.zsh 1.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" top-2.test.zsh 2.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" top-3.test.zsh 3.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" top-4.test.zsh 4.0 pass)" \
+    "$(mkl "${R1}" "${TS1}" top-5.test.zsh 5.0 pass)"
+run_rep --file "${F8}" --top 2
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+section_of 'SLOWEST SUITES' 'FLAKIEST SUITES'
+order_in "${SEC}" top-1.test.zsh top-2.test.zsh top-3.test.zsh top-4.test.zsh top-5.test.zsh
+[[ "${ORD[*]}" == 'top-5.test.zsh top-4.test.zsh' ]] || WHY+=" --top 2 rows=[${ORD[*]}](want top-5, top-4)"
+finish_case "S8 --top 2: two table rows, top-5 then top-4" "S8 top limits rows"
+
+# ---------------------------------------------------------------------------
+# S9: json: one line, the exact shape, counts equal the text report's, escaped suite names kept
+#   q\"t.test.zsh (escaped quote in the name): R1 flaky 2.0, R2 pass 4.0, R3 fail 6.0 -> flaky 1 fail 1 runs 3
+#   j-a.test.zsh: R1 fail 1.0, R2 pass 1.5, R3 flaky 1.0 -> flaky 1 fail 1 runs 3
+# ---------------------------------------------------------------------------
+
+test_start "S9 json: one line of the exact shape; counts equal the text report's; the escaped name q\\\"t.test.zsh is kept in json and text"
+typeset QN9='q\"t.test.zsh'
+typeset F9="${SCRATCH}/s9.jsonl"
+wfile "${F9}" \
+    "$(mkl "${R1}" "${TS1}" "${QN9}" 2.0 flaky)" \
+    "$(mkl "${R2}" "${TS2}" "${QN9}" 4.0 pass)" \
+    "$(mkl "${R3}" "${TS3}" "${QN9}" 6.0 fail)" \
+    "$(mkl "${R1}" "${TS1}" j-a.test.zsh 1.0 fail)" \
+    "$(mkl "${R2}" "${TS2}" j-a.test.zsh 1.5 pass)" \
+    "$(mkl "${R3}" "${TS3}" j-a.test.zsh 1.0 flaky)"
+run_rep --file "${F9}"
+typeset TXT9="${OUT}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+run_rep --file "${F9}" --format json
+typeset JS9="${OUT}" JRC9="${RC}"
+[[ "${JRC9}" == 0 ]] || WHY+=" json: rc=${JRC9}(want 0)"
+typeset -a JL9=( "${(@f)JS9}" )
+(( ${#JL9} == 1 )) || WHY+=" json: ${#JL9} lines(want 1)"
+typeset JSON_RE='^\{"file":".*","runs":[0-9]+,"recorded_runs":[0-9]+,"skipped_lines":[0-9]+,"slowest":\[.*\],"flakiest":\[.*\],"trend":\[.*\]\}$'
+[[ "${JS9}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the exact shape"
+[[ "${JS9}" == *'"runs":3,"recorded_runs":3,"skipped_lines":0,'* ]] || WHY+=" json: header counts are not 3/3/0"
+[[ "${JS9}" != *[0-9],[0-9]* ]] || WHY+=" json: a number has a comma"
+typeset OPN9="${JS9//\{/}" CLN9="${JS9//\}/}"
+(( ${#JS9} - ${#OPN9} == ${#JS9} - ${#CLN9} )) || WHY+=" json: braces are unbalanced"
+typeset OPB9="${JS9//[^\[]/}" CLB9="${JS9//[^\]]/}"
+(( ${#OPB9} == ${#CLB9} )) || WHY+=" json: brackets are unbalanced"
+typeset PAT_Q9='"suite":"q\\"t.test.zsh","flaky":([0-9]+),"fail":([0-9]+)'
+if [[ "${JS9}" =~ ${PAT_Q9} ]]; then
+    [[ "${match[1]}" == 1 && "${match[2]}" == 1 ]] || WHY+=" json: q counts flaky=${match[1]} fail=${match[2]}(want 1 and 1)"
+else
+    WHY+=" json: no flakiest object for the escaped name"
+fi
+typeset PAT_J9='"suite":"j-a.test.zsh","flaky":([0-9]+),"fail":([0-9]+)'
+if [[ "${JS9}" =~ ${PAT_J9} ]]; then
+    [[ "${match[1]}" == 1 && "${match[2]}" == 1 ]] || WHY+=" json: j-a counts flaky=${match[1]} fail=${match[2]}(want 1 and 1)"
+else
+    WHY+=" json: no flakiest object for j-a"
+fi
+[[ "${JS9}" == *"${QN9}"* ]] || WHY+=" json: the escaped name is not kept"
+[[ "${TXT9}" == *"${QN9}"* ]] || WHY+=" text: the escaped name is not kept"
+OUT="${TXT9}"
+section_of 'FLAKIEST SUITES' 'RUN TIME TREND'
+row_reason "${SEC}" "${QN9}" '' '1 1 3'; WHY+="${REASON}"
+row_reason "${SEC}" j-a.test.zsh '' '1 1 3'; WHY+="${REASON}"
+[[ "${JS9}" == *"${R1}"*"${R2}"*"${R3}"* ]] || WHY+=" json: trend runs not oldest first"
+typeset TRM9="${JS9//\"seconds\":/}"
+(( (${#JS9} - ${#TRM9}) / 10 == 3 )) || WHY+=" json: trend does not hold 3 rows"
+finish_case "S9 json: one valid line, counts equal the text (q\\\"t: flaky 1 fail 1 runs 3; j-a the same), escaped name kept" \
+    "S9 json shape and counts"
+
+# ---------------------------------------------------------------------------
+# S10: LC_ALL=en_DK.utf8 gives the same text output as LC_ALL=C (skips loudly without the locale)
+# ---------------------------------------------------------------------------
+
+if [[ "${LOC_PROBE}" != '1,5' ]]; then
+    print -r -- "[SKIP] S10: no decimal-comma locale (en_DK.utf8) on this host; install the locales package and run locale-gen. S10 did not run and is not counted."
+else
+    test_start "S10 LC_ALL=en_DK.utf8 gives the same text output as LC_ALL=C (dots in every number)"
+    run_rep --file "${F1}"
+    typeset TXT10_C="${OUT}" RC10_C="${RC}"
+    REP_EXTRA=( LC_ALL=en_DK.utf8 )
+    run_rep --file "${F1}"
+    typeset TXT10_D="${OUT}" RC10_D="${RC}"
+    REP_EXTRA=()
+    [[ "${RC10_C}" == 0 ]] || WHY+=" LC_ALL=C: rc=${RC10_C}(want 0)"
+    [[ "${RC10_D}" == 0 ]] || WHY+=" en_DK: rc=${RC10_D}(want 0)"
+    [[ "${TXT10_C}" == "${TXT10_D}" ]] || WHY+=" the en_DK text differs from the C text"
+    [[ "${TXT10_D}" != *[0-9],[0-9]* ]] || WHY+=" en_DK text has a decimal comma"
+    finish_case "S10 en_DK.utf8 text equals the C text; numbers keep the dot" "S10 decimal-comma locale"
+fi
+
+# ---------------------------------------------------------------------------
+# S11: the header counts the runs recorded on a dirty tree (2 of 4 runs here)
+# ---------------------------------------------------------------------------
+
+test_start "S11 the header counts the runs recorded on a dirty tree (2 of 4)"
+typeset F11="${SCRATCH}/s11.jsonl"
+wfile "${F11}" \
+    "$(mkl "${R1}" "${TS1}" d-s.test.zsh 1.0 pass false)" \
+    "$(mkl "${R2}" "${TS2}" d-s.test.zsh 1.0 pass true)" \
+    "$(mkl "${R3}" "${TS3}" d-s.test.zsh 1.0 pass true)" \
+    "$(mkl "${R4}" "${TS4}" d-s.test.zsh 1.0 pass false)"
+run_rep --file "${F11}"
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+typeset HDR11='' ln11
+for ln11 in "${(@f)OUT}"; do
+    if [[ "${(L)ln11}" == *dirty* ]]; then
+        HDR11="${ln11}"
+        break
+    fi
+done
+[[ -n "${HDR11}" ]] || WHY+=" no header line mentions dirty"
+ints_of "${HDR11}"
+[[ " ${INTS[*]} " == *' 2 '* ]] || WHY+=" the dirty header has whole numbers [${INTS[*]}](want 2 among them)"
+finish_case "S11 header: 2 dirty runs of 4" "S11 dirty header count"
+
+# ---------------------------------------------------------------------------
+# S12: the default file. VDE_TEST_HISTORY_FILE is honoured; 'off' is not a path; no crash
+# ---------------------------------------------------------------------------
+
+test_start "S12 the default file: VDE_TEST_HISTORY_FILE is honoured; off writes no file named off and does not crash"
+typeset REPO12="${SCRATCH}/s12repo" F12="${SCRATCH}/s12.jsonl"
+mkdir -p "${REPO12}/.git" || exit 1
+wfile "${F12}" "$(mkl "${R1}" "${TS1}" repo-s.test.zsh 1.0 pass)"
+typeset WHY12=''
+REP_CWD="${REPO12}"
+REP_EXTRA=( VDE_TEST_HISTORY_FILE="${F12}" )
+run_rep
+[[ "${RC}" == 0 ]] || WHY+=" env path: rc=${RC}(want 0)"
+[[ "${OUT}" == *repo-s.test.zsh* ]] || WHY+=" env path: the env file's suite is not reported"
+[[ "${OUT}" == *"${F12}"* ]] || WHY+=" env path: the header does not name the file"
+REP_EXTRA=( VDE_TEST_HISTORY_FILE=off )
+run_rep
+[[ "${RC}" == 0 ]] || WHY+=" off: rc=${RC}(want 0)"
+[[ ! -e "${REPO12}/off" ]] || WHY+=" off: a file named off was created in the repository"
+REP_EXTRA=()
+run_rep
+[[ "${RC}" == 0 ]] || WHY+=" no env: rc=${RC}(want 0)"
+REP_CWD=''
+REP_EXTRA=()
+finish_case "S12 default file: env path honoured (suite and header); off creates no file; no env does not crash" \
+    "S12 default file"
+
+# ---------------------------------------------------------------------------
+# S13: a suite name with $(...) and backticks is data: no command runs; the name prints literally
+# ---------------------------------------------------------------------------
+
+test_start "S13 a suite name with \$(touch) and backticks is data: no marker file is created; the name prints literally"
+typeset N13='a$(touch h13-pwned)`touch h13-pwned`.test.zsh'
+typeset D13="${SCRATCH}/s13cwd" F13="${SCRATCH}/s13.jsonl"
+mkdir -p "${D13}" || exit 1
+wfile "${F13}" "$(mkl "${R1}" "${TS1}" "${N13}" 1.0 pass)"
+REP_CWD="${D13}"
+run_rep --file "${F13}"
+REP_CWD=''
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+[[ ! -e "${D13}/h13-pwned" ]] || WHY+=" the marker file exists: a command ran"
+[[ "${OUT}" == *"${N13}"* ]] || WHY+=" the name does not print literally"
+finish_case "S13 the name is data: no marker, the name printed literally" "S13 command substitution in a name"
+
+# ---------------------------------------------------------------------------
+# S14: a 20 000-line history finishes within 20 s (a generous sanity bound)
+# ---------------------------------------------------------------------------
+
+test_start "S14 a 20 000-line history finishes within 20 s"
+zmodload zsh/datetime
+typeset F14="${SCRATCH}/s14.jsonl"
+typeset -a L14=()
+typeset -i i14
+typeset ID14
+for (( i14 = 1; i14 <= 20000; i14++ )); do
+    printf -v ID14 '20260101T000000Z-%06d-00001' "${i14}"
+    L14+=( "$(mkl "${ID14}" "${TS1}" "big-$(( i14 % 5 )).test.zsh" 1.0 pass)" )
+done
+wfile "${F14}" "${L14[@]}"
+typeset -F T14A="${EPOCHREALTIME}"
+run_rep --file "${F14}"
+typeset -F T14B="${EPOCHREALTIME}"
+typeset -F ELAPSED14=$(( T14B - T14A ))
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+(( ELAPSED14 < 20.0 )) || WHY+=" took ${ELAPSED14} s (bound 20 s)"
+[[ "${OUT}" == *20000* ]] || WHY+=" the 20000 recorded runs are not counted"
+if [[ -z "${WHY}" ]]; then
+    test_pass "S14 20000 lines: rc 0 in ${ELAPSED14} s (bound 20 s)"
+else
+    test_fail "S14 a 20000-line history is reported within 20 s" "${WHY# }"
+    WHY=''
+fi
+
+print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+(( TESTS_FAILED == 0 )) || exit 1
+exit 0

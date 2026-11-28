@@ -79,6 +79,7 @@ These scripts provide specialized maintenance, automation, and development suppo
 | `check-zsh-shebang.zsh` | CI ritual to enforce the Zsh-only mandate. |
 | `coverage.zsh` | Generate code coverage reports for the Forge. |
 | `targeted-test.zsh` | Execute specific BDD or unit test suites. |
+| `vde-test-report.zsh` | Report on the local test-run history (`vde-test-history.jsonl` in the git common directory) that the Sovereign runner records: slowest suites, flakiest suites and the run-time trend over the newest runs. Options: `--file`, `--runs`, `--top`, `--format text\|json`. Skips unreadable lines; reads the history only, writes nothing. |
 | `paired_update_enforcer` | Paired-update check (Signet #641): `.gemini/STATE/session_handover.md` and `plans/session_handover_remediation.md` must carry the Paired Update Policy and link to each other, and a PR that changes one must change the other (diff against `VDE_PAIRED_BASE`, default `origin/develop`; `VDE_PAIRED_DIFF=skip` for promotions into main/stable). |
 | `add-vm-type` | Low-level script to register a new VM type in the Beskar Registry. |
 | `list-vms` | Low-level script to audit registered VM types. |
