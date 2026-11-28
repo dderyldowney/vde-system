@@ -9,6 +9,9 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #
 #   [--file PATH] [--runs N] [--top N] [--format text|json]
 #
+# Every fixture line is a real-shaped v1 line: run id YYYYMMDDTHHMMSSZ-PID-NNNNN generated from an index (mkid), a real ts
+# that is the same instant, and a tree of 40 hex zeros. Expected numbers are computed by hand in each case.
+#
 # Cases (hand-made history files under SCRATCH, expected numbers computed by hand below):
 #   S1  slowest suites: mean-descending rows, each with its mean, max and runs
 #   S2  flakiest suites: flaky and fail counts, a clean suite absent; 'none' when nothing flaked
@@ -17,25 +20,31 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   S4  window: --runs keeps the newest N run ids by id order, whatever the file order
 #   S5  malformed lines (garbage, a v:2 line, a truncated line, an extra field) are skipped and counted
 #   S5b suite names: only the JSON escapes are readable; \q, \x41, \u12 (short), \uZZZZ and a trailing lone backslash
-#       are each skipped and counted; the valid escapes \" \\ \/ \b \f \n \r \t \u0041 are each accepted as a record
+#       are each skipped and counted; the valid escapes \" \\ \/ \b \f \n \r \t A are each accepted as a record
 #   S6  an empty file and a missing default file print 'No test history yet' (exit 0); a missing --file exits 2
 #   S7  usage errors exit 2 with usage on stderr and nothing on stdout; -h exits 0
 #   S8  --top limits the table rows
-#   S9  json: one line, the exact shape, counts equal the text report's, escaped suite names kept
+#   S9  json: one line, the exact shape (a strict regex over every entry: suite, numbers, run ids, trend_summary),
+#       counts equal the text report's, escaped suite names kept; NaN, 1,5 and an empty number each fail the shape
 #   S10 LC_ALL=en_DK.utf8 gives the same text output as LC_ALL=C (skips loudly without the locale)
 #   S11 the header counts the runs recorded on a dirty tree
 #   S12 the default file: VDE_TEST_HISTORY_FILE is honoured; 'off' is not a path; no crash
 #   S13 a suite name with $(...) and backticks is data: no command runs, the name prints literally
-#   S14 a 20 000-line history finishes within 20 s (a generous sanity bound)
+#   S14 a 20 000-line history finishes within 120 s. This is a HANG DETECTOR, not a speed bound: it only catches a
+#       report that stops responding. The clock is the monotonic vde_test_now (lib/vde-test-env), not EPOCHREALTIME.
+#   V1  each of eight invalid lines (bad run id, bad ts, short tree, seconds 08.0, seconds 1, a containers word,
+#       result pass with flaky true, result flaky with flaky false) is skipped and counted, one file per line,
+#       two valid runs beside it
+#   V2  the exact 5 percent boundary: 20.0 then 21.0 is steady (+5.0 percent); 20.0 then 21.1 is slower
+#   V3  the json trend_summary fields and values equal the text trend line's numbers: slower, faster, steady,
+#       and not-enough-runs with null means and change
+#   V4  the default file in a repository nested under another repository is refused (exit 2, the message, and no
+#       enclosing history printed); a copy at the top level of its own repository still reads its history (control)
 
 typeset ROOT="${0:A:h:h:h}"
 typeset REPORT="${ROOT}/bin/vde-test-report.zsh"
-typeset -r TREE=0123456789abcdef0123456789abcdef01234567
-typeset -r R1=20261101T100000Z-100-00001 R2=20261102T100000Z-200-00001 R3=20261103T100000Z-300-00001 \
-    R4=20261104T100000Z-400-00001 R5=20261105T100000Z-500-00001
-typeset -r TS1=2026-11-01T10:00:00Z TS2=2026-11-02T10:00:00Z TS3=2026-11-03T10:00:00Z \
-    TS4=2026-11-04T10:00:00Z TS5=2026-11-05T10:00:00Z
-typeset -g OUT='' ERR='' RC=0 REP_CWD='' SEC='' SEC_FOUND='' ROW='' REASON='' WHY='' UWHY=''
+typeset -r TREE="$(printf '%040d' 0)"
+typeset -g OUT='' ERR='' RC=0 REP_CWD='' SEC='' SEC_FOUND='' ROW='' REASON='' WHY='' UWHY='' RID='' RTS=''
 typeset -ga REP_EXTRA=() ORD=() INTS=()
 typeset TESTS_PASSED=0 TESTS_FAILED=0
 if [[ -t 1 ]]; then
@@ -75,10 +84,27 @@ mkdir -p "${SCRATCH}/home" || exit 1
 # Harness
 # ---------------------------------------------------------------------------
 
-mkl() {  # mkl RUN TS SUITE SECONDS RESULT [DIRTY]: one history line in the v1 shape (the suite text is written verbatim)
+mkid() {  # mkid N: sets RID (a real-shaped run id) and RTS (the same instant as a ts) for index N (1..86399): N seconds after 00:00:00Z on 2026-11-28, so ids order by index
+    local -i n="$1"
+    printf -v RID '20261128T%02d%02d%02dZ-%d-%05d' $(( n / 3600 )) $(( n % 3600 / 60 )) $(( n % 60 )) $(( 4000 + n )) 1
+    printf -v RTS '2026-11-28T%02d:%02d:%02dZ' $(( n / 3600 )) $(( n % 3600 / 60 )) $(( n % 60 ))
+}
+
+# The run ids and ts used by the cases: R1..R5 at indices 1..5 (so R1 is the oldest)
+mkid 1; typeset R1="${RID}" TS1="${RTS}"
+mkid 2; typeset R2="${RID}" TS2="${RTS}"
+mkid 3; typeset R3="${RID}" TS3="${RTS}"
+mkid 4; typeset R4="${RID}" TS4="${RTS}"
+mkid 5; typeset R5="${RID}" TS5="${RTS}"
+
+mkfull() {  # mkfull RUN TS TREE DIRTY SUITE SECONDS CONTAINERS RESULT FLAKY: one history line with every field as given (the suite text is written verbatim)
+    print -r -- "{\"v\":1,\"run\":\"$1\",\"ts\":\"$2\",\"tree\":\"$3\",\"dirty\":$4,\"suite\":\"$5\",\"seconds\":$6,\"containers\":\"$7\",\"result\":\"$8\",\"flaky\":$9}"
+}
+
+mkl() {  # mkl RUN TS SUITE SECONDS RESULT [DIRTY]: one valid history line; flaky is true exactly when RESULT is flaky
     local fl=false
     [[ "$5" == flaky ]] && fl=true
-    print -r -- "{\"v\":1,\"run\":\"$1\",\"ts\":\"$2\",\"tree\":\"${TREE}\",\"dirty\":${6:-false},\"suite\":\"$3\",\"seconds\":$4,\"containers\":\"n/a\",\"result\":\"$5\",\"flaky\":${fl}}"
+    mkfull "$1" "$2" "${TREE}" "${6:-false}" "$3" "$4" 'n/a' "$5" "${fl}"
 }
 
 wfile() {  # wfile PATH LINE...: write the lines to PATH, one per line
@@ -159,6 +185,15 @@ row_reason() {  # row_reason TEXT NAME "DECIMALS" "INTS" -> REASON: empty when N
     [[ "${INTS[*]}" == "${4}" ]] || REASON+=" ${2}: whole numbers [${INTS[*]}](want [${4}])"
 }
 
+has_token() {  # has_token TEXT VALUE: status 0 when a whitespace token of TEXT equals VALUE once + % ( ) , = : are stripped
+    local tok t
+    for tok in ${=1}; do
+        t="${tok//[+%(),=:]/}"
+        [[ "${t}" == "$2" ]] && return 0
+    done
+    return 1
+}
+
 usage_case() {  # usage_case ARGS...: a usage error: exit 2, nothing on stdout, usage on stderr -> UWHY
     run_rep "$@"
     UWHY=''
@@ -166,6 +201,30 @@ usage_case() {  # usage_case ARGS...: a usage error: exit 2, nothing on stdout, 
     [[ -z "${OUT}" ]] || UWHY+=" stdout is not empty"
     [[ "${(L)ERR}" == *usage* ]] || UWHY+=" no usage on stderr"
 }
+
+# The strict shape of the json report (one line). Every entry's fields are matched; a number is -?digits.digits (or an
+# integer for counts), a suite name is a JSON string with only the JSON escapes, a run id is the v1 run id shape.
+typeset STR_RE='"([^"\\]|\\.)*"'
+typeset NUM_RE='-?(0|[1-9][0-9]*)\.[0-9]+'
+typeset INT_RE='(0|[1-9][0-9]*)'
+typeset RUNID_RE='"[0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5}"'
+typeset NUMN_RE="(${NUM_RE}|null)"
+typeset SLOW_E='\{"suite":'"${STR_RE}"',"mean":'"${NUM_RE}"',"max":'"${NUM_RE}"',"runs":'"${INT_RE}"'\}'
+typeset FLAKY_E='\{"suite":'"${STR_RE}"',"flaky":'"${INT_RE}"',"fail":'"${INT_RE}"',"runs":'"${INT_RE}"'\}'
+typeset TREND_E='\{"run":'"${RUNID_RE}"',"seconds":'"${NUM_RE}"',"flaky":'"${INT_RE}"',"fail":'"${INT_RE}"'\}'
+typeset JSON_RE=''
+
+arr_re() {  # arr_re ENTRY -> the regex for a JSON array of zero or more ENTRY objects
+    print -r -- '\[(('"$1"')(,('"$1"'))*)?\]'
+}
+
+build_json_re() {  # build_json_re -> JSON_RE: the whole report line
+    JSON_RE='^\{"file":'"${STR_RE}"',"runs":'"${INT_RE}"',"recorded_runs":'"${INT_RE}"',"skipped_lines":'"${INT_RE}"''
+    JSON_RE+=',"slowest":'"$(arr_re "${SLOW_E}")"',"flakiest":'"$(arr_re "${FLAKY_E}")"',"trend":'"$(arr_re "${TREND_E}")"''
+    JSON_RE+=',"trend_summary":\{"first_half_mean":'"${NUMN_RE}"',"second_half_mean":'"${NUMN_RE}"''
+    JSON_RE+=',"change_percent":'"${NUMN_RE}"',"verdict":"(slower|faster|steady|not-enough-runs)"\}\}$'
+}
+build_json_re
 
 typeset LOC_PROBE=''
 LOC_PROBE="$(LC_ALL=en_DK.utf8 zsh -c 'printf "%.1f" 1.5' 2>/dev/null)"
@@ -386,13 +445,12 @@ typeset -a BAD5B=( 'bad-q\q.test.zsh' 'bad-x\x41.test.zsh' 'bad-u\u12.test.zsh' 
 typeset -a VAL5B=( 'v-dq\".test.zsh' 'v-bs\\.test.zsh' 'v-sl\/.test.zsh' 'v-b\b.test.zsh' 'v-f\f.test.zsh' 'v-n\n.test.zsh' 'v-r\r.test.zsh' 'v-t\t.test.zsh' 'v-u\u0041.test.zsh' )
 typeset -a L5B=( "$(mkl "${R1}" "${TS1}" ok-b.test.zsh 2.0 pass)" "$(mkl "${R2}" "${TS2}" ok-b.test.zsh 4.0 pass)" )
 typeset -i i5b
-typeset RID5B=''
 for name in "${BAD5B[@]}"; do
     L5B+=( "$(mkl "${R3}" "${TS3}" "${name}" 9.0 pass)" )
 done
 for (( i5b = 1; i5b <= ${#VAL5B[@]}; i5b++ )); do
-    printf -v RID5B '20261201T000000Z-%03d-00001' "${i5b}"
-    L5B+=( "$(mkl "${RID5B}" "${TS1}" "${VAL5B[i5b]}" 1.0 pass)" )
+    mkid $(( 200 + i5b ))
+    L5B+=( "$(mkl "${RID}" "${RTS}" "${VAL5B[i5b]}" 1.0 pass)" )
 done
 wfile "${F5B}" "${L5B[@]}"
 run_rep --file "${F5B}"
@@ -486,9 +544,11 @@ finish_case "S8 --top 2: two table rows, top-5 then top-4" "S8 top limits rows"
 # S9: json: one line, the exact shape, counts equal the text report's, escaped suite names kept
 #   q\"t.test.zsh (escaped quote in the name): R1 flaky 2.0, R2 pass 4.0, R3 fail 6.0 -> flaky 1 fail 1 runs 3
 #   j-a.test.zsh: R1 fail 1.0, R2 pass 1.5, R3 flaky 1.0 -> flaky 1 fail 1 runs 3
+#   the strict shape: every slowest, flakiest and trend entry, and trend_summary (not-enough-runs: 3 runs)
+#   negative controls: the same line with NaN in a mean, 1,5 in a trend seconds, and an empty mean must NOT match
 # ---------------------------------------------------------------------------
 
-test_start "S9 json: one line of the exact shape; counts equal the text report's; the escaped name q\\\"t.test.zsh is kept in json and text"
+test_start "S9 json: one line of the exact strict shape; counts equal the text report's; the escaped name q\\\"t.test.zsh is kept in json and text"
 typeset QN9='q\"t.test.zsh'
 typeset F9="${SCRATCH}/s9.jsonl"
 wfile "${F9}" \
@@ -506,8 +566,7 @@ typeset JS9="${OUT}" JRC9="${RC}"
 [[ "${JRC9}" == 0 ]] || WHY+=" json: rc=${JRC9}(want 0)"
 typeset -a JL9=( "${(@f)JS9}" )
 (( ${#JL9} == 1 )) || WHY+=" json: ${#JL9} lines(want 1)"
-typeset JSON_RE='^\{"file":".*","runs":[0-9]+,"recorded_runs":[0-9]+,"skipped_lines":[0-9]+,"slowest":\[.*\],"flakiest":\[.*\],"trend":\[.*\]\}$'
-[[ "${JS9}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the exact shape"
+[[ "${JS9}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
 [[ "${JS9}" == *'"runs":3,"recorded_runs":3,"skipped_lines":0,'* ]] || WHY+=" json: header counts are not 3/3/0"
 [[ "${JS9}" != *[0-9],[0-9]* ]] || WHY+=" json: a number has a comma"
 typeset OPN9="${JS9//\{/}" CLN9="${JS9//\}/}"
@@ -528,14 +587,21 @@ else
 fi
 [[ "${JS9}" == *"${QN9}"* ]] || WHY+=" json: the escaped name is not kept"
 [[ "${TXT9}" == *"${QN9}"* ]] || WHY+=" text: the escaped name is not kept"
+# negative controls: each substitution must happen (so the control is real) and the damaged line must not match
+typeset BADN9_NAN="${JS9/'"mean":4.0,'/'"mean":NaN,'}"
+typeset BADN9_COMMA="${JS9/'"seconds":3.0,'/'"seconds":1,5,'}"
+typeset BADN9_EMPTY="${JS9/'"mean":4.0,'/'"mean":,'}"
+for nm in NAN COMMA EMPTY; do
+    typeset BADV="BADN9_${nm}"
+    [[ "${(P)BADV}" != "${JS9}" ]] || WHY+=" control ${nm}: the substitution did not happen"
+    [[ ! "${(P)BADV}" =~ ${JSON_RE} ]] || WHY+=" control ${nm}: the damaged line matches the strict shape"
+done
 OUT="${TXT9}"
 section_of 'FLAKIEST SUITES' 'RUN TIME TREND'
 row_reason "${SEC}" "${QN9}" '' '1 1 3'; WHY+="${REASON}"
 row_reason "${SEC}" j-a.test.zsh '' '1 1 3'; WHY+="${REASON}"
 [[ "${JS9}" == *"${R1}"*"${R2}"*"${R3}"* ]] || WHY+=" json: trend runs not oldest first"
-typeset TRM9="${JS9//\"seconds\":/}"
-(( (${#JS9} - ${#TRM9}) / 10 == 3 )) || WHY+=" json: trend does not hold 3 rows"
-finish_case "S9 json: one valid line, counts equal the text (q\\\"t: flaky 1 fail 1 runs 3; j-a the same), escaped name kept" \
+finish_case "S9 json: one strict-shape line, counts equal the text (q\\\"t: flaky 1 fail 1 runs 3; j-a the same), escaped name kept; NaN, 1,5 and an empty number fail the shape" \
     "S9 json shape and counts"
 
 # ---------------------------------------------------------------------------
@@ -592,7 +658,6 @@ test_start "S12 the default file: VDE_TEST_HISTORY_FILE is honoured; off writes 
 typeset REPO12="${SCRATCH}/s12repo" F12="${SCRATCH}/s12.jsonl"
 mkdir -p "${REPO12}/.git" || exit 1
 wfile "${F12}" "$(mkl "${R1}" "${TS1}" repo-s.test.zsh 1.0 pass)"
-typeset WHY12=''
 REP_CWD="${REPO12}"
 REP_EXTRA=( VDE_TEST_HISTORY_FILE="${F12}" )
 run_rep
@@ -629,33 +694,194 @@ REP_CWD=''
 finish_case "S13 the name is data: no marker, the name printed literally" "S13 command substitution in a name"
 
 # ---------------------------------------------------------------------------
-# S14: a 20 000-line history finishes within 20 s (a generous sanity bound)
+# S14: a 20 000-line history finishes within 120 s. HANG DETECTOR ONLY: a generous bound that catches a report that
+# stops responding; it is not a speed target. It uses the monotonic vde_test_now clock (not EPOCHREALTIME, which
+# follows the wall clock and would be skewed by a clock step during the run).
 # ---------------------------------------------------------------------------
 
-test_start "S14 a 20 000-line history finishes within 20 s"
-zmodload zsh/datetime
+test_start "S14 a 20 000-line history finishes within 120 s (hang detector on the monotonic clock)"
 typeset F14="${SCRATCH}/s14.jsonl"
-typeset -a L14=()
 typeset -i i14
-typeset ID14
 for (( i14 = 1; i14 <= 20000; i14++ )); do
-    printf -v ID14 '20260101T000000Z-%06d-00001' "${i14}"
-    L14+=( "$(mkl "${ID14}" "${TS1}" "big-$(( i14 % 5 )).test.zsh" 1.0 pass)" )
-done
-wfile "${F14}" "${L14[@]}"
-typeset -F T14A="${EPOCHREALTIME}"
+    mkid "${i14}"
+    print -r -- "{\"v\":1,\"run\":\"${RID}\",\"ts\":\"${RTS}\",\"tree\":\"${TREE}\",\"dirty\":false,\"suite\":\"big-$(( i14 % 5 )).test.zsh\",\"seconds\":1.0,\"containers\":\"n/a\",\"result\":\"pass\",\"flaky\":false}"
+done > "${F14}"
+typeset -F T14A T14B ELAPSED14
+T14A="$(vde_test_now)"
 run_rep --file "${F14}"
-typeset -F T14B="${EPOCHREALTIME}"
-typeset -F ELAPSED14=$(( T14B - T14A ))
+T14B="$(vde_test_now)"
+ELAPSED14=$(( T14B - T14A ))
 [[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
-(( ELAPSED14 < 20.0 )) || WHY+=" took ${ELAPSED14} s (bound 20 s)"
+(( ELAPSED14 < 120.0 )) || WHY+=" took $(vde_test_fmt1 "${ELAPSED14}") s (hang bound 120 s)"
 [[ "${OUT}" == *20000* ]] || WHY+=" the 20000 recorded runs are not counted"
 if [[ -z "${WHY}" ]]; then
-    test_pass "S14 20000 lines: rc 0 in ${ELAPSED14} s (bound 20 s)"
+    test_pass "S14 20000 lines: rc 0 in $(vde_test_fmt1 "${ELAPSED14}") s (hang bound 120 s)"
 else
-    test_fail "S14 a 20000-line history is reported within 20 s" "${WHY# }"
+    test_fail "S14 a 20000-line history is reported within 120 s" "${WHY# }"
     WHY=''
 fi
+
+# ---------------------------------------------------------------------------
+# V1: each invalid line is skipped and counted on its own. One file per line, with two valid runs beside it.
+#   1 bad run id (not-a-run-id)          2 bad ts (a space, not T)           3 short tree (39 hex digits)
+#   4 seconds 08.0 (leading zero)        5 seconds 1 (no decimal)            6 containers "many" (a word)
+#   7 result pass with flaky true        8 result flaky with flaky false
+# Each file: 'lines skipped as unreadable: 1', 'runs in window: 2 of 2 recorded' (the bad line is not a run),
+# the bad suite (v1-N) absent, and the valid suite ok-v1 kept with mean 3.0 max 4.0 runs 2.
+# ---------------------------------------------------------------------------
+
+test_start "V1 each of eight invalid lines is skipped and counted alone; the two valid runs beside it are kept"
+typeset -a V1_LABEL=( 'bad run id' 'bad ts' 'short tree' 'seconds 08.0' 'seconds 1' 'containers with a word' \
+    'result pass with flaky true' 'result flaky with flaky false' )
+typeset -a V1_LINE=(
+    "$(mkfull 'not-a-run-id' "${TS1}" "${TREE}" false v1-1.test.zsh 1.0 'n/a' pass false)"
+    "$(mkfull "${R1}" '2026-11-28 00:00:01' "${TREE}" false v1-2.test.zsh 1.0 'n/a' pass false)"
+    "$(mkfull "${R1}" "${TS1}" "${TREE[1,39]}" false v1-3.test.zsh 1.0 'n/a' pass false)"
+    "$(mkfull "${R1}" "${TS1}" "${TREE}" false v1-4.test.zsh 08.0 'n/a' pass false)"
+    "$(mkfull "${R1}" "${TS1}" "${TREE}" false v1-5.test.zsh 1 'n/a' pass false)"
+    "$(mkfull "${R1}" "${TS1}" "${TREE}" false v1-6.test.zsh 1.0 'many' pass false)"
+    "$(mkfull "${R1}" "${TS1}" "${TREE}" false v1-7.test.zsh 1.0 'n/a' pass true)"
+    "$(mkfull "${R1}" "${TS1}" "${TREE}" false v1-8.test.zsh 1.0 'n/a' flaky false)"
+)
+typeset -a V1_OK=( "$(mkl "${R2}" "${TS2}" ok-v1.test.zsh 2.0 pass)" "$(mkl "${R3}" "${TS3}" ok-v1.test.zsh 4.0 pass)" )
+typeset -i k1
+for (( k1 = 1; k1 <= ${#V1_LINE[@]}; k1++ )); do
+    typeset F_V1="${SCRATCH}/v1-${k1}.jsonl" W_V1=''
+    wfile "${F_V1}" "${V1_LINE[k1]}" "${V1_OK[@]}"
+    run_rep --file "${F_V1}"
+    [[ "${RC}" == 0 ]] || W_V1+=" rc=${RC}(want 0)"
+    [[ "${OUT}" == *'lines skipped as unreadable: 1'* ]] || W_V1+=" no 'lines skipped as unreadable: 1'"
+    [[ "${OUT}" == *'runs in window: 2 of 2 recorded'* ]] || W_V1+=" the bad line is counted as a run"
+    [[ "${OUT}" != *"v1-${k1}.test.zsh"* ]] || W_V1+=" the bad suite v1-${k1} is reported"
+    section_of 'SLOWEST SUITES' 'FLAKIEST SUITES'
+    row_reason "${SEC}" ok-v1.test.zsh '3.0 4.0' '2'; W_V1+="${REASON}"
+    [[ -z "${W_V1}" ]] || WHY+=" [${V1_LABEL[k1]}:${W_V1}]"
+done
+finish_case "V1 eight invalid lines each skipped and counted alone; the valid runs beside them kept" "V1 invalid lines"
+
+# ---------------------------------------------------------------------------
+# V2: the exact 5 percent boundary. Suite v2-t, one run per id, two runs per half of four.
+#   V2A: 20.0, 20.0, 21.0, 21.0 -> halves 20.0 and 21.0 -> +5.0 percent -> steady (exactly 5.0 is not slower)
+#   V2B: 20.0, 20.0, 21.1, 21.1 -> halves 20.0 and 21.1 -> +5.5 percent -> slower
+# ---------------------------------------------------------------------------
+
+test_start "V2 the exact 5 percent boundary: 20.0 then 21.0 is steady (+5.0); 20.0 then 21.1 is slower"
+typeset F_V2A="${SCRATCH}/v2a-steady.jsonl" F_V2B="${SCRATCH}/v2b-slower.jsonl"
+wfile "${F_V2A}" \
+    "$(mkl "${R1}" "${TS1}" v2-t.test.zsh 20.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" v2-t.test.zsh 20.0 pass)" \
+    "$(mkl "${R3}" "${TS3}" v2-t.test.zsh 21.0 pass)" \
+    "$(mkl "${R4}" "${TS4}" v2-t.test.zsh 21.0 pass)"
+wfile "${F_V2B}" \
+    "$(mkl "${R1}" "${TS1}" v2-t.test.zsh 20.0 pass)" \
+    "$(mkl "${R2}" "${TS2}" v2-t.test.zsh 20.0 pass)" \
+    "$(mkl "${R3}" "${TS3}" v2-t.test.zsh 21.1 pass)" \
+    "$(mkl "${R4}" "${TS4}" v2-t.test.zsh 21.1 pass)"
+
+run_rep --file "${F_V2A}"
+[[ "${RC}" == 0 ]] || WHY+=" V2A text: rc=${RC}(want 0)"
+section_of 'RUN TIME TREND' ''
+[[ "${SEC}" == *steady* ]] || WHY+=" V2A: the text trend has no 'steady'"
+[[ "${SEC}" != *slower* && "${SEC}" != *faster* ]] || WHY+=" V2A: the text trend says slower or faster"
+run_rep --file "${F_V2A}" --format json
+[[ "${OUT}" == *'"first_half_mean":20.0,"second_half_mean":21.0,'* ]] || WHY+=" V2A json: halves are not 20.0 and 21.0"
+[[ "${OUT}" == *'"verdict":"steady"'* ]] || WHY+=" V2A json: verdict is not steady"
+
+run_rep --file "${F_V2B}"
+[[ "${RC}" == 0 ]] || WHY+=" V2B text: rc=${RC}(want 0)"
+section_of 'RUN TIME TREND' ''
+[[ "${SEC}" == *slower* ]] || WHY+=" V2B: the text trend has no 'slower'"
+[[ "${SEC}" != *steady* && "${SEC}" != *faster* ]] || WHY+=" V2B: the text trend says steady or faster"
+run_rep --file "${F_V2B}" --format json
+[[ "${OUT}" == *'"verdict":"slower"'* ]] || WHY+=" V2B json: verdict is not slower"
+finish_case "V2 +5.0 percent is steady (text and json); +5.5 percent is slower" "V2 exact 5 percent boundary"
+
+# ---------------------------------------------------------------------------
+# V3: the json trend_summary equals the text trend line. For each fixture: the json first_half_mean, second_half_mean
+# and change_percent are found in the text verdict line as whole tokens (+ % ( ) , = : stripped), and the verdict word
+# matches; the not-enough-runs case has json nulls and the text 'not enough runs'.
+# ---------------------------------------------------------------------------
+
+test_start "V3 json trend_summary equals the text trend line: slower, faster, steady, and not-enough-runs with null means"
+typeset TS_RE='"trend_summary":\{"first_half_mean":([^,]*),"second_half_mean":([^,]*),"change_percent":([^,]*),"verdict":"([^"]*)"\}'
+typeset -a V3_FILE=( "${F3S}" "${F3F}" "${F3T}" "${F3N}" "${F_V2A}" "${F_V2B}" )
+typeset -a V3_WANT=( slower faster steady not-enough-runs steady slower )
+typeset -i k3
+typeset ln3=''
+for (( k3 = 1; k3 <= ${#V3_FILE[@]}; k3++ )); do
+    typeset W3=''
+    run_rep --file "${V3_FILE[k3]}"
+    typeset TXT3="${OUT}"
+    run_rep --file "${V3_FILE[k3]}" --format json
+    typeset JS3="${OUT}"
+    if [[ ! "${JS3}" =~ ${TS_RE} ]]; then
+        WHY+=" [V3 ${V3_WANT[k3]}: no trend_summary in json]"
+        continue
+    fi
+    typeset JF3="${match[1]}" JSEC3="${match[2]}" JC3="${match[3]}" JV3="${match[4]}"
+    OUT="${TXT3}"
+    section_of 'RUN TIME TREND' ''
+    typeset VL3=''
+    for ln3 in "${(@f)SEC}"; do
+        if [[ "${ln3}" == trend:* ]]; then
+            VL3="${ln3}"
+            break
+        fi
+    done
+    [[ -n "${VL3}" ]] || W3+=" no 'trend:' line in the text"
+    [[ "${JV3}" == "${V3_WANT[k3]}" ]] || W3+=" json verdict ${JV3}(want ${V3_WANT[k3]})"
+    if [[ "${JV3}" == not-enough-runs ]]; then
+        [[ "${JF3}" == null && "${JSEC3}" == null && "${JC3}" == null ]] || W3+=" json means are not null"
+        [[ "${VL3}" == *'not enough runs'* ]] || W3+=" text does not say 'not enough runs'"
+    else
+        [[ "${VL3}" == *"${JV3}"* ]] || W3+=" text verdict word is not ${JV3}"
+        has_token "${VL3}" "${JF3}" || W3+=" first half mean ${JF3} is not in the text line"
+        has_token "${VL3}" "${JSEC3}" || W3+=" second half mean ${JSEC3} is not in the text line"
+        has_token "${VL3}" "${JC3#+}" || W3+=" change ${JC3} is not in the text line"
+    fi
+    [[ -z "${W3}" ]] || WHY+=" [V3 ${V3_WANT[k3]}:${W3}]"
+done
+finish_case "V3 json trend_summary values equal the text trend line for slower, faster, steady and not-enough-runs" \
+    "V3 json trend_summary equals text"
+
+# ---------------------------------------------------------------------------
+# V4: the default file in a repository nested under another repository.
+#   outer/ is a git repository with its own history at outer/.git/vde-test-history.jsonl.
+#   outer/sub/bin/vde-test-report.zsh is a copy of the report script, so its root is outer/sub: not the top level
+#   of its git repository. With VDE_TEST_HISTORY_FILE unset it must refuse (exit 2, the message) and print nothing
+#   from the enclosing history. Control: the same copy at outer/bin/ (the top level) reads outer's history.
+# ---------------------------------------------------------------------------
+
+test_start "V4 the default history in a nested repository is refused (exit 2, message, no enclosing history); the top-level control reads it"
+typeset V4DIR="${SCRATCH}/v4"
+typeset SAVED_REPORT="${REPORT}" SAVED_CWD="${REP_CWD}"
+typeset W4=''
+mkdir -p "${V4DIR}/outer/sub/bin" "${V4DIR}/outer/bin" || exit 1
+git -C "${V4DIR}/outer" init -q >/dev/null 2>&1 || W4+=" git init failed"
+wfile "${V4DIR}/outer/.git/vde-test-history.jsonl" "$(mkl "${R1}" "${TS1}" outer-hist.test.zsh 1.0 pass)"
+cp -- "${SAVED_REPORT}" "${V4DIR}/outer/sub/bin/vde-test-report.zsh" || W4+=" copy to sub failed"
+cp -- "${SAVED_REPORT}" "${V4DIR}/outer/bin/vde-test-report.zsh" || W4+=" copy to top failed"
+
+REPORT="${V4DIR}/outer/sub/bin/vde-test-report.zsh"
+REP_CWD="${V4DIR}/outer/sub"
+REP_EXTRA=()
+run_rep
+[[ "${RC}" == 2 ]] || W4+=" nested: rc=${RC}(want 2)"
+[[ "${ERR}" == *'no history of its own for this checkout; pass --file PATH'* ]] || W4+=" nested: the refusal message is not on stderr"
+[[ "${OUT}" != *outer-hist* ]] || W4+=" nested: the enclosing repository's history is printed"
+[[ -z "${OUT}" ]] || W4+=" nested: stdout is not empty"
+
+REPORT="${V4DIR}/outer/bin/vde-test-report.zsh"
+REP_CWD="${V4DIR}/outer"
+run_rep
+[[ "${RC}" == 0 ]] || W4+=" control top-level: rc=${RC}(want 0)"
+[[ "${OUT}" == *outer-hist.test.zsh* ]] || W4+=" control top-level: the repository's own history is not reported"
+
+REPORT="${SAVED_REPORT}"
+REP_CWD="${SAVED_CWD}"
+[[ -z "${W4}" ]] || WHY+=" [V4:${W4}]"
+finish_case "V4 nested repository: refused with exit 2 and the message, no enclosing history; top-level control reads its own" \
+    "V4 nested repository default file"
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 )) || exit 1

@@ -6,10 +6,22 @@ typeset _ZSH_PURE=${(%):-%x}
 # vde-test-report.zsh - Report on the local test-run history (Signet #779, step D)
 #
 # Reads the append-only history that tests/run-sovereign-tests.zsh appends to: one JSON line per suite per run
-# (schema v1). A line that is not exactly the v1 shape is skipped and counted, never guessed. Field values are DATA:
-# they are matched with one ERE and printed, never evaluated, expanded as code or passed to another program.
+# (schema v1). A line that is not exactly the v1 shape is skipped and counted, never guessed. The v1 shape is strict:
+# the run id is YYYYMMDDTHHMMSSZ-PID-NONCE, ts is UTC ISO 8601, tree is 40 lowercase hex or "unknown", seconds is a
+# JSON number with one decimal and no leading zero, containers is a count, "n/a" or "256+", result is pass, fail or
+# flaky, and flaky is true exactly when result is flaky. Field values are DATA: they are matched with one ERE and
+# printed, never evaluated, expanded as code or passed to another program.
 #
 #   bin/vde-test-report.zsh [--file PATH] [--runs N] [--top N] [--format text|json]
+#
+# The default history is the one of this checkout: the report root must be the top level of its own git repository
+# (a copy of this script inside another checkout has no history of its own, so it needs --file PATH).
+#
+# --format json prints one line with: file, runs, recorded_runs, skipped_lines, slowest, flakiest, trend (one object
+# per window run, oldest first) and trend_summary, after trend: first_half_mean and second_half_mean (the mean seconds
+# of each half of the window, n.n), change_percent (signed n.n, or null when the first-half mean is 0) and verdict
+# (slower, faster, steady or not-enough-runs). A change of exactly 5.0 percent is steady. With fewer than 4 runs the
+# means and change_percent are null and verdict is not-enough-runs. The text trend line uses the same numbers.
 #
 #   exit 0  report printed (also when there is no history yet)
 #   exit 2  usage error, or an explicit --file that is missing or unreadable
@@ -29,7 +41,7 @@ _report_help() {
     print -r -- '                otherwise vde-test-history.jsonl in this repository git common directory.'
     print -r -- '  --runs N      the newest N runs to report on (1..9999, default 20).'
     print -r -- '  --top N       rows in the slowest and flakiest tables (1..999, default 10).'
-    print -r -- '  --format F    text (default) or json (one line).'
+    print -r -- '  --format F    text (default) or json (one line; its trend_summary is described in the header).'
     print -r -- '  -h, --help    show this help.'
     print -r -- ''
     print -r -- 'Exit 0: report printed, or no history yet. Exit 2: usage error, or an unreadable --file.'
@@ -68,10 +80,10 @@ _json_string() {
 main() {
     emulate -L zsh
 
-    local file='' format=text re x word pct_txt tmin='' tmax='' sep='' out='' fjson=''
-    local m1 m2 num1 num2 line
+    local file='' format=text re x word pct_txt pct_json='' tmin='' tmax='' sep='' out='' fjson='' tsum=''
+    local m1 m2 num1 num2 line flk='' flg=''
     local -i have_file=0 runs=20 top=10 w s p r k t h best nwin nrec nskip S total dirty_runs
-    local -i nr fl fa cc
+    local -i nr fl fa cc ok=0 tr_ok=0
     local -i nr_ids lo hi mid
     local -F sumv mx mf1 mf2 first_sum second_sum pct
     local -a lines ids window rrun rts rdirty rsuite rsecs rres rwin rsidx names
@@ -123,10 +135,15 @@ main() {
         if [[ -n "${VDE_TEST_HISTORY_FILE:-}" && "${VDE_TEST_HISTORY_FILE}" != off ]]; then
             file="${VDE_TEST_HISTORY_FILE}"
         else
-            local common=''
+            local common='' toplevel=''
+            toplevel="$(cd -- "${VDE_REPORT_ROOT}" && git rev-parse --show-toplevel 2>/dev/null)" || toplevel=''
             common="$(cd -- "${VDE_REPORT_ROOT}" && git rev-parse --git-common-dir 2>/dev/null)" || common=''
-            if [[ -z "${common}" ]]; then
+            if [[ -z "${common}" || -z "${toplevel}" ]]; then
                 print -u2 -r -- 'vde-test-report: no git repository to find the default history in; pass --file PATH'
+                return 2
+            fi
+            if [[ "${toplevel:A}" != "${VDE_REPORT_ROOT:A}" ]]; then
+                print -u2 -r -- 'vde-test-report: no history of its own for this checkout; pass --file PATH'
                 return 2
             fi
             [[ "${common}" == /* ]] || common="${VDE_REPORT_ROOT}/${common}"
@@ -156,11 +173,22 @@ main() {
     # Groups: 1 run, 2 ts, 3 tree, 4 dirty, 5 suite (escaped), 6 one piece of the suite, 7 the escape inside it,
     # 8 seconds, 9 containers, 10 result, 11 flaky. Only the JSON escapes are accepted (\" \\ \/ \b \f \n \r \t
     # \uXXXX) and control characters never raw, so every printed field is one clean line and the JSON output is valid.
-    re='^\{"v":1,"run":"([^"\\[:cntrl:]]+)","ts":"([^"\\[:cntrl:]]*)","tree":"([^"\\[:cntrl:]]*)","dirty":(true|false),"suite":"(([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*)","seconds":([0-9]+\.[0-9]),"containers":"([^"\\[:cntrl:]]*)","result":"(pass|fail|flaky)","flaky":(true|false)\}$'
+    re='^\{"v":1,"run":"([0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5})","ts":"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)","tree":"([0-9a-f]{40}|unknown)","dirty":(true|false),"suite":"(([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*)","seconds":(0\.[0-9]|[1-9][0-9]*\.[0-9]),"containers":"([0-9]+|n/a|256\+)","result":"(pass|fail|flaky)","flaky":(true|false)\}$'
     lines=( "${(@f)$(<${file})}" )
     nskip=0
     for line in "${lines[@]}"; do
+        ok=0
         if [[ "${line}" =~ $re ]]; then
+            # flaky is true exactly when result is flaky; a line that says otherwise is skipped, not believed
+            flk="${match[10]}"
+            flg="${match[11]}"
+            if [[ "${flk}" == flaky ]]; then
+                [[ "${flg}" == true ]] && ok=1
+            else
+                [[ "${flg}" == false ]] && ok=1
+            fi
+        fi
+        if (( ok )); then
             rrun+=( "${match[1]}" )
             rts+=( "${match[2]}" )
             rdirty+=( "${match[4]}" )
@@ -300,6 +328,48 @@ main() {
         flak+=( "${best}" )
     done
 
+    #--- trend: the first and second half of the window, computed once for both output formats -----------------------
+    tr_ok=0; m1=''; m2=''; pct_txt=''; word=''; pct_json=null
+    if (( nwin >= 4 )); then
+        tr_ok=1
+        h=$(( nwin / 2 ))
+        first_sum=0; second_sum=0
+        for (( t = 1; t <= nwin; t++ )); do
+            w=$(( nwin + 1 - t ))
+            if (( t <= h )); then
+                first_sum=$(( first_sum + wsecs[w] ))
+            else
+                second_sum=$(( second_sum + wsecs[w] ))
+            fi
+        done
+        mf1=$(( first_sum / h ))
+        mf2=$(( second_sum / (nwin - h) ))
+        printf -v m1 '%.1f' "${mf1}"
+        printf -v m2 '%.1f' "${mf2}"
+        if (( mf1 > 0 )); then
+            pct=$(( (mf2 - mf1) * 100.0 / mf1 ))
+            printf -v pct_txt '%+.1f%%' "${pct}"
+            printf -v pct_json '%.1f' "${pct}"
+            # a change of exactly 5.0 percent is steady; the tolerance absorbs floating-point error at the boundary
+            if (( pct > 5.0 + 1e-9 )); then
+                word=slower
+            elif (( pct < -5.0 - 1e-9 )); then
+                word=faster
+            else
+                word=steady
+            fi
+        else
+            pct_txt='n/a'
+            pct_json=null
+            if (( mf2 > 0 )); then word=slower; else word=steady; fi
+        fi
+    fi
+    if (( tr_ok )); then
+        tsum="{\"first_half_mean\":${m1},\"second_half_mean\":${m2},\"change_percent\":${pct_json},\"verdict\":\"${word}\"}"
+    else
+        tsum='{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}'
+    fi
+
     #--- output -------------------------------------------------------------------------------------------------
     if [[ "${format}" == json ]]; then
         _json_string "${file}"
@@ -326,7 +396,7 @@ main() {
             out+="${sep}{\"run\":\"${window[w]}\",\"seconds\":${num1},\"flaky\":${wflaky[w]},\"fail\":${wfail[w]}}"
             sep=','
         done
-        out+=']}'
+        out+="],\"trend_summary\":${tsum}}"
         print -r -- "${out}"
         return 0
     fi
@@ -367,38 +437,10 @@ main() {
         w=$(( nwin + 1 - t ))
         printf '%-30s %9.1f %6d %6d\n' "${window[w]}" "${wsecs[w]}" "${wflaky[w]}" "${wfail[w]}"
     done
-    if (( nwin < 4 )); then
-        print -r -- 'trend: not enough runs (need 4)'
-    else
-        h=$(( nwin / 2 ))
-        first_sum=0; second_sum=0
-        for (( t = 1; t <= nwin; t++ )); do
-            w=$(( nwin + 1 - t ))
-            if (( t <= h )); then
-                first_sum=$(( first_sum + wsecs[w] ))
-            else
-                second_sum=$(( second_sum + wsecs[w] ))
-            fi
-        done
-        mf1=$(( first_sum / h ))
-        mf2=$(( second_sum / (nwin - h) ))
-        printf -v m1 '%.1f' "${mf1}"
-        printf -v m2 '%.1f' "${mf2}"
-        if (( mf1 > 0 )); then
-            pct=$(( (mf2 - mf1) * 100.0 / mf1 ))
-            printf -v pct_txt '%+.1f%%' "${pct}"
-            if (( pct > 5.0 )); then
-                word=slower
-            elif (( pct < -5.0 )); then
-                word=faster
-            else
-                word=steady
-            fi
-        else
-            pct_txt='n/a'
-            if (( mf2 > 0 )); then word=slower; else word=steady; fi
-        fi
+    if (( tr_ok )); then
         print -r -- "trend: first half mean ${m1} s over ${h} runs, second half mean ${m2} s over $(( nwin - h )) runs, change ${pct_txt} ${word}"
+    else
+        print -r -- 'trend: not enough runs (need 4)'
     fi
     return 0
 }
@@ -409,7 +451,7 @@ _no_history() {
     if [[ "$2" == json ]]; then
         _json_string "$1"
         fjson="${REPLY}"
-        print -r -- "{\"file\":\"${fjson}\",\"runs\":0,\"recorded_runs\":0,\"skipped_lines\":0,\"slowest\":[],\"flakiest\":[],\"trend\":[]}"
+        print -r -- "{\"file\":\"${fjson}\",\"runs\":0,\"recorded_runs\":0,\"skipped_lines\":0,\"slowest\":[],\"flakiest\":[],\"trend\":[],\"trend_summary\":{\"first_half_mean\":null,\"second_half_mean\":null,\"change_percent\":null,\"verdict\":\"not-enough-runs\"}}"
     else
         print -r -- "No test history yet: $1"
     fi
