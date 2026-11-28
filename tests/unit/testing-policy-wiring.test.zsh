@@ -475,6 +475,58 @@ test_flake_rerun() {
     fi
 }
 
+# pin_flake_default CONST KEY: the runner constant CONST=<n> is declared once in the runner, equals
+# KEY in the conf and equals the KEY row (cell 3) of the Policy numbers table.
+pin_flake_default() {
+    local const="$1" key="$2" rn="" dv="" line
+    local -a occ=() rows=() cells=()
+    occ=("${(@f)$(grep -oE -- "${const}=[0-9]+" "${VDE_ROOT_DIR}/${SOVEREIGN_FILE}" 2>/dev/null)}")
+    occ=("${(@)occ:#}")
+    if (( ${#occ[@]} == 1 )); then
+        rn="${occ[1]##*=}"
+        test_pass "${SOVEREIGN_FILE} declares ${const} once (${rn})"
+    else
+        test_fail "${SOVEREIGN_FILE} declares ${const} once" "found ${#occ[@]} declaration(s) of ${const}=<n>"
+    fi
+    if [[ -n "${rn}" && "${rn}" == "${CONF[$key]:-}" ]]; then
+        test_pass "${const} equals ${key} in ${CONF_FILE} (${rn})"
+    else
+        test_fail "${const} equals ${key} in ${CONF_FILE}" \
+            "runner [${rn:-<absent>}], conf [${CONF[$key]:-<absent>}]"
+    fi
+    rows=("${(@f)$(block "${NUMBERS_HEADING}" "${DOC}")}")
+    for line in "${rows[@]}"; do
+        [[ "${line}" == "| \`${key}\`"* ]] || continue
+        cells=("${(@s:|:)line}")
+        dv="$(cell_trim "${cells[3]}")"
+    done
+    if [[ -n "${rn}" && "${rn}" == "${dv}" ]]; then
+        test_pass "${const} equals the ${key} row in ${DOC} (${rn})"
+    else
+        test_fail "${const} equals the ${key} row in ${DOC}" \
+            "runner [${rn:-<absent>}], doc [${dv:-<no row>}]"
+    fi
+}
+
+test_flake_repeat() {
+    test_start "4d: the runner's VDE_FLAKE_WINDOW_RUNS_DEFAULT and VDE_FLAKE_FAIL_THRESHOLD_DEFAULT each equal FLAKE_WINDOW_RUNS and FLAKE_FAIL_THRESHOLD in the conf and in the Policy numbers table; the quarantine list is tracked and un-ignored by .gitignore"
+    local quar='tests/flaky-quarantine.txt' out
+    pin_flake_default VDE_FLAKE_WINDOW_RUNS_DEFAULT FLAKE_WINDOW_RUNS
+    pin_flake_default VDE_FLAKE_FAIL_THRESHOLD_DEFAULT FLAKE_FAIL_THRESHOLD
+    if tracked "${quar}"; then
+        test_pass "${quar} is tracked and non-empty"
+    else
+        test_fail "${quar} is tracked and non-empty" "not tracked, missing or empty"
+    fi
+    # check-ignore -v names the last .gitignore rule that matches the path (--no-index ignores the index).
+    out="$(git -C "${VDE_ROOT_DIR}" check-ignore -v --no-index -- "${quar}" 2>/dev/null)"
+    if [[ "${out}" == *":!${quar}"$'\t'* ]]; then
+        test_pass ".gitignore un-ignores ${quar} (${out%%$'\t'*})"
+    else
+        test_fail ".gitignore un-ignores ${quar}" "the last matching rule is [${out:-<none>}], not !${quar}"
+    fi
+}
+
 test_pointers() {
     test_start "5: the agent rule and the preamble are tracked; every entry point names the policy, the rule and the preamble"
     local f
@@ -1094,6 +1146,7 @@ test_numbers_table
 test_tooling_defaults
 test_parallel_jobs
 test_flake_rerun
+test_flake_repeat
 test_pointers
 test_links
 test_layers_table
