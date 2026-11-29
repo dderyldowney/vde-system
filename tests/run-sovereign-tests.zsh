@@ -152,6 +152,7 @@ _vde_history_note() {
     _vde_json_escape "$1"
     name="${REPLY}"
     [[ "$2" == flaky ]] && flaky=true
+    _vde_junit_add "$1" "$2" "${HIST_SECS}"
     if [[ -n "${HISTORY_FILE}" ]]; then
         line="{\"v\":1,\"run\":\"${HISTORY_RUN_ID}\",\"ts\":\"$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' ${EPOCHSECONDS})\",\"tree\":\"${HISTORY_TREE}\",\"dirty\":${HISTORY_DIRTY},\"suite\":\"${name}\",\"seconds\":$(vde_test_fmt1 "${HIST_SECS}"),\"containers\":\"${HIST_CONTAINERS:-n/a}\",\"result\":\"$2\",\"flaky\":${flaky}}"
         if ! { mkdir -p -- "${HISTORY_FILE:h}" && print -r -- "${line}" >> "${HISTORY_FILE}"; } 2>/dev/null; then
@@ -165,6 +166,91 @@ _vde_history_note() {
     HIST_CONTAINERS=''
 }
 _vde_history_init
+
+# --- JUnit XML results (Signet #784, step 1) --------------------------------------------------
+# VDE_TEST_JUNIT_FILE=<path> makes the run write one JUnit XML file: a testsuite named vde-sovereign with one testcase
+# per reported suite (the audit, each unit suite, the integration suite). A failure is a <failure>, a pass on the
+# rerun a <flakyFailure> (counted as passed), a quarantined failure or an excluded suite a <skipped> with its reason.
+# Times are dot decimals in any locale. The rows come from _vde_history_note, the one place every result passes
+# through, so the file and the run history can never disagree. The file is written in one step (temp file, then mv).
+typeset -a JUNIT_KIND=() JUNIT_SECS=() JUNIT_NAME=() JUNIT_MSG=()
+typeset JUNIT_QUARANTINE_MSG=''
+
+# _vde_xml_escape <string>: REPLY is the string safe inside an XML attribute: the five markup characters become
+# entities and every control character XML 1.0 forbids (all but tab, newline, return) becomes a question mark.
+_vde_xml_escape() {
+    local s="${1//&/&amp;}"
+    s="${s//</&lt;}"
+    s="${s//>/&gt;}"
+    s="${s//\"/&quot;}"
+    s="${s//\'/&apos;}"
+    if [[ "${s}" == *[[:cntrl:]]* ]]; then
+        local -i cc
+        for (( cc = 1; cc < 32; cc++ )); do
+            (( cc == 9 || cc == 10 || cc == 13 )) && continue
+            [[ "${s}" == *"${(#)cc}"* ]] && s="${s//${(#)cc}/?}"
+        done
+        s="${s//${(#)127}/?}"
+    fi
+    REPLY="${s}"
+}
+
+# _vde_junit_add <suite> <pass|fail|flaky> <seconds> [<kind> <message>]: one row, kept in four parallel arrays so a
+# suite name may hold any character (a "|" included). The optional kind and message override the mapping.
+_vde_junit_add() {
+    [[ -n "${VDE_TEST_JUNIT_FILE:-}" ]] || return 0
+    local kind="$2" msg=''
+    case "$2" in
+        fail)  kind=failure; msg="failed"
+               [[ -n "${JUNIT_QUARANTINE_MSG}" ]] && { kind=skipped; msg="quarantined: ${JUNIT_QUARANTINE_MSG}"; } ;;
+        flaky) msg="failed, then passed on the rerun" ;;
+    esac
+    if [[ -n "${4:-}" ]]; then kind="$4"; msg="${5:-}"; fi
+    JUNIT_KIND+=( "${kind}" ); JUNIT_SECS+=( "$(vde_test_fmt1 "$3")" ); JUNIT_NAME+=( "${1}" ); JUNIT_MSG+=( "${msg}" )
+}
+
+# _vde_write_junit_file: writes the file when VDE_TEST_JUNIT_FILE is set; an excluded suite is added as skipped with
+# its reason. A failed write prints an error and returns 1.
+_vde_write_junit_file() {
+    local jf="${VDE_TEST_JUNIT_FILE:-}" tmp kind secs name msg xname xmsg
+    local -i i
+    local -i tests=0 failures=0 skipped=0
+    local -a kinds=( "${JUNIT_KIND[@]}" ) secss=( "${JUNIT_SECS[@]}" ) names=( "${JUNIT_NAME[@]}" ) msgs=( "${JUNIT_MSG[@]}" )
+    local cases='' ts
+    [[ -n "${jf}" ]] || return 0
+    for name in ${(ko)UNIT_EXCLUDED}; do
+        kinds+=( skipped ); secss+=( 0.0 ); names+=( "${name}" ); msgs+=( "excluded: ${UNIT_EXCLUDED[${name}]}" )
+    done
+    for (( i = 1; i <= ${#names}; i++ )); do
+        kind="${kinds[i]}"; secs="${secss[i]}"; name="${names[i]}"; msg="${msgs[i]}"
+        _vde_xml_escape "${name}"; xname="${REPLY}"
+        _vde_xml_escape "${msg}"; xmsg="${REPLY}"
+        (( tests++ ))
+        cases+="    <testcase classname=\"vde-sovereign\" name=\"${xname}\" time=\"${secs}\""
+        case "${kind}" in
+            failure) (( failures++ )); cases+=$'>\n'"      <failure message=\"${xmsg}\"/>"$'\n    </testcase>\n' ;;
+            flaky)   cases+=$'>\n'"      <flakyFailure message=\"${xmsg}\"/>"$'\n    </testcase>\n' ;;
+            skipped) (( skipped++ )); cases+=$'>\n'"      <skipped message=\"${xmsg}\"/>"$'\n    </testcase>\n' ;;
+            *)       cases+=$' />\n' ;;
+        esac
+    done
+    ts="$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' ${EPOCHSECONDS})"
+    local content
+    content="<?xml version=\"1.0\" encoding=\"UTF-8\"?>"$'\n'
+    content+="<testsuites name=\"vde-sovereign\" tests=\"${tests}\" failures=\"${failures}\" errors=\"0\" skipped=\"${skipped}\" time=\"$(vde_test_fmt1 "${TIMING_TOTAL}")\">"$'\n'
+    content+="  <testsuite name=\"vde-sovereign\" tests=\"${tests}\" failures=\"${failures}\" errors=\"0\" skipped=\"${skipped}\" time=\"$(vde_test_fmt1 "${TIMING_TOTAL}")\" timestamp=\"${ts}\">"$'\n'
+    content+="${cases}  </testsuite>"$'\n'"</testsuites>"$'\n'
+    if ! tmp="$(mktemp "${jf:h}/.${jf:t}.XXXXXX" 2>/dev/null)"; then
+        print -u2 -r -- "ERROR: cannot write VDE_TEST_JUNIT_FILE: ${jf}"
+        return 1
+    fi
+    if ! { print -rn -- "${content}" >| "${tmp}" && mv -f -- "${tmp}" "${jf}"; }; then
+        rm -f -- "${tmp}"
+        print -u2 -r -- "ERROR: cannot write VDE_TEST_JUNIT_FILE: ${jf}"
+        return 1
+    fi
+    return 0
+}
 # Running workers: suite file name -> pid. A finished worker is removed, so a reused pid is never signalled.
 typeset -A UNIT_PIDS=()
 
@@ -194,6 +280,14 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 BOLD='\033[1m'
 RESET='\033[0m'
+
+# _vde_say <colour prefix> <text>: the text in colour. The prefix goes through print -P (it holds the escape codes);
+# the text goes through print -r, so a % or a backslash in a suite name or a message is printed as it is.
+_vde_say() {
+    print -n -P -- "$1"
+    print -rn -- "$2"
+    print -P -- "${RESET}"
+}
 
 # --- Unit suite discovery (Signet #630) -------------------------------------------------------
 typeset EXCLUSIONS_FILE="${VDE_ROOT_DIR}/tests/ci-unit-exclusions.txt"
@@ -453,16 +547,16 @@ _vde_write_timing_file() {
 _vde_print_timing() {
     local row secs name containers
     _vde_sort_timing_rows
-    echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-    echo -e "${BLUE}${BOLD}  SUITE TIMING${RESET}"
-    echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+    print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    _vde_say "${BLUE}${BOLD}" "  SUITE TIMING"
+    _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     printf '%-60s %8s %s\n' "suite" "seconds" "containers"
     for row in "${TIMING_SORTED[@]}"; do
         [[ -n "${row}" ]] || continue
         secs="${row%%|*}"; name="${${row#*|}%%|*}"; containers="${row##*|}"
         printf '%-60s %7ss %s\n' "${name}" "${secs}" "${containers}"
     done
-    echo "Total suite time: $(vde_test_fmt1 "${TIMING_TOTAL}")s (${#TIMING_ROWS} suites)"
+    print -r -- "Total suite time: $(vde_test_fmt1 "${TIMING_TOTAL}")s (${#TIMING_ROWS} suites)"
 }
 
 # VDE_TEST_TIMING_FILE must be writable before anything runs (F4): a path that cannot take a file exits 2.
@@ -475,10 +569,23 @@ if [[ -n "${VDE_TEST_TIMING_FILE:-}" ]]; then
     rm -f -- "${timing_probe}"
 fi
 
+# VDE_TEST_JUNIT_FILE must be writable before anything runs, the same as the timing file: an unwritable path exits 2.
+if [[ -n "${VDE_TEST_JUNIT_FILE:-}" ]]; then
+    typeset junit_probe=''
+    if [[ -d "${VDE_TEST_JUNIT_FILE}" ]] || ! junit_probe="$(mktemp "${VDE_TEST_JUNIT_FILE:h}/.vde-junit-probe.XXXXXX" 2>/dev/null)"; then
+        print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE is not writable: ${VDE_TEST_JUNIT_FILE}"
+        exit 2
+    fi
+    rm -f -- "${junit_probe}"
+    # A file left by an earlier run must never be read as this run's result: it is removed now, and only a run that
+    # reaches the audit-failure exit or the end writes a new one. A run that stops sooner leaves no file.
+    rm -f -- "${VDE_TEST_JUNIT_FILE}"
+fi
+
 # Mandatory Sovereign Audit (Rule A)
-echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo -e "${BLUE}${BOLD}  VDE SOVEREIGN AUDIT (Rule A)${RESET}"
-echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+_vde_say "${BLUE}${BOLD}" "  VDE SOVEREIGN AUDIT (Rule A)"
+_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 typeset -F AUDIT_T0=$(vde_test_now)
 typeset AUDIT_E0="${EPOCHREALTIME}"
 typeset -i audit_rc=0
@@ -489,6 +596,7 @@ if (( audit_rc == 0 )); then _vde_history_note "sovereign-audit" pass; else _vde
 if (( audit_rc != 0 )); then
     _vde_print_timing
     _vde_write_timing_file
+    _vde_write_junit_file
     exit "${audit_rc}"
 fi
 
@@ -503,31 +611,33 @@ FAILED_TESTS=()
 # counts as passed, never prints as a plain pass, and is listed in the summary.
 _vde_note_result() {
     if [[ ${2} -eq 0 && -n "${4:-}" ]]; then
-        echo -e "${YELLOW}⚠ ${1} FLAKY: failed (exit code: ${4}), then passed on the rerun (${3})${RESET}"
+        _vde_say "${YELLOW}" "⚠ ${1} FLAKY: failed (exit code: ${4}), then passed on the rerun (${3})"
         ((TOTAL_PASSED++))
         FLAKY_TESTS+=("${1} (first run: exit code ${4})")
         FLAKY_NAMES+=("${1}")
         _vde_history_note "${1}" flaky
     elif [[ ${2} -eq 0 ]]; then
-        echo -e "${GREEN}✓ ${1} passed (${3})${RESET}"
+        _vde_say "${GREEN}" "✓ ${1} passed (${3})"
         ((TOTAL_PASSED++))
         _vde_history_note "${1}" pass
     elif (( QUARANTINE_ACTIVE && ${+QUARANTINE[${1}]} )); then
         # Quarantined (#779): it ran and reports, and it does not fail the run.
         if [[ -n "${4:-}" ]]; then
-            echo -e "${YELLOW}⚠ ${1} QUARANTINED: failed (exit code: ${4}) and failed again on the rerun (exit code: ${2}); not failing the run (${3})${RESET}"
+            _vde_say "${YELLOW}" "⚠ ${1} QUARANTINED: failed (exit code: ${4}) and failed again on the rerun (exit code: ${2}); not failing the run (${3})"
         else
-            echo -e "${YELLOW}⚠ ${1} QUARANTINED: failed (exit code: ${2}); not failing the run (${3})${RESET}"
+            _vde_say "${YELLOW}" "⚠ ${1} QUARANTINED: failed (exit code: ${2}); not failing the run (${3})"
         fi
         QUARANTINED_FAILS+=("${1} (${QUARANTINE[${1}]})")
+        JUNIT_QUARANTINE_MSG="${QUARANTINE[${1}]}"
         _vde_history_note "${1}" fail
+        JUNIT_QUARANTINE_MSG=''
     elif [[ -n "${4:-}" ]]; then
-        echo -e "${RED}✗ ${1} failed (exit code: ${4}) and failed again on the rerun (exit code: ${2}) (${3})${RESET}"
+        _vde_say "${RED}" "✗ ${1} failed (exit code: ${4}) and failed again on the rerun (exit code: ${2}) (${3})"
         ((TOTAL_FAILED++))
         FAILED_TESTS+=("${1}")
         _vde_history_note "${1}" fail
     else
-        echo -e "${RED}✗ ${1} failed (exit code: ${2}) (${3})${RESET}"
+        _vde_say "${RED}" "✗ ${1} failed (exit code: ${2}) (${3})"
         ((TOTAL_FAILED++))
         FAILED_TESTS+=("${1}")
         _vde_history_note "${1}" fail
@@ -541,7 +651,7 @@ run_test_file() {
     local -F t0 t1
     local dur e0 e1 first_rc=''
 
-    echo -e "\n${YELLOW}${BOLD}➤ Running: ${test_name} [$(strftime '%H:%M:%S' ${EPOCHSECONDS})]${RESET}"
+    print; _vde_say "${YELLOW}${BOLD}" "➤ Running: ${test_name} [$(strftime '%H:%M:%S' ${EPOCHSECONDS})]"
 
     # Execute the test and capture exit code
     t0=$(vde_test_now)
@@ -554,7 +664,7 @@ run_test_file() {
     if (( rc != 0 && FLAKE_RERUN )); then
         # Signet #779: rerun once. The first run keeps its own timing row; the rerun gets a row of its own.
         first_rc="${rc}"
-        echo -e "${YELLOW}↻ ${test_name} failed (exit code: ${first_rc}); rerunning once${RESET}"
+        _vde_say "${YELLOW}" "↻ ${test_name} failed (exit code: ${first_rc}); rerunning once"
         # A fresh HOME, as in the pool: state the first run left behind must not turn a clean-state failure into a pass.
         local rehome
         rehome="$(mktemp -d "$(vde_test_env_dir)/rerunhome.XXXXXX")" || rehome="$(vde_test_env_dir)"
@@ -624,11 +734,11 @@ _vde_report_parallel_suite() {
     local f="$1" rc="$2" secs="$3" start="$4" first_rc="${5:--}" resecs="${6:-0}" name="${1:t}"
     local show_secs="${secs}"
     [[ "${first_rc}" == - ]] && first_rc=''
-    echo -e "\n${YELLOW}${BOLD}➤ Running: ${name} [$(strftime '%H:%M:%S' ${start})]${RESET}"
+    print; _vde_say "${YELLOW}${BOLD}" "➤ Running: ${name} [$(strftime '%H:%M:%S' ${start})]"
     [[ -f "${UNIT_JOBS_DIR}/log.${name}" ]] && command cat -- "${UNIT_JOBS_DIR}/log.${name}"
     _vde_record_timing "${name}" "${secs}"
     if [[ -n "${first_rc}" ]]; then
-        echo -e "${YELLOW}↻ ${name} failed (exit code: ${first_rc}); rerunning once${RESET}"
+        _vde_say "${YELLOW}" "↻ ${name} failed (exit code: ${first_rc}); rerunning once"
         [[ -f "${UNIT_JOBS_DIR}/log.${name}.rerun" ]] && command cat -- "${UNIT_JOBS_DIR}/log.${name}.rerun"
         _vde_record_timing "${name}[rerun]" "${resecs}"
         show_secs="${resecs}"
@@ -677,15 +787,15 @@ run_unit_pool() {
     done
     p1=$(vde_test_now)
     _vde_container_creates "${e0}" "${EPOCHREALTIME}"
-    echo -e "\nUnit phase: ${total} suites, ${TEST_JOBS} at a time, $(vde_test_fmt1 $(( p1 - p0 )))s wall ($(vde_test_fmt1 "${sum}")s of suite time), containers created during the phase: ${VDE_CONTAINERS_RESULT}"
+    print; print -r -- "Unit phase: ${total} suites, ${TEST_JOBS} at a time, $(vde_test_fmt1 $(( p1 - p0 )))s wall ($(vde_test_fmt1 "${sum}")s of suite time), containers created during the phase: ${VDE_CONTAINERS_RESULT}"
 }
 
 # =============================================================================
 # PHASE 1: Unit Tests
 # =============================================================================
-echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo -e "${BLUE}${BOLD}  PHASE 1: Unit Tests${RESET}"
-echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+_vde_say "${BLUE}${BOLD}" "  PHASE 1: Unit Tests"
+_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 QUARANTINE_ACTIVE=1
 
@@ -695,7 +805,7 @@ mkdir -p "${VDE_ROOT_DIR}/.test-tmp"
 discover_unit_tests || exit 1
 _vde_load_quarantine || exit 1
 for name in ${(ko)UNIT_EXCLUDED}; do
-    echo -e "${YELLOW}⚠ Excluded from CI: ${name} :: ${UNIT_EXCLUDED[$name]}${RESET}"
+    _vde_say "${YELLOW}" "⚠ Excluded from CI: ${name} :: ${UNIT_EXCLUDED[$name]}"
 done
 
 # With one job everything runs in discovery order, exactly as before. With more, the suites not listed in
@@ -715,7 +825,7 @@ fi
 
 if (( ${#PARALLEL_TESTS} )); then
     UNIT_JOBS_DIR="$(vde_test_env_dir)/jobs"
-    echo -e "${YELLOW}Running ${#PARALLEL_TESTS} unit suites, ${TEST_JOBS} at a time; ${#SERIAL_TESTS} serial suites follow.${RESET}"
+    _vde_say "${YELLOW}" "Running ${#PARALLEL_TESTS} unit suites, ${TEST_JOBS} at a time; ${#SERIAL_TESTS} serial suites follow."
     run_unit_pool "${PARALLEL_TESTS[@]}"
 fi
 
@@ -723,7 +833,7 @@ for test in "${SERIAL_TESTS[@]}"; do
     if [[ -f "${test}" ]]; then
         run_test_file "${test}"
     else
-        echo -e "${RED}⚠ Missing test file: ${test}${RESET}"
+        _vde_say "${RED}" "⚠ Missing test file: ${test}"
         ((TOTAL_FAILED++))
         FAILED_TESTS+=("$(basename ${test}) [MISSING]")
         _vde_history_note "${test:t}[MISSING]" fail
@@ -733,9 +843,9 @@ done
 # =============================================================================
 # PHASE 2: Integration Tests (Sovereign-Safe)
 # =============================================================================
-echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo -e "${BLUE}${BOLD}  PHASE 2: Integration Tests (Sovereign-Safe)${RESET}"
-echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+_vde_say "${BLUE}${BOLD}" "  PHASE 2: Integration Tests (Sovereign-Safe)"
+_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 QUARANTINE_ACTIVE=0
 
@@ -756,23 +866,23 @@ done
 # =============================================================================
 # PHASE 3: BDD Feature Verification (Metadata Only)
 # =============================================================================
-echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo -e "${BLUE}${BOLD}  PHASE 3: BDD Feature Verification (Metadata)${RESET}"
-echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+_vde_say "${BLUE}${BOLD}" "  PHASE 3: BDD Feature Verification (Metadata)"
+_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 # Verify all feature files follow the standard
 typeset -F BDD_T0=$(vde_test_now)
 if command -v grep &>/dev/null; then
     MISSING_TAGS=$(grep -L "@" tests/features/core-infrastructure/*.feature)
     if [[ -n "${MISSING_TAGS}" ]]; then
-        echo -e "${RED}✗ The following features are missing tags:${RESET}"
-        echo "${MISSING_TAGS}"
+        _vde_say "${RED}" "✗ The following features are missing tags:"
+        print -r -- "${MISSING_TAGS}"
         ((TOTAL_FAILED++))
         FAILED_TESTS+=("BDD-Metadata")
         HIST_SECS=$(( $(vde_test_now) - BDD_T0 ))
         _vde_history_note "BDD-Metadata" fail
     else
-        echo -e "${GREEN}✓ All core features are properly tagged.${RESET}"
+        _vde_say "${GREEN}" "✓ All core features are properly tagged."
         ((TOTAL_PASSED++))
         HIST_SECS=$(( $(vde_test_now) - BDD_T0 ))
         _vde_history_note "BDD-Metadata" pass
@@ -825,12 +935,13 @@ _vde_repeat_flake_gate() {
         done
         (( c >= FLAKE_FAIL_THRESHOLD )) || continue
         if (( ${+QUARANTINE[${name}]} )); then
-            echo -e "${YELLOW}⚠ ${name} is a repeat flaker (${c} of the last $(( ${#prev} + 1 )) runs) but is quarantined: ${QUARANTINE[${name}]}${RESET}"
+            _vde_say "${YELLOW}" "⚠ ${name} is a repeat flaker (${c} of the last $(( ${#prev} + 1 )) runs) but is quarantined: ${QUARANTINE[${name}]}"
         else
-            echo -e "${RED}✗ ${name} is a repeat flaker: FLAKY in ${c} of the last $(( ${#prev} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD}). Fix it, or quarantine it in tests/flaky-quarantine.txt with an owner, an issue and an expiry date.${RESET}"
+            _vde_say "${RED}" "✗ ${name} is a repeat flaker: FLAKY in ${c} of the last $(( ${#prev} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD}). Fix it, or quarantine it in tests/flaky-quarantine.txt with an owner, an issue and an expiry date."
             ((TOTAL_FAILED++))
             FAILED_TESTS+=("${name} [REPEAT FLAKE: ${c} of the last $(( ${#prev} + 1 )) runs]")
             REPEAT_FLAKERS+=("${name}")
+            _vde_junit_add "${name} [repeat flake]" fail 0 failure "repeat flake: FLAKY in ${c} of the last $(( ${#prev} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD})"
         fi
     done
 }
@@ -839,30 +950,31 @@ _vde_repeat_flake_gate
 _vde_print_timing
 typeset -i timing_rc=0
 _vde_write_timing_file || timing_rc=1
+_vde_write_junit_file || timing_rc=1
 
-echo -e "\n${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo -e "${BLUE}${BOLD}  VDE TEST SUMMARY${RESET}"
-echo -e "${BLUE}${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+_vde_say "${BLUE}${BOLD}" "  VDE TEST SUMMARY"
+_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 if (( ${#QUARANTINED_FAILS} )); then
-    echo -e "${YELLOW}${BOLD}WARNING: ${#QUARANTINED_FAILS} QUARANTINED suite(s) failed and are not failing the run. Each entry expires; fix the suite.${RESET}"
-    for flaky in "${QUARANTINED_FAILS[@]}"; do echo -e "${YELLOW}  QUARANTINED: ${flaky}${RESET}"; done
+    _vde_say "${YELLOW}${BOLD}" "WARNING: ${#QUARANTINED_FAILS} QUARANTINED suite(s) failed and are not failing the run. Each entry expires; fix the suite."
+    for flaky in "${QUARANTINED_FAILS[@]}"; do _vde_say "${YELLOW}" "  QUARANTINED: ${flaky}"; done
 fi
 if (( ${#FLAKY_TESTS} )); then
-    echo -e "${YELLOW}${BOLD}WARNING: ${#FLAKY_TESTS} FLAKY suite(s): each failed, then passed on the rerun. A flaky test is a defect: fix it (docs/development/testing.md, Flake policy).${RESET}"
-    for flaky in "${FLAKY_TESTS[@]}"; do echo -e "${YELLOW}  FLAKY: ${flaky}${RESET}"; done
+    _vde_say "${YELLOW}${BOLD}" "WARNING: ${#FLAKY_TESTS} FLAKY suite(s): each failed, then passed on the rerun. A flaky test is a defect: fix it (docs/development/testing.md, Flake policy)."
+    for flaky in "${FLAKY_TESTS[@]}"; do _vde_say "${YELLOW}" "  FLAKY: ${flaky}"; done
 fi
 
 if [[ ${TOTAL_FAILED} -eq 0 && ${timing_rc} -eq 0 ]]; then
-    echo -e "${GREEN}${BOLD}PASS: ${TOTAL_PASSED} test suites completed successfully.${RESET}"
-    echo -e "\n${GREEN}The Sovereign Baseline is intact.${RESET}"
+    _vde_say "${GREEN}${BOLD}" "PASS: ${TOTAL_PASSED} test suites completed successfully."
+    print; _vde_say "${GREEN}" "The Sovereign Baseline is intact."
     exit 0
 else
-    (( timing_rc )) && echo -e "${RED}${BOLD}FAIL: the VDE_TEST_TIMING_FILE could not be written (see above).${RESET}"
-    echo -e "${RED}${BOLD}FAIL: ${TOTAL_FAILED} test suites failed.${RESET}"
-    echo -e "${YELLOW}Passed: ${TOTAL_PASSED}${RESET}"
-    echo -e "\n${RED}Failed Suites:${RESET}"
+    (( timing_rc )) && _vde_say "${RED}${BOLD}" "FAIL: a VDE_TEST_TIMING_FILE or VDE_TEST_JUNIT_FILE could not be written (see above)."
+    _vde_say "${RED}${BOLD}" "FAIL: ${TOTAL_FAILED} test suites failed."
+    _vde_say "${YELLOW}" "Passed: ${TOTAL_PASSED}"
+    print; _vde_say "${RED}" "Failed Suites:"
     # ZSH-native shibboleth: Newline joining
-    echo -e "${(j:\n:)FAILED_TESTS}"
+    print -rl -- "${FAILED_TESTS[@]}"
     exit 1
 fi
