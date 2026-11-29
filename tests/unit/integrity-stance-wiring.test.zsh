@@ -13,23 +13,30 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 # Cases:
 #   I1  the document exists, carries the @forge header marker, and is tracked (or new to git status)
 #   I2  the table header is exactly `| Rule | Enforced or stated by | Pinned by |`; the table has exactly ten
-#       data rows; each has a Rule cell and backticked paths in the Enforced or stated by and Pinned by cells; every path exists; every pinned path is a tests/unit suite or a tests/features feature
+#       data rows; each data row has exactly three cells (counted against the header, so extra or missing cells fail);
+#       each has a Rule cell and backticked paths in the Enforced or stated by and Pinned by cells; every path exists;
+#       every pinned path is a tests/unit suite or a tests/features feature; the Markdown separator row is the only row
+#       skipped (a data row that merely contains --- is validated)
 #   I3  every unit suite named in a Pinned by cell is a .test.zsh file in tests/unit and exists
 #   I4  docs/development/testing.md and .gemini/RULES/testing.md link to the document by relative path
 #   I5  the document uses no mythos word (Signet, Chronicle, Strike, Armorer, Mandalorian, Creed), no capitalised
 #       Sovereign or Armor word, and no lower-case armor word, outside backticked spans (case-sensitive whole words:
-#       `tests/run-sovereign-tests.zsh` and `bin/armor-thing` are not flagged), and no @ agent handle
+#       `tests/run-sovereign-tests.zsh` and `bin/armor-thing` are not flagged; the mythos words are checked outside
+#       backticked spans too, so `docs/creed.md` is not flagged but the prose word Creed is), and no @ agent handle:
+#       the exact header marker text is removed from its line first, so a handle on the marker line is still a handle
 #   I6  docs/development/testing.md states the Proof of Life sentence; the document's rule 4 row (the 4th data row)
 #       mentions the Proof of Life
 #   I7  negative controls: the checker flags a COPY of the table with a path that does not exist, and a copy with a
 #       row that has no Pinned by cell
-#   I8  the document has the section `## Where documents overlap` with ONE table whose header is exactly
-#       `| Topic | Source of truth | Also stated in |`; at least 4 data rows; each row has exactly one source-of-truth
-#       path (cell 2) and at least one also-stated-in path (cell 3); cells 2 and 3 hold only comma-separated backticked
-#       paths; every path exists as a file; no source of truth is also listed in its own also-stated-in cell; the topics
-#       Security procedure, agent may do, Testing policy and integrity rules are present. Negative controls on in-memory
-#       copies of a clean sample table: a missing path, an empty also-stated-in cell, a source of truth repeated in its
-#       own also-stated-in cell, and a table missing the Testing policy topic are each flagged.
+#   I8  the document has the section `## Where documents overlap` and the whole section (up to the next `## ` heading)
+#       holds exactly ONE table, whose header is exactly `| Topic | Source of truth | Also stated in |` (a second table
+#       in the section, or any table with another header, fails); every data row has exactly three cells; at least 4
+#       data rows; each row has exactly one source-of-truth path (cell 2) and at least one also-stated-in path (cell 3);
+#       cells 2 and 3 hold only comma-separated backticked paths; every path exists as a file; no source of truth is also
+#       listed in its own also-stated-in cell; the topics Security procedure, agent may do, Testing policy and integrity
+#       rules are present. Negative controls on in-memory copies of a clean sample table: a missing path, an empty
+#       also-stated-in cell, a source of truth repeated in its own also-stated-in cell, a table missing the Testing policy
+#       topic, a second table, an extra cell, a missing cell, and a data row holding --- with a missing path are each flagged.
 #
 # Read-only: it inspects files with grep, test and zsh string handling and never writes anywhere.
 # It polls, bounded to 120 s with zselect (never sleep), for the document to appear. A missing file is a FAIL
@@ -46,9 +53,9 @@ if [[ -t 1 ]]; then
 else
     typeset GREEN='' RED='' YELLOW='' RESET=''
 fi
-test_start() { echo -e "${YELLOW}[TEST]${RESET} $1"; }
-test_pass()  { echo -e "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
-test_fail()  { echo -e "${RED}[FAIL]${RESET} $1: $2"; (( ++TESTS_FAILED )); }
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; (( ++TESTS_FAILED )); }
 
 typeset -r INTEGRITY_DOC='docs/governance/test-infrastructure-integrity.md'
 typeset -r INTEGRITY_MARKER='@forge (Governance Sentinel)'
@@ -110,8 +117,45 @@ sovereign_hits() {
 armor_hits() {
     sed -E 's/`[^`]*`//g' | grep -nowE -- "${ARMOR_RE}"
 }
+# mythos_hits: reads text on stdin and prints each mythos word (case-insensitive whole word) found outside backticked
+# spans, so a permitted path such as `docs/creed.md` is never a hit while the prose word Creed is.
+mythos_hits() {
+    sed -E 's/`[^`]*`//g' | grep -oiwE -- "${MYTHOS_RE}"
+}
+# handle_count: reads text on stdin and prints how many lines hold an @ once the exact header marker text is removed from
+# each line, so an agent handle on the marker line is still counted.
+handle_count() {
+    local line
+    local -i n=0
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        line="${line//"${INTEGRITY_MARKER}"/}"
+        [[ "${line}" == *'@'* ]] && (( ++n ))
+    done
+    print -r -- "${n}"
+}
+# integrity_is_separator LINE: 0 only for the exact Markdown separator row, every cell of which is made only of dashes and
+# colons (spaces allowed). A data row that merely contains --- is not a separator, so it is validated.
+integrity_is_separator() {
+    local inner="$1" c t
+    local -a cells
+    [[ "$1" == '|'* ]] || return 1
+    inner="${inner#|}"
+    inner="${inner%|}"
+    cells=("${(@s:|:)inner}")
+    (( ${#cells[@]} )) || return 1
+    for c in "${cells[@]}"; do
+        t="${c//[[:space:]]/}"
+        [[ "${t}" == *-* && -z "${t//[-:]/}" ]] || return 1
+    done
+    return 0
+}
+# integrity_cell_count ROW: the total number of cells in a pipe-delimited row (its pipes minus one).
+integrity_cell_count() {
+    local p="${1//[^|]/}"
+    print -r -- $(( ${#p} - 1 ))
+}
 # integrity_rows: reads a document on stdin and prints each data row of the Rule | Enforced or stated by | Pinned by table
-# (the header row and the --- separator are skipped; the table ends at the first non-table line after its rows).
+# (the header row and the Markdown separator row are skipped; the table ends at the first non-table line after its rows).
 integrity_rows() {
     local line
     local -i on=0 started=0
@@ -124,7 +168,7 @@ integrity_rows() {
             (( started )) && break
             continue
         fi
-        [[ "${line}" == *'---'* ]] && continue
+        integrity_is_separator "${line}" && continue
         started=1
         print -r -- "${line}"
     done
@@ -139,10 +183,16 @@ integrity_table_of() {
 # can select the case that a problem belongs to.
 integrity_row_problems() {
     local row="$1" rule label cell p resid
+    local -i want got
     local -a cells pl
     cells=("${(@s:|:)row}")
     rule="$(integrity_trim "${cells[2]:-}")"
     [[ -n "${rule}" ]] || print -r -- "[I2] a row has an empty Rule cell: ${row}"
+    want="$(integrity_cell_count "${INTEGRITY_HEADER}")"
+    got="$(integrity_cell_count "${row}")"
+    if (( got != want )); then
+        print -r -- "[I2] row [${rule:-?}] has ${got} cells, not ${want} (the table header has ${want})"
+    fi
     for label in 'Enforced or stated by' 'Pinned by'; do
         if [[ "${label}" == 'Enforced or stated by' ]]; then
             cell="${cells[3]:-}"
@@ -198,24 +248,27 @@ integrity_pinned_units() {
         integrity_cell_paths "${cells[4]:-}"
     done | grep -E '^tests/unit/'
 }
-# overlap_block: reads a document on stdin and prints the first table under the OVERLAP_HEADING section (its header
-# line, the --- separator and the data rows). It stops at the next ## heading or at the first non-table line after the
-# table. Prints nothing when the heading is absent.
+# overlap_block: reads a document on stdin and prints EVERY table line of the whole OVERLAP_HEADING section (everything up
+# to the next ## heading). A blank line is printed before each table after the first, so a second table stays visible
+# as a second table. Prints nothing when the heading is absent.
 overlap_block() {
     local line
-    local -i on=0 inblock=0
+    local -i on=0 inblock=0 ntables=0
     while IFS= read -r line || [[ -n "${line}" ]]; do
         if (( ! on )); then
             [[ "${line}" == "${OVERLAP_HEADING}" ]] && on=1
             continue
         fi
-        if [[ "${line}" == '## '* ]]; then
-            break
-        elif [[ "${line}" == '|'* ]]; then
+        [[ "${line}" == '## '* ]] && break
+        if [[ "${line}" == '|'* ]]; then
+            if (( ! inblock )); then
+                (( ntables )) && print ''
+                (( ++ntables ))
+            fi
             inblock=1
             print -r -- "${line}"
-        elif (( inblock )); then
-            break
+        else
+            inblock=0
         fi
     done
 }
@@ -237,12 +290,18 @@ overlap_table_text() {
 # overlap_row_problems ROW: one problem per line for one row of the section table. Lines start with [I8].
 overlap_row_problems() {
     local row="$1" topic src also p resid
+    local -i want got
     local -a cells sp ap
     cells=("${(@s:|:)row}")
     topic="$(integrity_trim "${cells[2]:-}")"
     src="${cells[3]:-}"
     also="${cells[4]:-}"
     [[ -n "${topic}" ]] || print -r -- "[I8] a row has an empty Topic cell: ${row}"
+    want="$(integrity_cell_count "${OVERLAP_HEADER}")"
+    got="$(integrity_cell_count "${row}")"
+    if (( got != want )); then
+        print -r -- "[I8] row [${topic:-?}] has ${got} cells, not ${want} (the table header has ${want})"
+    fi
     sp=("${(@f)$(integrity_cell_paths "${src}")}")
     sp=("${(@)sp:#}")
     ap=("${(@f)$(integrity_cell_paths "${also}")}")
@@ -270,16 +329,33 @@ overlap_row_problems() {
         fi
     done
 }
-# overlap_problems TEXT: the problems of the section table TEXT (header, separator, rows), one per line, each [I8].
+# overlap_problems TEXT: the problems of the section TEXT (as overlap_block prints it: its tables, blank-line separated), one
+# per line, each [I8]. It counts the tables (exactly one), checks every table header, skips only the separator row of each
+# table, then checks each data row (cell count, paths, topics).
 overlap_problems() {
-    local text="$1" row t
-    local -i found
-    local -a lines rows cells
+    local text="$1" row t line h
+    local -i found ntables=0 intable=0
+    local -a lines rows headers cells
     lines=("${(@f)text}")
-    lines=("${(@)lines:#}")
-    for row in "${lines[@]}"; do
-        [[ "${row}" == "${OVERLAP_HEADER}" || "${row}" == *'---'* || "${row}" != '|'* ]] && continue
-        rows+=("${row}")
+    for line in "${lines[@]}"; do
+        if [[ "${line}" != '|'* ]]; then
+            intable=0
+            continue
+        fi
+        if (( ! intable )); then
+            intable=1
+            (( ++ntables ))
+            headers+=("${line}")
+            continue
+        fi
+        integrity_is_separator "${line}" && continue
+        rows+=("${line}")
+    done
+    if (( ntables != 1 )); then
+        print -r -- "[I8] the section has ${ntables} tables, not 1"
+    fi
+    for h in "${headers[@]}"; do
+        [[ "${h}" == "${OVERLAP_HEADER}" ]] || print -r -- "[I8] a section table header is not exactly [${OVERLAP_HEADER}]: [${h}]"
     done
     if (( ${#rows[@]} < OVERLAP_MIN_ROWS )); then
         print -r -- "[I8] the table has ${#rows[@]} data rows, fewer than ${OVERLAP_MIN_ROWS}"
@@ -296,17 +372,22 @@ overlap_problems() {
         (( found )) || print -r -- "[I8] the table has no row for the topic [${t}]"
     done
 }
-# overlap_control LABEL NEEDLE ROW...: passes when the checker flags the table built from ROW... with a problem that
-# contains NEEDLE.
-overlap_control() {
-    local label="$1" needle="$2" probs
-    shift 2
-    probs="$(overlap_problems "$(overlap_table_text "$@")")"
+# overlap_text_control LABEL NEEDLE TEXT: passes when the checker flags the section TEXT with a problem that contains NEEDLE.
+overlap_text_control() {
+    local label="$1" needle="$2" text="$3" probs
+    probs="$(overlap_problems "${text}")"
     if [[ "${probs}" == *"${needle}"* ]]; then
         test_pass "negative control: ${label}"
     else
         test_fail "negative control: ${label}" "the checker did not flag it: ${probs//$'\n'/; }"
     fi
+}
+# overlap_control LABEL NEEDLE ROW...: passes when the checker flags the table built from ROW... with a problem that
+# contains NEEDLE.
+overlap_control() {
+    local label="$1" needle="$2"
+    shift 2
+    overlap_text_control "${label}" "${needle}" "$(overlap_table_text "$@")"
 }
 
 # await_doc: polls, bounded to 120 one-second waits, until the document exists and is non-empty. Uses zselect
@@ -314,7 +395,7 @@ overlap_control() {
 await_doc() {
     local -i waited=0
     [[ -s "${VDE_ROOT_DIR}/${INTEGRITY_DOC}" ]] && return 0
-    echo -e "${YELLOW}[WAIT]${RESET} ${INTEGRITY_DOC} is not there yet; polling for up to 120 s"
+    print -n -P "${YELLOW}[WAIT]${RESET} "; print -r -- "${INTEGRITY_DOC} is not there yet; polling for up to 120 s"
     if ! zmodload zsh/zselect 2>/dev/null; then
         echo "[WAIT] zsh/zselect is not available; no polling"
         return 0
@@ -409,7 +490,7 @@ test_i5() {
         test_fail "${INTEGRITY_DOC} is checked for mythos words" "document missing or empty"
         return
     fi
-    words="$(grep -oiwE -- "${MYTHOS_RE}" "${f}" | sort -u | tr '\n' ' ')"
+    words="$(mythos_hits < "${f}" | sort -u | tr '\n' ' ')"
     hits="$(sovereign_hits < "${f}")"
     ahits="$(armor_hits < "${f}")"
     if [[ -z "${words}" && -z "${hits}" && -z "${ahits}" ]]; then
@@ -459,12 +540,37 @@ test_i5() {
     else
         test_fail "negative control: a copy with \`bin/armor-thing\` is not flagged" "the checker flagged a backticked path"
     fi
-    # The header marker is the one @ allowed; every other line that holds an @ is an agent handle.
-    handles="$(grep -vF -- "${INTEGRITY_MARKER}" "${f}" | grep -c '@')"
+    # Mythos controls: prose that uses a mythos word is flagged; the same word inside a backticked path is not.
+    line='the Creed governs this work'
+    if [[ -n "$(print -r -- "${line}" | mythos_hits)" ]]; then
+        test_pass "negative control: a copy of [the Creed governs this work] is flagged"
+    else
+        test_fail "negative control: a copy of [the Creed governs this work] is flagged" "the checker let it through"
+    fi
+    line='see `docs/creed.md` for the rule'
+    if [[ -z "$(print -r -- "${line}" | mythos_hits)" ]]; then
+        test_pass "negative control: a copy with \`docs/creed.md\` is not flagged"
+    else
+        test_fail "negative control: a copy with \`docs/creed.md\` is not flagged" "the checker flagged a backticked path"
+    fi
+    # The header marker is the one @ text allowed; a handle on the marker line, or on any other line, is an agent handle.
+    handles="$(handle_count < "${f}")"
     if (( handles == 0 )); then
         test_pass "${INTEGRITY_DOC} has no @ agent handle (other than the header marker)"
     else
         test_fail "${INTEGRITY_DOC} has no @ agent handle" "${handles} line(s) hold an @"
+    fi
+    line='<!-- @forge (Governance Sentinel) --> @someone'
+    if [[ "$(print -r -- "${line}" | handle_count)" == 1 ]]; then
+        test_pass "negative control: a copy of [<!-- @forge (Governance Sentinel) --> @someone] is flagged"
+    else
+        test_fail "negative control: a copy of [<!-- @forge (Governance Sentinel) --> @someone] is flagged" "the checker let it through"
+    fi
+    line='<!-- @forge (Governance Sentinel) -->'
+    if [[ "$(print -r -- "${line}" | handle_count)" == 0 ]]; then
+        test_pass "negative control: a copy of the bare header marker is not flagged"
+    else
+        test_fail "negative control: a copy of the bare header marker is not flagged" "the checker flagged the marker"
     fi
 }
 
@@ -505,6 +611,22 @@ test_i7() {
         test_pass "the checker flags a copy whose row has no Pinned by cell"
     else
         test_fail "the checker flags a copy whose row has no Pinned by cell" "no problem reported for the missing cell"
+    fi
+    bad_cell="${real}"$'\n'"| Negative control | \`bin/vde-check-tetrad.zsh\` | \`tests/unit/integrity-stance-wiring.test.zsh\` | extra |"
+    probs="$(integrity_problems "${bad_cell}")"
+    if [[ "${probs}" == *'has 4 cells, not 3'* ]]; then
+        test_pass "the checker flags a copy whose row has an extra cell"
+    else
+        test_fail "the checker flags a copy whose row has an extra cell" "no problem reported for the extra cell"
+    fi
+    # A data row that merely contains --- is validated, not skipped: its missing path must be reported.
+    local dash_doc
+    dash_doc="${INTEGRITY_HEADER}"$'\n''|---|---|---|'$'\n''| Dash --- rule | `scripts/no-such-file-zz.zsh` | `tests/unit/integrity-stance-wiring.test.zsh` |'
+    probs="$(integrity_problems "$(print -r -- "${dash_doc}" | integrity_rows)")"
+    if [[ "${probs}" == *'path does not exist: scripts/no-such-file-zz.zsh'* ]]; then
+        test_pass "the checker flags a copy whose data row holds --- and names a path that does not exist"
+    else
+        test_fail "the checker flags a copy whose data row holds --- and names a path that does not exist" "the row was skipped"
     fi
 }
 
@@ -552,6 +674,18 @@ test_i8() {
     overlap_control 'a copy whose source of truth is also in its own also-stated-in cell is flagged' 'lists its source of truth [docs/development/testing.md] in its also-stated-in cell' "${srows[@]}"
     srows=("${OVERLAP_SAMPLE_ROWS[1]}" "${OVERLAP_SAMPLE_ROWS[2]}" "${OVERLAP_SAMPLE_ROWS[4]}" '| Other topic | `docs/development/testing.md` | `.gemini/RULES/testing.md` |')
     overlap_control 'a copy of the table without the Testing policy topic is flagged' 'has no row for the topic [Testing policy]' "${srows[@]}"
+    # Whole-section controls: a second table anywhere in the section is flagged (and its own rows are validated).
+    overlap_text_control 'a second table in the overlap section is flagged' 'the section has 2 tables, not 1' \
+        "$(overlap_table_text "${OVERLAP_SAMPLE_ROWS[@]}")"$'\n\n'"$(overlap_table_text '| Second topic | `docs/no-such-zz.md` | `.gemini/RULES/testing.md` |')"
+    overlap_text_control 'a path in a second table of the overlap section is flagged' 'path does not exist: docs/no-such-zz.md' \
+        "$(overlap_table_text "${OVERLAP_SAMPLE_ROWS[@]}")"$'\n\n'"$(overlap_table_text '| Second topic | `docs/no-such-zz.md` | `.gemini/RULES/testing.md` |')"
+    srows=("${OVERLAP_SAMPLE_ROWS[@]}")
+    srows[3]='| Testing policy | `docs/development/testing.md` | `.gemini/RULES/testing.md` | extra |'
+    overlap_control 'a copy with a row that has an extra cell is flagged' 'has 4 cells, not 3' "${srows[@]}"
+    srows[3]='| Testing policy | `docs/development/testing.md` |'
+    overlap_control 'a copy with a row that has a missing cell is flagged' 'has 2 cells, not 3' "${srows[@]}"
+    srows[3]='| Dash --- topic | `docs/no-such-zz.md` | `.gemini/RULES/testing.md` |'
+    overlap_control 'a copy whose data row holds --- and has a missing path is flagged' 'path does not exist: docs/no-such-zz.md' "${srows[@]}"
 }
 
 await_doc
