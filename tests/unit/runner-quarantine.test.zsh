@@ -69,6 +69,9 @@ zmodload zsh/datetime
 #   E13  a suite in tests/flaky-quarantine.txt that is also in tests/ci-unit-exclusions.txt: exit 1, error names the suite.
 #   E14  a quarantine reason with a backslash, or with a control character (BEL, $'\a'): exit 1 each, error names the suite.
 #   E15  a quarantine reason with glob characters ([ab]?*): accepted, and the QUARANTINED summary shows it literally.
+#   E16  each of the three lists (exclusions, serial, quarantine) in its own fixture, made unreadable (chmod 000): exit 1
+#        before any suite runs, 'ERROR: <label>: cannot read the list' on stderr; the same fixture readable (chmod 644)
+#        runs normally: rc 0. Skipped loudly as root or when a probe cat of the chmod 000 file still succeeds.
 #   I1   a quarantined unit suite named vm-lifecycle-integration.test.zsh does not mask the failing integration suite of that
 #        name (quarantine is unit-only): rc 1.
 #   G1   3 earlier runs of 3000 history lines each (9000 lines, more than the fixed tail W*400 = 8000 lines at the default
@@ -485,6 +488,41 @@ typeset WHYE15=''
 has_line 'fl-bad.test.zsh QUARANTINED: failed (exit code: 3) and failed again on the rerun (exit code: 3); not failing the run' || WHYE15+=" no QUARANTINED line"
 has_line '  QUARANTINED: fl-bad.test.zsh (dderyl #41 2099-12-31 known broken [ab]?* fixture)' || WHYE15+=" the reason is not shown literally ([ab]?*)"
 if [[ -z "${WHYE15}" ]]; then test_pass "E15 glob characters in a reason are accepted and shown literally, rc 0"; else test_fail "E15 a glob reason is literal text" "${WHYE15# }"; fi
+
+test_start "E16 each list unreadable (chmod 000: exclusions, serial, quarantine; one fixture each): exit 1 before any suite runs, 'ERROR: <label>: cannot read the list', no suite ran; the same fixture readable (chmod 644): rc 0"
+typeset E16PROBE="${SCRATCH}/e16-probe"
+print -r -- 'probe' > "${E16PROBE}" && chmod 000 "${E16PROBE}" || exit 1
+if [[ "$(id -u)" == 0 ]]; then
+    print -r -- "[SKIP] E16: running as root, which reads a chmod 000 file. E16 did not run and is not counted."
+elif { cat -- "${E16PROBE}" >/dev/null 2>&1; }; then
+    print -r -- "[SKIP] E16: a chmod 000 file is still readable on this host (a probe cat succeeds). E16 did not run and is not counted."
+else
+    typeset -a E16_PATH=( tests/ci-unit-exclusions.txt tests/serial-unit-suites.txt tests/flaky-quarantine.txt )
+    typeset -a E16_LABEL=( tests/ci-unit-exclusions.txt tests/serial-unit-suites.txt tests/flaky-quarantine.txt )
+    typeset -a E16_LINE=( 'ok-e16a.test.zsh fixture reason' 'ok-e16a.test.zsh fixture reason' 'ok-e16a.test.zsh dderyl #16 2099-12-31 fixture reason' )
+    typeset WHYE16='' e16fix e16lf
+    typeset -i e16k
+    for (( e16k = 1; e16k <= 3; e16k++ )); do
+        new_fixture "e16-${e16k}" || exit 1
+        e16fix="${SCRATCH}/e16-${e16k}"
+        count_suite "${e16fix}/tests/unit/ok-e16a.test.zsh" 0 0 || exit 1
+        count_suite "${e16fix}/tests/unit/ok-e16b.test.zsh" 0 0 || exit 1
+        e16lf="${e16fix}/${E16_PATH[e16k]}"
+        print -r -- "${E16_LINE[e16k]}" > "${e16lf}" || exit 1
+        chmod 000 "${e16lf}" || exit 1
+        run_par "${e16fix}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off
+        [[ "${RC}" == 1 ]] || WHYE16+=" ${E16_LABEL[e16k]}: rc=${RC}(want 1)"
+        has_line "ERROR: ${E16_LABEL[e16k]}: cannot read the list" || WHYE16+=" ${E16_LABEL[e16k]}: no 'ERROR: ${E16_LABEL[e16k]}: cannot read the list' line"
+        no_suite_ran "${e16fix}/state" || WHYE16+=" ${E16_LABEL[e16k]}: a suite ran"
+        has_line 'Running:' && WHYE16+=" ${E16_LABEL[e16k]}: a suite was announced"
+        chmod 644 "${e16lf}" || exit 1
+        run_par "${e16fix}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE=off
+        [[ "${RC}" == 0 ]] || WHYE16+=" ${E16_LABEL[e16k]} readable control: rc=${RC}(want 0)"
+        has_line 'ok-e16b.test.zsh passed (' || WHYE16+=" ${E16_LABEL[e16k]} readable control: no 'ok-e16b.test.zsh passed (' line"
+    done
+    if [[ -z "${WHYE16}" ]]; then test_pass "E16 an unreadable list exits 1 with 'cannot read the list' before any suite runs; readable, rc 0 (exclusions, serial, quarantine)"; else test_fail "E16 an unreadable list is a load error" "${WHYE16# }"; fi
+fi
+chmod 644 "${E16PROBE}"
 
 test_start "I1 a quarantined unit suite named vm-lifecycle-integration.test.zsh does not mask the failing integration suite of that name: rc 1 (quarantine is unit-only)"
 new_fixture i1 || exit 1

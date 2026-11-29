@@ -212,6 +212,7 @@ _vde_read_suite_list() {
     local -a w
     SUITE_LIST_RESULT=()
     [[ -f "${file}" ]] || return 0
+    [[ -r "${file}" ]] || { echo "ERROR: ${label}: cannot read the list" >&2; return 1 }
     while IFS= read -r line || [[ -n "${line}" ]]; do
         [[ "${line}" =~ '^[[:space:]]*(#|$)' ]] && continue
         w=( ${=line} )

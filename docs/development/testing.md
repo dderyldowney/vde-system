@@ -7,6 +7,8 @@ This document defines the absolute empirical standards for the Virtual Developme
 
 This section is the single source of truth for how the project tests. Other documents link here and state no competing rule. The numbered sections below (1 to 7) describe the suites and how to run them; this policy states the obligations around them.
 
+The integrity and security stance of the test infrastructure, with the file that enforces or states each rule and the test that pins it, is in [docs/governance/test-infrastructure-integrity.md](../governance/test-infrastructure-integrity.md).
+
 ### Scope and authority
 
 This policy binds every maintainer and every agent, sub-agents included. It governs every change to code, tests, the gate and the test tooling. The agent-facing obligations are in `.gemini/RULES/testing.md`, and the preamble every sub-agent prompt for code work begins with is `.gemini/RULES/testing-preamble.md`. Those files are derived summaries of this section for agents: they point here and restate no rule values, and where one of them differs from this section, this section wins.
