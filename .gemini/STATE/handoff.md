@@ -65,7 +65,7 @@ Marketing-style hero and headline; "What's new" as short benefit blocks in secon
 
 - The Sovereign Audit forbids `sleep N` in ANY zsh file ("use polling"): use `zmodload zsh/zselect; zselect -t <centiseconds>` or `bin/vde-poll`. Run `VDE_SHIB_REFRESH_BASE=1 zsh bin/vde-enforce-uap.zsh --quiet; echo $?` BEFORE every push; it must print 0.
 - A pre-push gate that fails prints its reason in the first lines; do not cut push output with `tail`. Run `git push > log 2>&1; echo PUSHRC=$? >> log`, and judge success by the REMOTE sha, never by a background task saying "completed".
-- Every zsh file needs the shibboleth line `typeset _ZSH_PURE=${(%):-%x}` in the first 20 lines. Style: 2-space indent, a `main()` entry point, `print -P` for colour. Never call `jq` directly. No `bash` or `sh` outside the documented exceptions.
+- Every zsh file needs the shibboleth line `typeset _ZSH_PURE=${(%):-%x}` in the first 20 lines. Style: 4-space indent (the standard; STYLE_GUIDE.md), a `main()` entry point, `print -P` for colour. Never call `jq` directly. No `bash` or `sh` outside the documented exceptions.
 - `"${${(f)"$(cmd)"}[1]}"` returns the first CHARACTER, not the first line: put the lines in an array first. `status` is a read-only zsh variable.
 - `claim_lock` writes `PID:PGID:TIMESTAMP` to a lock's `pid` file; per-Spoke locks live under `${VDE_LOCKS_DIR:-<root>/.locks}/vms/<name>.lock`, and `vde start` uses `<root>/.locks`.
 - Older git (CI) refuses to overwrite an identical untracked or ignored file in a merge; newer git silently overwrites ignored files.
