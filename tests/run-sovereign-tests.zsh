@@ -177,20 +177,21 @@ typeset -a JUNIT_KIND=() JUNIT_SECS=() JUNIT_NAME=() JUNIT_MSG=()
 typeset JUNIT_QUARANTINE_MSG=''
 
 # _vde_xml_escape <string>: REPLY is the string safe inside an XML attribute: the five markup characters become
-# entities and every control character XML 1.0 forbids (all but tab, newline, return) becomes a question mark.
+# entities and tab, newline and return become character references (an attribute value would otherwise lose them), and every other control character XML 1.0 forbids becomes a question mark. DEL is legal and kept.
 _vde_xml_escape() {
     local s="${1//&/&amp;}"
     s="${s//</&lt;}"
     s="${s//>/&gt;}"
     s="${s//\"/&quot;}"
     s="${s//\'/&apos;}"
+    s="${s//$'\t'/&#9;}"
+    s="${s//$'\n'/&#10;}"
+    s="${s//$'\r'/&#13;}"
     if [[ "${s}" == *[[:cntrl:]]* ]]; then
         local -i cc
         for (( cc = 1; cc < 32; cc++ )); do
-            (( cc == 9 || cc == 10 || cc == 13 )) && continue
             [[ "${s}" == *"${(#)cc}"* ]] && s="${s//${(#)cc}/?}"
         done
-        s="${s//${(#)127}/?}"
     fi
     REPLY="${s}"
 }
@@ -443,6 +444,28 @@ _vde_resolve_jobs() {
     [[ "${ncpu}" == <1-> ]] || ncpu=1
     TEST_JOBS=$(( ncpu < VDE_MAX_TEST_JOBS ? ncpu : VDE_MAX_TEST_JOBS ))
 }
+# VDE_TEST_JUNIT_FILE is checked before anything else runs (before the job count, the suite lists and every suite): it
+# is made absolute (so a directory whose name starts with "-" is never read as an option), it may not be a directory or
+# the same file as VDE_TEST_TIMING_FILE, its directory must take a file, and a file left by an earlier run is removed,
+# checked. Any failure exits 2 with nothing run, so a caller can never read a stale file as this run's result. Only a
+# run that reaches the audit-failure exit or the end writes a new one.
+if [[ -n "${VDE_TEST_JUNIT_FILE:-}" ]]; then
+    typeset junit_orig="${VDE_TEST_JUNIT_FILE}" junit_probe=''
+    VDE_TEST_JUNIT_FILE="${VDE_TEST_JUNIT_FILE:A}"
+    if [[ -n "${VDE_TEST_TIMING_FILE:-}" && "${VDE_TEST_TIMING_FILE:A}" == "${VDE_TEST_JUNIT_FILE}" ]]; then
+        print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE and VDE_TEST_TIMING_FILE name the same file: ${junit_orig}"
+        exit 2
+    fi
+    if [[ -d "${VDE_TEST_JUNIT_FILE}" ]] || ! junit_probe="$(mktemp "${VDE_TEST_JUNIT_FILE:h}/.vde-junit-probe.XXXXXX" 2>/dev/null)"; then
+        print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE is not writable: ${junit_orig}"
+        exit 2
+    fi
+    rm -f -- "${junit_probe}"
+    if [[ -e "${VDE_TEST_JUNIT_FILE}" || -L "${VDE_TEST_JUNIT_FILE}" ]] && ! rm -f -- "${VDE_TEST_JUNIT_FILE}" 2>/dev/null; then
+        print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE cannot be replaced: ${junit_orig}"
+        exit 2
+    fi
+fi
 _vde_resolve_jobs
 
 # --- Timing (Signet #774): every run is timed, always ----------------------------------------
@@ -567,19 +590,6 @@ if [[ -n "${VDE_TEST_TIMING_FILE:-}" ]]; then
         exit 2
     fi
     rm -f -- "${timing_probe}"
-fi
-
-# VDE_TEST_JUNIT_FILE must be writable before anything runs, the same as the timing file: an unwritable path exits 2.
-if [[ -n "${VDE_TEST_JUNIT_FILE:-}" ]]; then
-    typeset junit_probe=''
-    if [[ -d "${VDE_TEST_JUNIT_FILE}" ]] || ! junit_probe="$(mktemp "${VDE_TEST_JUNIT_FILE:h}/.vde-junit-probe.XXXXXX" 2>/dev/null)"; then
-        print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE is not writable: ${VDE_TEST_JUNIT_FILE}"
-        exit 2
-    fi
-    rm -f -- "${junit_probe}"
-    # A file left by an earlier run must never be read as this run's result: it is removed now, and only a run that
-    # reaches the audit-failure exit or the end writes a new one. A run that stops sooner leaves no file.
-    rm -f -- "${VDE_TEST_JUNIT_FILE}"
 fi
 
 # Mandatory Sovereign Audit (Rule A)
@@ -900,7 +910,7 @@ fi
 _vde_repeat_flake_gate() {
     local line name key esc r
     local -a lines prev known=() flaked=()
-    local -i take=$(( FLAKE_WINDOW_RUNS * 400 )) got c
+    local -i take=$(( FLAKE_WINDOW_RUNS * 400 )) got c jx
     (( ${#FLAKY_NAMES} )) || return 0
     [[ "${VDE_TEST_HISTORY_FILE:-}" == off ]] && return 0
     # This run is counted from memory, never from the file, so a history that could not be written cannot hide it:
@@ -941,7 +951,14 @@ _vde_repeat_flake_gate() {
             ((TOTAL_FAILED++))
             FAILED_TESTS+=("${name} [REPEAT FLAKE: ${c} of the last $(( ${#prev} + 1 )) runs]")
             REPEAT_FLAKERS+=("${name}")
-            _vde_junit_add "${name} [repeat flake]" fail 0 failure "repeat flake: FLAKY in ${c} of the last $(( ${#prev} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD})"
+            # The suite keeps ONE testcase: its flaky row becomes the failure (a row of its own only if it has none).
+            jx=${JUNIT_NAME[(Ie)${name}]}
+            if (( jx )); then
+                JUNIT_KIND[jx]=failure
+                JUNIT_MSG[jx]="repeat flake: FLAKY in ${c} of the last $(( ${#prev} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD})"
+            else
+                _vde_junit_add "${name}" fail 0 failure "repeat flake: FLAKY in ${c} of the last $(( ${#prev} + 1 )) runs (threshold ${FLAKE_FAIL_THRESHOLD})"
+            fi
         fi
     done
 }

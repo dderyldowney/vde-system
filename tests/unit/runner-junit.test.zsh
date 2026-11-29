@@ -262,7 +262,7 @@ fi
 # ---------------------------------------------------------------------------
 # J7: a repeat flaker fails the run, so it is a failure in the file too
 # ---------------------------------------------------------------------------
-test_start "J7 a repeat flaker (FLAKY in 3 of the last 3 runs) exits 1 and the file holds a failure row for it"
+test_start "J7 a repeat flaker (FLAKY in 3 of the last 3 runs) exits 1 and its one testcase is a failure"
 new_fixture j7 || exit 1
 typeset J7="${SCRATCH}/j7"
 count_suite "${J7}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
@@ -272,9 +272,9 @@ for seed in 1 2; do
 done
 run_par "${J7}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${J7}/history.jsonl" VDE_TEST_JUNIT_FILE="${J7}/out/results.xml"
 facts "${J7}/out/results.xml"
-if [[ "${RC}" == 1 ]] && has_fact "case fl-flaky.test.zsh flaky " && [[ "${FACTS}" == *'case fl-flaky.test.zsh [repeat flake] failure '*'repeat_flake:_FLAKY_in_3_of_the_last_3_runs'* ]] \
-    && [[ "${FACTS}" == *'suite vde-sovereign 5 1 0 0 '* ]]; then
-    test_pass "J7 repeat flaker: RC 1, the flaky case and a failure row, counts 5/1"
+if [[ "${RC}" == 1 ]] && [[ "${FACTS}" == *'case fl-flaky.test.zsh failure '*'repeat_flake:_FLAKY_in_3_of_the_last_3_runs'* ]] \
+    && ! has_fact "case fl-flaky.test.zsh flaky " && [[ "${FACTS}" == *'suite vde-sovereign 4 1 0 0 '* ]]; then
+    test_pass "J7 repeat flaker: RC 1, the suite keeps ONE case and it is the failure, counts 4/1"
 else
     test_fail "J7 repeat flaker is a failure in the file" "rc=${RC} facts=${FACTS//$'\n'/ ; }"
 fi
@@ -323,6 +323,51 @@ if [[ "${RC}" == 2 && "${OUT}" == *"ERROR: VDE_TEST_JUNIT_FILE is not writable: 
     test_pass "J10 directory target: RC 2, error line, nothing ran, nothing written inside it"
 else
     test_fail "J10 directory target" "rc=${RC}"
+fi
+
+# ---------------------------------------------------------------------------
+# J11: the timing file and the results file may not be the same file
+# ---------------------------------------------------------------------------
+test_start "J11 VDE_TEST_TIMING_FILE and VDE_TEST_JUNIT_FILE naming the same file exit 2 before any suite runs"
+new_fixture j11 || exit 1
+typeset J11="${SCRATCH}/j11"
+count_suite "${J11}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
+run_par "${J11}" VDE_TEST_JOBS=1 VDE_TEST_TIMING_FILE="${J11}/out/same" VDE_TEST_JUNIT_FILE="${J11}/out/same"
+if [[ "${RC}" == 2 && "${OUT}" == *"name the same file"* && ! -f "${J11}/state/run-count.ok-a.test.zsh" ]]; then
+    test_pass "J11 same path: RC 2, error line, nothing ran"
+else
+    test_fail "J11 same path for timing and results" "rc=${RC}"
+fi
+
+# ---------------------------------------------------------------------------
+# J12: a relative path inside a directory whose name starts with a dash works
+# ---------------------------------------------------------------------------
+test_start "J12 a relative VDE_TEST_JUNIT_FILE in a directory named -reports is written"
+new_fixture j12 || exit 1
+typeset J12="${SCRATCH}/j12"
+count_suite "${J12}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
+mkdir -p "${J12}/-reports" || exit 1
+run_par "${J12}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE=-reports/results.xml
+facts "${J12}/-reports/results.xml"
+if [[ "${RC}" == 0 ]] && has_fact "case ok-a.test.zsh pass "; then
+    test_pass "J12 dash directory: RC 0, the file is written"
+else
+    test_fail "J12 relative path in a dash directory" "rc=${RC} facts=${FACTS//$'\n'/ ; }"
+fi
+
+# ---------------------------------------------------------------------------
+# J13: a stale file is removed BEFORE the other startup checks, so a bad job count leaves none
+# ---------------------------------------------------------------------------
+test_start "J13 a stale results file is gone after a run that exits 2 on a bad VDE_TEST_JOBS"
+new_fixture j13 || exit 1
+typeset J13="${SCRATCH}/j13"
+count_suite "${J13}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
+print -r -- STALE > "${J13}/out/results.xml" || exit 1
+run_par "${J13}" VDE_TEST_JOBS=banana VDE_TEST_JUNIT_FILE="${J13}/out/results.xml"
+if [[ "${RC}" == 2 && "${OUT}" == *VDE_TEST_JOBS* && ! -e "${J13}/out/results.xml" ]]; then
+    test_pass "J13 bad job count: RC ${RC}, no stale file"
+else
+    test_fail "J13 stale file after a bad job count" "rc=${RC} exists=$([[ -e ${J13}/out/results.xml ]] && print yes || print no)"
 fi
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
