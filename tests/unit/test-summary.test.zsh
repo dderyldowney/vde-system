@@ -20,7 +20,7 @@ typeset ROOT="${0:A:h:h:h}"
 typeset RUNNER_SRC="${ROOT}/tests/run-sovereign-tests.zsh"
 typeset LIBENV_SRC="${ROOT}/lib/vde-test-env"
 typeset SUMMARY_SRC="${ROOT}/bin/vde-test-summary.zsh"
-typeset -g OUT='' RC=0 SUM='' SUM_RC=0 SLOW_ROWS=0
+typeset -g OUT='' RC=0 SUM='' SUM_RC=0 SLOW_ROWS=0 BUDGET_TEXT=''
 typeset TESTS_PASSED=0 TESTS_FAILED=0
 if [[ -t 1 ]]; then
     typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
@@ -84,9 +84,9 @@ run_par() {  # run_par FIXTURE [NAME=value ...] -> OUT (colour codes removed) an
     OUT="${OUT//$'\e'\[[0-9\;]#m/}"
 }
 
-run_summary() {  # run_summary ARGS... -> SUM (output, stderr included) and SUM_RC: the REAL summary script, from the repo root, clean environment, comma-decimal locale
+run_summary() {  # run_summary ARGS... -> SUM (output, stderr included) and SUM_RC: the REAL summary script, from the repo root, clean environment with a test-owned HOME, comma-decimal locale
     local raw
-    raw="$(cd "${ROOT}" && timeout 60 env -i HOME="${HOME}" PATH="${PATH}" LC_ALL=en_DK.utf8 \
+    raw="$(cd "${ROOT}" && timeout 60 env -i HOME="${SCRATCH}" PATH="${PATH}" LC_ALL=en_DK.utf8 \
         zsh "${SUMMARY_SRC}" "$@" 2>&1; print -r -- "RC=$?")"
     SUM_RC="${raw##*RC=}"
     SUM="${raw%RC=*}"
@@ -103,6 +103,18 @@ slow_rows() {  # slow_rows TEXT -> SLOW_ROWS: the data rows of the Slowest suite
         if [[ "${line}" == '| '* && "${line}" != '| Suite |'* && "${line}" != '| --- |'* ]]; then
             SLOW_ROWS=$(( SLOW_ROWS + 1 ))
         fi
+    done
+}
+
+budget_text() {  # budget_text TEXT -> BUDGET_TEXT: the lines of the Time budget section of TEXT
+    local line
+    local -i inside=0
+    BUDGET_TEXT=''
+    for line in "${(@f)1}"; do
+        if [[ "${line}" == '### Time budget' ]]; then inside=1; continue; fi
+        (( inside )) || continue
+        [[ "${line}" == '### '* ]] && break
+        BUDGET_TEXT+="${line}"$'\n'
     done
 }
 
@@ -123,13 +135,13 @@ typeset -a why=()
 [[ "${RC}" == 1 ]] || why+=( "run-rc=${RC}" )
 [[ -f "${S1}/out/r.xml" ]] || why+=( "no-results-file" )
 (( SUM_RC == 0 )) || why+=( "summary-rc=${SUM_RC}" )
-[[ "${SUM}" == *'## VDE Sovereign test run: FAIL'* ]] || why+=( "no-FAIL-header" )
+[[ "${SUM}" == *'## VDE test run: FAIL'* ]] || why+=( "no-FAIL-header" )
 [[ "${SUM}" == *'| 7 | 5 | 1 | 1 | 1 | '* ]] || why+=( "no-count-row" )
 [[ "${SUM}" == *'### Failed suites'* && "${SUM}" == *'- bad.test.zsh: failed'* ]] || why+=( "no-failed-section" )
 [[ "${SUM}" == *'### Flaky suites'* && "${SUM}" == *'- fl-flaky.test.zsh:'* ]] || why+=( "no-flaky-section" )
 [[ "${SUM}" == *'### Skipped suites'* && "${SUM}" == *'- ex.test.zsh: excluded: waiting\_on\_docker'* ]] || why+=( "no-skipped-section" )
 [[ "${SUM}" == *'### Slowest suites'* && "${SUM}" == *'| Suite | Seconds |'* ]] || why+=( "no-slowest-table" )
-[[ "${SUM}" == *'not recorded'* ]] || why+=( "serial-budget-line-missing" )
+[[ "${SUM}" != *'Parallel unit pool wall time'* ]] || why+=( "serial-run-has-pool-line" )
 [[ "${SUM}" != *[0-9],[0-9]* ]] || why+=( "comma-in-number" )
 if (( ${#why} == 0 )); then
     test_pass "S1 mixed run: FAIL header, row 7/5/1/1/1, failed, flaky and skipped sections, slowest table, no comma"
@@ -150,7 +162,7 @@ run_summary --junit "${S2}/out/r.xml"
 why=()
 [[ "${RC}" == 0 ]] || why+=( "run-rc=${RC}" )
 (( SUM_RC == 0 )) || why+=( "summary-rc=${SUM_RC}" )
-[[ "${SUM}" == *'## VDE Sovereign test run: PASS'* ]] || why+=( "no-PASS-header" )
+[[ "${SUM}" == *'## VDE test run: PASS'* ]] || why+=( "no-PASS-header" )
 [[ "${SUM}" != *'### Failed suites'* ]] || why+=( "failed-section-present" )
 if (( ${#why} == 0 )); then
     test_pass "S2 all-pass: PASS header, no failed section, exit 0"
@@ -182,32 +194,54 @@ fi
 # ---------------------------------------------------------------------------
 # S4: pool run records the unit-phase wall time
 # ---------------------------------------------------------------------------
-test_start "S4 pool run (VDE_TEST_JOBS=3): the time budget line reports the wall time against the budget, within"
+test_start "S4 pool run (VDE_TEST_JOBS=3): the summary states the wall time from the results file, and the per-suite budget is within"
 new_fixture s4 || exit 1
 typeset S4="${SCRATCH}/s4"
 count_suite "${S4}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
 count_suite "${S4}/tests/unit/ok-b.test.zsh" 0 0 || exit 1
 run_par "${S4}" VDE_TEST_JOBS=3 VDE_TEST_JUNIT_FILE="${S4}/out/r.xml"
 run_summary --junit "${S4}/out/r.xml"
-typeset wall_line='' line
-for line in "${(@f)SUM}"; do
-    [[ "${line}" == 'Unit phase wall time: '* ]] && wall_line="${line}"
+typeset xml_wall='' xl
+for xl in "${(@f)$(<"${S4}/out/r.xml")}"; do
+    if [[ "${xl}" =~ '<property name="unit_phase_wall_seconds" value="([0-9]+\.[0-9])"/>' ]]; then
+        xml_wall="${match[1]}"
+    fi
 done
-if [[ -n "${wall_line}" && "${wall_line}" == *budget* && "${wall_line}" == *'**within**'* ]]; then
-    test_pass "S4 pool: budget line says within (${wall_line})"
+why=()
+[[ -n "${xml_wall}" ]] || why+=( "no-wall-property-in-results-file" )
+(( SUM_RC == 0 )) || why+=( "summary-rc=${SUM_RC}" )
+[[ "${SUM}" == *"Parallel unit pool wall time: ${xml_wall} s"* ]] || why+=( "no-wall-line-for-${xml_wall}" )
+[[ "${SUM}" == *'Per-suite budget of 150 s for unit suites: **within**.'* ]] || why+=( "no-within-line" )
+if (( ${#why} == 0 )); then
+    test_pass "S4 pool: wall line ${xml_wall} s from the results file, budget within"
 else
-    test_fail "S4 pool wall-time line" "rc=${RC} line=${wall_line:-missing}"
+    test_fail "S4 pool wall-time line" "rc=${RC} ${why[*]}"
 fi
 
 # ---------------------------------------------------------------------------
-# S5: --budget 0 on the pool run
+# S5: a slow unit suite is over a 0 s budget and within the default budget
 # ---------------------------------------------------------------------------
-test_start "S5 --budget 0 on the pool run: the budget line states a 0 s budget (within or over is allowed)"
-run_summary --junit "${S4}/out/r.xml" --budget 0
-if (( SUM_RC == 0 )) && [[ "${SUM}" == *'a 0 s budget'* ]]; then
-    test_pass "S5 --budget 0: the line says a 0 s budget"
+test_start "S5 time budget: --budget 0 lists the slow unit suite under over, the default budget says within"
+new_fixture s5 || exit 1
+typeset S5="${SCRATCH}/s5"
+print -l -- '#!/usr/bin/env zsh' 'zmodload zsh/zselect' 'zselect -t 20' 'exit 0' > "${S5}/tests/unit/slow.test.zsh" || exit 1
+chmod +x "${S5}/tests/unit/slow.test.zsh" || exit 1
+run_par "${S5}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${S5}/out/r.xml"
+why=()
+[[ "${RC}" == 0 ]] || why+=( "run-rc=${RC}" )
+run_summary --junit "${S5}/out/r.xml" --budget 0
+(( SUM_RC == 0 )) || why+=( "budget0-rc=${SUM_RC}" )
+budget_text "${SUM}"
+[[ "${BUDGET_TEXT}" == *'**over**'* ]] || why+=( "no-over-marker" )
+[[ "${BUDGET_TEXT}" == *'- slow.test.zsh: '* ]] || why+=( "slow-not-listed-under-over" )
+run_summary --junit "${S5}/out/r.xml"
+(( SUM_RC == 0 )) || why+=( "default-rc=${SUM_RC}" )
+budget_text "${SUM}"
+[[ "${BUDGET_TEXT}" == *'**within**'* ]] || why+=( "default-not-within" )
+if (( ${#why} == 0 )); then
+    test_pass "S5 time budget: slow suite over at 0 s, within at the default budget"
 else
-    test_fail "S5 --budget 0" "summary-rc=${SUM_RC} output=${SUM//$'\n'/ ; }"
+    test_fail "S5 time budget" "${why[*]} output=${SUM//$'\n'/ ; }"
 fi
 
 # ---------------------------------------------------------------------------
@@ -221,7 +255,7 @@ run_summary --junit "${SCRATCH}/no-such-file.xml"
 [[ "${SUM}" == *'cannot read the results file'* ]] || why+=( "missing-message" )
 run_summary --junit "${SCRATCH}/plain.txt"
 (( SUM_RC == 2 )) || why+=( "plain-rc=${SUM_RC}" )
-[[ "${SUM}" == *'not a Sovereign results file'* ]] || why+=( "plain-message" )
+[[ "${SUM}" == *'not a results file of the VDE test runner'* ]] || why+=( "plain-message" )
 run_summary --junit "${S4}/out/r.xml" --top 0
 (( SUM_RC == 2 )) || why+=( "top-zero-rc=${SUM_RC}" )
 run_summary
@@ -287,6 +321,52 @@ if (( SUM_RC == 0 )) && [[ "${SUM}" == *"| a&amp;b'c.test.zsh |"* ]]; then
     test_pass "S10 odd file name: shown as a&amp;b'c.test.zsh in the table"
 else
     test_fail "S10 odd file name" "summary-rc=${SUM_RC} output=${SUM//$'\n'/ ; }"
+fi
+
+test_start "S11 results-file checks: another runner's root exits 2 as not a results file; a cut-off results file exits 2 as truncated"
+typeset -a why11=()
+print -l -- '<testsuites name="other" tests="0">' '</testsuites>' > "${SCRATCH}/other.xml" || exit 1
+run_summary --junit "${SCRATCH}/other.xml"
+(( SUM_RC == 2 )) || why11+=( "other-rc=${SUM_RC}" )
+[[ "${SUM}" == *'not a results file'* ]] || why11+=( "other-message" )
+typeset -a s2lines=( "${(@f)$(<"${S2}/out/r.xml")}" )
+[[ "${s2lines[-1]}" == '</testsuites>' ]] || why11+=( "s2-results-file-has-no-end-tag" )
+print -r -- "${(F)s2lines[1,-2]}" > "${SCRATCH}/cut.xml" || exit 1
+run_summary --junit "${SCRATCH}/cut.xml"
+(( SUM_RC == 2 )) || why11+=( "cut-rc=${SUM_RC}" )
+[[ "${SUM}" == *'truncated'* ]] || why11+=( "cut-message" )
+if (( ${#why11} == 0 )); then
+    test_pass "S11 results-file checks: other root exits 2 as not a results file, cut file exits 2 as truncated"
+else
+    test_fail "S11 results-file checks" "${why11[*]}"
+fi
+
+test_start "S12 a quarantine reason with tildes is escaped: each tilde in a~~b~~c carries a backslash"
+new_fixture s12 || exit 1
+typeset S12="${SCRATCH}/s12"
+count_suite "${S12}/tests/unit/q-bad.test.zsh" 5 5 || exit 1
+print -r -- 'q-bad.test.zsh dderyl #5 2099-01-01 a~~b~~c' > "${S12}/tests/flaky-quarantine.txt" || exit 1
+run_par "${S12}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${S12}/out/r.xml"
+run_summary --junit "${S12}/out/r.xml"
+if (( SUM_RC == 0 )) && [[ "${SUM}" == *'a\~\~b\~\~c'* ]]; then
+    test_pass "S12 tilde escaping: a~~b~~c carries a backslash before each tilde"
+else
+    test_fail "S12 tilde escaping" "summary-rc=${SUM_RC} output=${SUM//$'\n'/ ; }"
+fi
+
+test_start "S13 the integration stub suite is never listed under over-budget, even with --budget 0"
+new_fixture s13 || exit 1
+typeset S13="${SCRATCH}/s13"
+count_suite "${S13}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
+print -l -- '#!/usr/bin/env zsh' 'zmodload zsh/zselect' 'zselect -t 20' 'exit 0' > "${S13}/tests/integration/vm-lifecycle-integration.test.zsh" || exit 1
+chmod +x "${S13}/tests/integration/vm-lifecycle-integration.test.zsh" || exit 1
+run_par "${S13}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${S13}/out/r.xml"
+run_summary --junit "${S13}/out/r.xml" --budget 0
+budget_text "${SUM}"
+if (( SUM_RC == 0 )) && [[ "${BUDGET_TEXT}" == *'Per-suite budget of 0 s'* && "${BUDGET_TEXT}" != *'vm-lifecycle-integration.test.zsh'* ]]; then
+    test_pass "S13 integration stub: absent from the Time budget section at --budget 0"
+else
+    test_fail "S13 integration stub budget" "rc=${RC} summary-rc=${SUM_RC} budget=${BUDGET_TEXT//$'\n'/ ; }"
 fi
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"

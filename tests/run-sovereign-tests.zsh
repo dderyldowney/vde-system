@@ -173,8 +173,9 @@ _vde_history_init
 # rerun a <flakyFailure> (counted as passed), a quarantined failure or an excluded suite a <skipped> with its reason.
 # Times are dot decimals in any locale. The rows come from _vde_history_note, the one place every result passes
 # through, so the file and the run history can never disagree. The file is written in one step (temp file, then mv).
-typeset -a JUNIT_KIND=() JUNIT_SECS=() JUNIT_NAME=() JUNIT_MSG=()
+typeset -a JUNIT_KIND=() JUNIT_SECS=() JUNIT_NAME=() JUNIT_MSG=() JUNIT_CLASS=()
 typeset JUNIT_QUARANTINE_MSG=''
+typeset JUNIT_PHASE=audit
 typeset UNIT_PHASE_WALL=''
 
 # _vde_xml_escape <string>: REPLY is the string safe inside an XML attribute: the five markup characters become
@@ -208,7 +209,7 @@ _vde_junit_add() {
         flaky) msg="failed, then passed on the rerun" ;;
     esac
     if [[ -n "${4:-}" ]]; then kind="$4"; msg="${5:-}"; fi
-    JUNIT_KIND+=( "${kind}" ); JUNIT_SECS+=( "$(vde_test_fmt1 "$3")" ); JUNIT_NAME+=( "${1}" ); JUNIT_MSG+=( "${msg}" )
+    JUNIT_KIND+=( "${kind}" ); JUNIT_SECS+=( "$(vde_test_fmt1 "$3")" ); JUNIT_NAME+=( "${1}" ); JUNIT_MSG+=( "${msg}" ); JUNIT_CLASS+=( "vde-sovereign.${JUNIT_PHASE}" )
 }
 
 # _vde_write_junit_file: writes the file when VDE_TEST_JUNIT_FILE is set; an excluded suite is added as skipped with
@@ -217,18 +218,18 @@ _vde_write_junit_file() {
     local jf="${VDE_TEST_JUNIT_FILE:-}" tmp kind secs name msg xname xmsg
     local -i i
     local -i tests=0 failures=0 skipped=0
-    local -a kinds=( "${JUNIT_KIND[@]}" ) secss=( "${JUNIT_SECS[@]}" ) names=( "${JUNIT_NAME[@]}" ) msgs=( "${JUNIT_MSG[@]}" )
+    local -a kinds=( "${JUNIT_KIND[@]}" ) secss=( "${JUNIT_SECS[@]}" ) names=( "${JUNIT_NAME[@]}" ) msgs=( "${JUNIT_MSG[@]}" ) classes=( "${JUNIT_CLASS[@]}" )
     local cases='' ts
     [[ -n "${jf}" ]] || return 0
     for name in ${(ko)UNIT_EXCLUDED}; do
-        kinds+=( skipped ); secss+=( 0.0 ); names+=( "${name}" ); msgs+=( "excluded: ${UNIT_EXCLUDED[${name}]}" )
+        kinds+=( skipped ); secss+=( 0.0 ); names+=( "${name}" ); msgs+=( "excluded: ${UNIT_EXCLUDED[${name}]}" ); classes+=( vde-sovereign.unit )
     done
     for (( i = 1; i <= ${#names}; i++ )); do
         kind="${kinds[i]}"; secs="${secss[i]}"; name="${names[i]}"; msg="${msgs[i]}"
         _vde_xml_escape "${name}"; xname="${REPLY}"
         _vde_xml_escape "${msg}"; xmsg="${REPLY}"
         (( tests++ ))
-        cases+="    <testcase classname=\"vde-sovereign\" name=\"${xname}\" time=\"${secs}\""
+        cases+="    <testcase classname=\"${classes[i]}\" name=\"${xname}\" time=\"${secs}\""
         case "${kind}" in
             failure) (( failures++ )); cases+=$'>\n'"      <failure message=\"${xmsg}\"/>"$'\n    </testcase>\n' ;;
             flaky)   cases+=$'>\n'"      <flakyFailure message=\"${xmsg}\"/>"$'\n    </testcase>\n' ;;
@@ -814,6 +815,7 @@ print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━�
 _vde_say "${BLUE}${BOLD}" "  PHASE 1: Unit Tests"
 _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
+JUNIT_PHASE=unit
 QUARANTINE_ACTIVE=1
 
 # Ensure test-tmp directory exists
@@ -864,6 +866,7 @@ print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━�
 _vde_say "${BLUE}${BOLD}" "  PHASE 2: Integration Tests (Sovereign-Safe)"
 _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
+JUNIT_PHASE=integration
 QUARANTINE_ACTIVE=0
 
 # Only run integration tests that don't call docker run/start
@@ -887,6 +890,7 @@ print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━�
 _vde_say "${BLUE}${BOLD}" "  PHASE 3: BDD Feature Verification (Metadata)"
 _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
+JUNIT_PHASE=bdd
 # Verify all feature files follow the standard
 typeset -F BDD_T0=$(vde_test_now)
 if command -v grep &>/dev/null; then
