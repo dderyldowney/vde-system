@@ -266,7 +266,7 @@ jobs:
         run: bin/vde-enforce-uap.zsh
 
       - name: Display CI Summary
-        shell: bash
+        shell: zsh {0}
         env:
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.sovereign-tests.result }}
