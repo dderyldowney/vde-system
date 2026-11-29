@@ -113,6 +113,13 @@ gh release create 1.6.0 \
 ```
 
 ### Step 5: Update Stable Alias
+
+`.github/workflows/update-stable-alias.yml` does this on its own whenever `main` is pushed. After the push to `main`,
+check that it did: `git ls-remote origin main stable` must show the same commit on both lines. **If `stable` did not
+move, the first place to look is that workflow.** Its `Install dependencies` step (installs zsh) and its zsh push step
+were rewritten in #800 (#784) and cannot run before a push to `main`, so the first release after that change is its
+first real run. If it failed, run the commands below by hand and fix the workflow before the next release.
+
 ```bash
 # Force push main SHA to stable
 git checkout stable
