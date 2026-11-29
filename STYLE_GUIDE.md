@@ -48,7 +48,7 @@ main "$@"
 ```
 
 ### Indentation and Formatting
-- **Indentation**: 2 spaces (no tabs)
+- **Indentation**: 4 spaces for shell (no tabs); YAML and JSON use 2 spaces (see their sections)
 - **Line length**: Maximum 120 characters (soft limit)
 - **Trailing whitespace**: Never include trailing whitespace
 - **Final newline**: Every file must end with a newline

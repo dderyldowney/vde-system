@@ -8,7 +8,7 @@
 - **All shell scripts must use zsh** (`#!/usr/bin/env zsh`)
   - Zsh version: 5.0 or later required.
   - `bash` usage is strictly prohibited (Mandate C).
-- **Indentation**: 2 spaces.
+- **Indentation**: 4 spaces (see [`STYLE_GUIDE.md`](../../STYLE_GUIDE.md)).
 - **Mandate 24 (Tagging)**: Every file MUST be tagged as `@armor`, `@forge`, or `@shared-law` on Line 2 or 3.
 
 ## Architecture: The Two Projects
