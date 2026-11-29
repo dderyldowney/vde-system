@@ -40,6 +40,17 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #       and not-enough-runs with null means and change
 #   V4  the default file in a repository nested under another repository is refused (exit 2, the message, and no
 #       enclosing history printed); a copy at the top level of its own repository still reads its history (control)
+#   D1-D8 delivery health (DORA measures, Signet #784): pipeline duration, change failure rate, recovery time, an open
+#       streak, a run with two failed suites, --runs window, a decimal-comma locale, and the section order
+#   D9-D11 a run id whose date is impossible (minute 99; the shape is valid): it is a run, but it neither starts nor
+#       ends a recovery; no negative number ever prints; currently failing is the newest run by id having a fail result
+#   D12    a run id whose date does not exist but that the date parser moves to a real one (November 31 becomes
+#          December 1): the run has no usable clock, so it is ignored for recovery time (90000.0 s, not a wrong value).
+#   D13    a failure streak at the Unix epoch is still measured (an epoch of 0 is a real time, not 'no streak').
+#   D14    a window that starts in the middle of a streak measures only the streak part inside it (--runs 2 gives 3600.0,
+#          --runs 1 gives no recovery, the full window gives 7200.0).
+#   D15    a non-empty history whose every line is unreadable: 0 of 0 runs, 'nothing to measure', dora null.
+#   D16    dora is a TOP-LEVEL null in the no-history and the all-unreadable JSON (parsed, not matched as text).
 
 typeset ROOT="${0:A:h:h:h}"
 typeset REPORT="${ROOT}/bin/vde-test-report.zsh"
@@ -212,6 +223,10 @@ typeset NUMN_RE="(${NUM_RE}|null)"
 typeset SLOW_E='\{"suite":'"${STR_RE}"',"mean":'"${NUM_RE}"',"max":'"${NUM_RE}"',"runs":'"${INT_RE}"'\}'
 typeset FLAKY_E='\{"suite":'"${STR_RE}"',"flaky":'"${INT_RE}"',"fail":'"${INT_RE}"',"runs":'"${INT_RE}"'\}'
 typeset TREND_E='\{"run":'"${RUNID_RE}"',"seconds":'"${NUM_RE}"',"flaky":'"${INT_RE}"',"fail":'"${INT_RE}"'\}'
+# the dora object (delivery health): one-decimal numbers (printf %.1f), integer counts, null or true/false as stated
+typeset DORA_NUM='(0|[1-9][0-9]*)\.[0-9]'
+typeset DORA_NUMN="(${DORA_NUM}|null)"
+typeset DORA_E='\{"pipeline_seconds_mean":'"${DORA_NUM}"',"pipeline_seconds_max":'"${DORA_NUM}"',"runs_with_failure":'"${INT_RE}"',"change_failure_percent":'"${DORA_NUM}"',"recoveries":'"${INT_RE}"',"mean_recovery_seconds":'"${DORA_NUMN}"',"currently_failing":(true|false)\}'
 typeset JSON_RE=''
 
 arr_re() {  # arr_re ENTRY -> the regex for a JSON array of zero or more ENTRY objects
@@ -222,9 +237,14 @@ build_json_re() {  # build_json_re -> JSON_RE: the whole report line
     JSON_RE='^\{"file":'"${STR_RE}"',"runs":'"${INT_RE}"',"recorded_runs":'"${INT_RE}"',"skipped_lines":'"${INT_RE}"''
     JSON_RE+=',"slowest":'"$(arr_re "${SLOW_E}")"',"flakiest":'"$(arr_re "${FLAKY_E}")"',"trend":'"$(arr_re "${TREND_E}")"''
     JSON_RE+=',"trend_summary":\{"first_half_mean":'"${NUMN_RE}"',"second_half_mean":'"${NUMN_RE}"''
-    JSON_RE+=',"change_percent":'"${NUMN_RE}"',"verdict":"(slower|faster|steady|not-enough-runs)"\}\}$'
+    JSON_RE+=',"change_percent":'"${NUMN_RE}"',"verdict":"(slower|faster|steady|not-enough-runs)"\}'
+    JSON_RE+=',"dora":'"${DORA_E}"'\}$'
 }
 build_json_re
+
+json_dora_top_null() {  # json_dora_top_null TEXT: status 0 when TEXT parses as one JSON object whose top-level dora is null
+    print -r -- "$1" | python3 -I -c 'import sys,json; d=json.loads(sys.stdin.read()); sys.exit(0 if ("dora" in d and d["dora"] is None) else 1)'
+}
 
 typeset LOC_PROBE=''
 LOC_PROBE="$(LC_ALL=en_DK.utf8 zsh -c 'printf "%.1f" 1.5' 2>/dev/null)"
@@ -497,6 +517,7 @@ run_rep
 run_rep --format json
 [[ "${RC}" == 0 ]] || WHY+=" missing default json: rc=${RC}(want 0)"
 [[ "${OUT}" == *'"runs":0'* ]] || WHY+=" missing default json: no \"runs\":0"
+json_dora_top_null "${OUT}" || WHY+=" missing default json: dora is not a top-level null"
 REP_EXTRA=()
 run_rep --file "${SCRATCH}/s6-no-such-file.jsonl"
 [[ "${RC}" == 2 ]] || WHY+=" missing --file: rc=${RC}(want 2)"
@@ -882,6 +903,302 @@ REP_CWD="${SAVED_CWD}"
 [[ -z "${W4}" ]] || WHY+=" [V4:${W4}]"
 finish_case "V4 nested repository: refused with exit 2 and the message, no enclosing history; top-level control reads its own" \
     "V4 nested repository default file"
+
+# ---------------------------------------------------------------------------
+# D1-D8: delivery health (the DORA measures the history can show; Signet #784, step 3). A run fails when one of its
+# lines is fail (flaky is not a failure); a recovery runs from the first failing run of a streak to the next run with
+# no failure (seconds between the run ids' UTC start times); a streak open at the newest run is currently failing.
+# Run ids (UTC, 2026-11-28): DA 10:00, DB 11:00, DC 12:00, DD 13:00, DE 14:00, DF 15:00.
+# ---------------------------------------------------------------------------
+
+mkid 36000; typeset DA_R="${RID}" DA_T="${RTS}"
+mkid 39600; typeset DB_R="${RID}" DB_T="${RTS}"
+mkid 43200; typeset DC_R="${RID}" DC_T="${RTS}"
+mkid 46800; typeset DD_R="${RID}" DD_T="${RTS}"
+mkid 50400; typeset DE_R="${RID}" DE_T="${RTS}"
+mkid 54000; typeset DF_R="${RID}" DF_T="${RTS}"
+
+test_start "D1 delivery health: 5 runs (10:00 pass, 12:00 fail, 13:00 fail, 14:00 pass, 15:00 flaky): 2 of 5 failed (40.0 percent), one recovery of 7200 s, not failing now"
+typeset FD1="${SCRATCH}/d1.jsonl"
+wfile "${FD1}" \
+    "$(mkl "${DA_R}" "${DA_T}" a.test.zsh 10.0 pass)" \
+    "$(mkl "${DC_R}" "${DC_T}" a.test.zsh 12.0 fail)" \
+    "$(mkl "${DD_R}" "${DD_T}" a.test.zsh 11.0 fail)" \
+    "$(mkl "${DE_R}" "${DE_T}" a.test.zsh 9.0 pass)" \
+    "$(mkl "${DF_R}" "${DF_T}" a.test.zsh 8.0 flaky)"
+run_rep --file "${FD1}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'change failure rate: 2 of 5 runs had a failed suite (40.0%)'* ]] || WHY+=" text: no '2 of 5 runs had a failed suite (40.0%)'"
+[[ "${OUT}" == *'recovery time: mean 7200.0 s over 1 recovered failure(s)'* ]] || WHY+=" text: no 'mean 7200.0 s over 1 recovered failure(s)'"
+[[ "${OUT}" == *'currently failing: no'* ]] || WHY+=" text: no 'currently failing: no'"
+[[ "${OUT}" == *'pipeline duration: mean 10.0 s, longest 12.0 s over 5 runs'* ]] || WHY+=" text: no pipeline mean 10.0 and longest 12.0"
+run_rep --file "${FD1}" --format json
+typeset JD1="${OUT}" JRC1="${RC}"
+[[ "${JRC1}" == 0 ]] || WHY+=" json: rc=${JRC1}(want 0)"
+[[ "${JD1}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD1}" == *'"dora":{"pipeline_seconds_mean":10.0,"pipeline_seconds_max":12.0,"runs_with_failure":2,"change_failure_percent":40.0,"recoveries":1,"mean_recovery_seconds":7200.0,"currently_failing":false}}' ]] || WHY+=" json: the dora object is not the expected one"
+finish_case "D1 delivery health: 2 of 5 failed (40.0 percent), recovery 7200.0 s, pipeline 10.0 and 12.0, not failing; json dora exact" \
+    "D1 delivery health"
+
+test_start "D2 delivery health: the newest run fails (an open streak): no recovery, mean recovery null, currently failing yes"
+typeset FD2="${SCRATCH}/d2.jsonl"
+wfile "${FD2}" \
+    "$(mkl "${DA_R}" "${DA_T}" a.test.zsh 10.0 pass)" \
+    "$(mkl "${DC_R}" "${DC_T}" a.test.zsh 12.0 fail)" \
+    "$(mkl "${DD_R}" "${DD_T}" a.test.zsh 11.0 fail)"
+run_rep --file "${FD2}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'currently failing: yes'* ]] || WHY+=" text: no 'currently failing: yes'"
+[[ "${OUT}" == *'recovery time: no recovery in the window'* ]] || WHY+=" text: no 'recovery time: no recovery in the window'"
+run_rep --file "${FD2}" --format json
+typeset JD2="${OUT}" JRC2="${RC}"
+[[ "${JRC2}" == 0 ]] || WHY+=" json: rc=${JRC2}(want 0)"
+[[ "${JD2}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD2}" == *',"recoveries":0,"mean_recovery_seconds":null,"currently_failing":true}}' ]] || WHY+=" json: recoveries, mean or currently_failing is not 0, null, true"
+finish_case "D2 open streak: no recovery, mean null, currently failing yes" "D2 open streak"
+
+test_start "D3 delivery health: every run passes: 0 of 3 failed (0.0 percent), no recovery in the window, change_failure_percent 0.0"
+typeset FD3="${SCRATCH}/d3.jsonl"
+wfile "${FD3}" \
+    "$(mkl "${DA_R}" "${DA_T}" a.test.zsh 10.0 pass)" \
+    "$(mkl "${DC_R}" "${DC_T}" a.test.zsh 12.0 pass)" \
+    "$(mkl "${DD_R}" "${DD_T}" a.test.zsh 11.0 pass)"
+run_rep --file "${FD3}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'change failure rate: 0 of 3 runs had a failed suite (0.0%)'* ]] || WHY+=" text: no '0 of 3 runs had a failed suite (0.0%)'"
+[[ "${OUT}" == *'recovery time: no recovery in the window'* ]] || WHY+=" text: no 'recovery time: no recovery in the window'"
+run_rep --file "${FD3}" --format json
+typeset JD3="${OUT}" JRC3="${RC}"
+[[ "${JRC3}" == 0 ]] || WHY+=" json: rc=${JRC3}(want 0)"
+[[ "${JD3}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD3}" == *',"change_failure_percent":0.0,'* ]] || WHY+=" json: change_failure_percent is not 0.0"
+[[ "${JD3}" == *',"runs_with_failure":0,'* ]] || WHY+=" json: runs_with_failure is not 0"
+[[ "${JD3}" == *',"recoveries":0,"mean_recovery_seconds":null,"currently_failing":false}}' ]] || WHY+=" json: no recovery, null mean, not failing"
+finish_case "D3 all pass: 0 of 3 (0.0 percent), no recovery, change_failure_percent 0.0" "D3 all pass"
+
+test_start "D4 delivery health: two recoveries (10:00 fail, 11:00 pass = 3600 s; 12:00 fail, 15:00 pass = 10800 s): 2 recoveries, mean 7200.0"
+typeset FD4="${SCRATCH}/d4.jsonl"
+wfile "${FD4}" \
+    "$(mkl "${DA_R}" "${DA_T}" a.test.zsh 1.0 fail)" \
+    "$(mkl "${DB_R}" "${DB_T}" a.test.zsh 1.0 pass)" \
+    "$(mkl "${DC_R}" "${DC_T}" a.test.zsh 1.0 fail)" \
+    "$(mkl "${DF_R}" "${DF_T}" a.test.zsh 1.0 pass)"
+run_rep --file "${FD4}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'recovery time: mean 7200.0 s over 2 recovered failure(s)'* ]] || WHY+=" text: no 'mean 7200.0 s over 2 recovered failure(s)'"
+run_rep --file "${FD4}" --format json
+typeset JD4="${OUT}" JRC4="${RC}"
+[[ "${JRC4}" == 0 ]] || WHY+=" json: rc=${JRC4}(want 0)"
+[[ "${JD4}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD4}" == *',"recoveries":2,"mean_recovery_seconds":7200.0,"currently_failing":false}}' ]] || WHY+=" json: recoveries 2 and mean 7200.0 are not in the dora object"
+finish_case "D4 two recoveries: 2, mean 7200.0" "D4 two recoveries"
+
+test_start "D5 delivery health: a run in which two suites fail is ONE failed run (1 of 2 runs, 50.0 percent)"
+typeset FD5="${SCRATCH}/d5.jsonl"
+wfile "${FD5}" \
+    "$(mkl "${DA_R}" "${DA_T}" x.test.zsh 1.0 fail)" \
+    "$(mkl "${DA_R}" "${DA_T}" y.test.zsh 1.0 fail)" \
+    "$(mkl "${DB_R}" "${DB_T}" x.test.zsh 1.0 pass)" \
+    "$(mkl "${DB_R}" "${DB_T}" y.test.zsh 1.0 pass)"
+run_rep --file "${FD5}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'change failure rate: 1 of 2 runs had a failed suite (50.0%)'* ]] || WHY+=" text: no '1 of 2 runs had a failed suite (50.0%)'"
+run_rep --file "${FD5}" --format json
+typeset JD5="${OUT}" JRC5="${RC}"
+[[ "${JRC5}" == 0 ]] || WHY+=" json: rc=${JRC5}(want 0)"
+[[ "${JD5}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD5}" == *',"runs_with_failure":1,'* ]] || WHY+=" json: runs_with_failure is not 1"
+finish_case "D5 two failed suites in one run count once: 1 of 2 (50.0 percent)" "D5 failed suites per run"
+
+test_start "D6 delivery health: --runs 2 measures the newest two runs only (14:00 pass, 15:00 flaky): 0 failed runs"
+run_rep --file "${FD1}" --runs 2
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'runs in window: 2 of 5 recorded'* ]] || WHY+=" text: no 'runs in window: 2 of 5 recorded'"
+[[ "${OUT}" == *'change failure rate: 0 of 2 runs had a failed suite (0.0%)'* ]] || WHY+=" text: no '0 of 2 runs had a failed suite (0.0%)'"
+[[ "${OUT}" == *'pipeline duration: mean 8.5 s, longest 9.0 s over 2 runs'* ]] || WHY+=" text: no pipeline mean 8.5 and longest 9.0"
+run_rep --file "${FD1}" --runs 2 --format json
+typeset JD6="${OUT}" JRC6="${RC}"
+[[ "${JRC6}" == 0 ]] || WHY+=" json: rc=${JRC6}(want 0)"
+[[ "${JD6}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD6}" == *',"runs_with_failure":0,'* ]] || WHY+=" json: runs_with_failure is not 0"
+[[ "${JD6}" == *',"recoveries":0,"mean_recovery_seconds":null,"currently_failing":false}}' ]] || WHY+=" json: no recovery, null mean, not failing"
+finish_case "D6 window of two: 0 of 2 failed, pipeline 8.5 and 9.0" "D6 window of two runs"
+
+if [[ "${LOC_PROBE}" != '1,5' ]]; then
+    print -r -- "[SKIP] D7: no decimal-comma locale (en_DK.utf8) on this host; install the locales package and run locale-gen. D7 did not run and is not counted."
+else
+    test_start "D7 delivery health under LC_ALL=en_DK.utf8 (decimal comma locale): the numbers still print with dots"
+    REP_EXTRA=( LC_ALL=en_DK.utf8 )
+    run_rep --file "${FD1}"
+    typeset TXT7="${OUT}" RC7="${RC}"
+    run_rep --file "${FD1}" --format json
+    typeset JS7="${OUT}" JRC7="${RC}"
+    REP_EXTRA=()
+    [[ "${RC7}" == 0 ]] || WHY+=" text: rc=${RC7}(want 0)"
+    [[ "${JRC7}" == 0 ]] || WHY+=" json: rc=${JRC7}(want 0)"
+    [[ "${TXT7}" == *'change failure rate: 2 of 5 runs had a failed suite (40.0%)'* ]] || WHY+=" text: no 40.0 with a dot"
+    [[ "${TXT7}" == *'pipeline duration: mean 10.0 s, longest 12.0 s over 5 runs'* ]] || WHY+=" text: no pipeline 10.0 and 12.0 with dots"
+    [[ "${TXT7}" != *[0-9],[0-9]* ]] || WHY+=" text: a decimal comma is printed"
+    [[ "${JS7}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+    finish_case "D7 en_DK.utf8: delivery-health numbers keep the dot; json shape holds" "D7 decimal-comma locale"
+fi
+
+test_start "D8 report section order: (1) slowest, (2) flakiest, (3) run time trend, (4) delivery health; the deployment-frequency line is present"
+run_rep --file "${FD1}"
+[[ "${RC}" == 0 ]] || WHY+=" rc=${RC}(want 0)"
+order_in "${OUT}" '(1) SLOWEST SUITES' '(2) FLAKIEST SUITES' '(3) RUN TIME TREND' '(4) DELIVERY HEALTH'
+[[ "${ORD[*]}" == '(1) SLOWEST SUITES (2) FLAKIEST SUITES (3) RUN TIME TREND (4) DELIVERY HEALTH' ]] || WHY+=" section order=[${ORD[*]}]"
+[[ "${OUT}" == *'deployment frequency and lead time: not measured here'* ]] || WHY+=" no deployment-frequency line"
+finish_case "D8 sections (1) to (4) in order; deployment-frequency line present" "D8 section order"
+
+# ---------------------------------------------------------------------------
+# D9-D11: a run id whose date cannot exist (minute 99 in 105099Z: the v1 shape is valid, so the run is read). Such a
+# run counts as a run (and as a failed run when it has a fail result), but it neither starts nor ends a recovery, so
+# no negative recovery is ever printed. currently_failing is whether the newest run by id has a fail result.
+# Negative-number control: no '-' followed by a digit may start a number in the text or the json (run ids hold
+# hyphens only after a letter or a digit, which the control does not match).
+# ---------------------------------------------------------------------------
+
+typeset NEG_RE='(^|[^A-Za-z0-9-])-[0-9]'
+typeset BAD_R="20261128T105099Z-4011-00001"
+
+test_start "D9 an impossible run id (105099Z) passes between a fail (10:00) and a pass (11:00): recovery 3600.0, no negative number"
+typeset FD9="${SCRATCH}/d9.jsonl"
+wfile "${FD9}" \
+    "$(mkl "${DA_R}" "${DA_T}" a.test.zsh 1.0 fail)" \
+    "$(mkl "${BAD_R}" "2026-11-28T10:50:00Z" a.test.zsh 1.0 pass)" \
+    "$(mkl "${DB_R}" "${DB_T}" a.test.zsh 1.0 pass)"
+run_rep --file "${FD9}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'recovery time: mean 3600.0 s over 1 recovered failure(s)'* ]] || WHY+=" text: no 'mean 3600.0 s over 1 recovered failure(s)'"
+[[ "${OUT}" == *'change failure rate: 1 of 3 runs had a failed suite (33.3%)'* ]] || WHY+=" text: no '1 of 3 runs had a failed suite (33.3%)'"
+[[ "${OUT}" == *'currently failing: no'* ]] || WHY+=" text: no 'currently failing: no'"
+[[ ! "${OUT}" =~ ${NEG_RE} ]] || WHY+=" text: a negative number is printed"
+run_rep --file "${FD9}" --format json
+typeset JD9="${OUT}" JRC9="${RC}"
+[[ "${JRC9}" == 0 ]] || WHY+=" json: rc=${JRC9}(want 0)"
+[[ "${JD9}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD9}" == *',"runs_with_failure":1,"change_failure_percent":33.3,"recoveries":1,"mean_recovery_seconds":3600.0,"currently_failing":false}}' ]] || WHY+=" json: the dora object is not runs 1, 33.3, recoveries 1, mean 3600.0, not failing"
+[[ ! "${JD9}" =~ ${NEG_RE} ]] || WHY+=" json: a negative number is printed"
+finish_case "D9 impossible run id: a run but no recovery edge; recovery 3600.0, 1 of 3 (33.3 percent), no negative number" "D9 impossible run id between runs"
+
+test_start "D10 the newest run by id (105099Z, impossible date) fails and an older run passed: currently failing yes, recoveries 0, mean null"
+typeset FD10="${SCRATCH}/d10.jsonl"
+wfile "${FD10}" \
+    "$(mkl "${DA_R}" "${DA_T}" a.test.zsh 1.0 pass)" \
+    "$(mkl "${BAD_R}" "2026-11-28T10:50:00Z" a.test.zsh 1.0 fail)"
+run_rep --file "${FD10}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'currently failing: yes'* ]] || WHY+=" text: no 'currently failing: yes'"
+[[ "${OUT}" == *'recovery time: no recovery in the window'* ]] || WHY+=" text: no 'recovery time: no recovery in the window'"
+[[ ! "${OUT}" =~ ${NEG_RE} ]] || WHY+=" text: a negative number is printed"
+run_rep --file "${FD10}" --format json
+typeset JD10="${OUT}" JRC10="${RC}"
+[[ "${JRC10}" == 0 ]] || WHY+=" json: rc=${JRC10}(want 0)"
+[[ "${JD10}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD10}" == *',"recoveries":0,"mean_recovery_seconds":null,"currently_failing":true}}' ]] || WHY+=" json: recoveries 0, mean null and currently_failing true are not in the dora object"
+[[ ! "${JD10}" =~ ${NEG_RE} ]] || WHY+=" json: a negative number is printed"
+finish_case "D10 newest run by id with an impossible date and a fail: currently failing yes, no recovery" "D10 impossible newest run fails"
+
+test_start "D11 a failing run with an impossible date in the middle (pass 10:00, fail 105099Z, pass 11:00): 1 failed run, no recovery, not failing"
+typeset FD11="${SCRATCH}/d11.jsonl"
+wfile "${FD11}" \
+    "$(mkl "${DA_R}" "${DA_T}" a.test.zsh 1.0 pass)" \
+    "$(mkl "${BAD_R}" "2026-11-28T10:50:00Z" a.test.zsh 1.0 fail)" \
+    "$(mkl "${DB_R}" "${DB_T}" a.test.zsh 1.0 pass)"
+run_rep --file "${FD11}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'change failure rate: 1 of 3 runs had a failed suite (33.3%)'* ]] || WHY+=" text: no '1 of 3 runs had a failed suite (33.3%)'"
+[[ "${OUT}" == *'recovery time: no recovery in the window'* ]] || WHY+=" text: no 'recovery time: no recovery in the window'"
+[[ "${OUT}" == *'currently failing: no'* ]] || WHY+=" text: no 'currently failing: no'"
+[[ ! "${OUT}" =~ ${NEG_RE} ]] || WHY+=" text: a negative number is printed"
+run_rep --file "${FD11}" --format json
+typeset JD11="${OUT}" JRC11="${RC}"
+[[ "${JRC11}" == 0 ]] || WHY+=" json: rc=${JRC11}(want 0)"
+[[ "${JD11}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD11}" == *',"runs_with_failure":1,"change_failure_percent":33.3,"recoveries":0,"mean_recovery_seconds":null,"currently_failing":false}}' ]] || WHY+=" json: the dora object is not runs 1, 33.3, recoveries 0, null, not failing"
+[[ ! "${JD11}" =~ ${NEG_RE} ]] || WHY+=" json: a negative number is printed"
+finish_case "D11 impossible failing run in the middle: 1 of 3 failed, no recovery, not failing" "D11 impossible run in the middle"
+
+# ---------------------------------------------------------------------------
+# D12-D16: edge cases of the delivery-health clock and window (see the header)
+# ---------------------------------------------------------------------------
+
+test_start "D12 an impossible calendar date (20261131, November 31) is moved by the parser: it has no clock, so recovery is 90000.0 s, not a negative number"
+typeset FD12="${SCRATCH}/d12.jsonl"
+wfile "${FD12}" \
+    "$(mkl 20261130T100000Z-4001-00001 '2026-11-30T10:00:00Z' d12.test.zsh 1.0 fail)" \
+    "$(mkl 20261131T100000Z-4002-00001 '2026-11-31T10:00:00Z' d12.test.zsh 1.0 pass)" \
+    "$(mkl 20261201T110000Z-4003-00001 '2026-12-01T11:00:00Z' d12.test.zsh 1.0 pass)"
+run_rep --file "${FD12}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'recovery time: mean 90000.0 s over 1 recovered failure(s)'* ]] || WHY+=" text: no 'mean 90000.0 s over 1 recovered failure(s)'"
+[[ "${OUT}" == *'change failure rate: 1 of 3 runs had a failed suite (33.3%)'* ]] || WHY+=" text: no '1 of 3 runs had a failed suite (33.3%)'"
+[[ ! "${OUT}" =~ ${NEG_RE} ]] || WHY+=" text: a negative number is printed"
+run_rep --file "${FD12}" --format json
+typeset JD12="${OUT}" JRC12="${RC}"
+[[ "${JRC12}" == 0 ]] || WHY+=" json: rc=${JRC12}(want 0)"
+[[ "${JD12}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD12}" == *',"runs_with_failure":1,"change_failure_percent":33.3,"recoveries":1,"mean_recovery_seconds":90000.0,"currently_failing":false}}' ]] || WHY+=" json: the dora object is not runs 1, 33.3, recoveries 1, mean 90000.0, not failing"
+[[ ! "${JD12}" =~ ${NEG_RE} ]] || WHY+=" json: a negative number is printed"
+finish_case "D12 November 31 has no clock: recovery 90000.0 s (Nov 30 10:00 to Dec 1 11:00), 1 of 3 failed, no negative number" "D12 impossible calendar date"
+
+test_start "D13 a streak at the Unix epoch: fail 19700101T000000Z, pass 19700101T010000Z: recovery 3600.0 s, not failing"
+typeset FD13="${SCRATCH}/d13.jsonl"
+wfile "${FD13}" \
+    "$(mkl 19700101T000000Z-4011-00001 '1970-01-01T00:00:00Z' e13.test.zsh 1.0 fail)" \
+    "$(mkl 19700101T010000Z-4012-00001 '1970-01-01T01:00:00Z' e13.test.zsh 1.0 pass)"
+run_rep --file "${FD13}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'recovery time: mean 3600.0 s over 1 recovered failure(s)'* ]] || WHY+=" text: no 'mean 3600.0 s over 1 recovered failure(s)'"
+[[ "${OUT}" == *'currently failing: no'* ]] || WHY+=" text: no 'currently failing: no'"
+run_rep --file "${FD13}" --format json
+typeset JD13="${OUT}" JRC13="${RC}"
+[[ "${JRC13}" == 0 ]] || WHY+=" json: rc=${JRC13}(want 0)"
+[[ "${JD13}" =~ ${JSON_RE} ]] || WHY+=" json: does not match the strict shape"
+[[ "${JD13}" == *',"runs_with_failure":1,"change_failure_percent":50.0,"recoveries":1,"mean_recovery_seconds":3600.0,"currently_failing":false}}' ]] || WHY+=" json: the dora object is not runs 1, 50.0, recoveries 1, mean 3600.0, not failing"
+finish_case "D13 epoch streak: recovery 3600.0 s, not failing" "D13 streak at the epoch"
+
+test_start "D14 a window that starts in the middle of a streak measures only a streak that starts inside it (--runs 2: 3600.0; --runs 1: none; full: 7200.0)"
+typeset FD14="${SCRATCH}/d14.jsonl"
+wfile "${FD14}" \
+    "$(mkl "${DA_R}" "${DA_T}" w14.test.zsh 1.0 pass)" \
+    "$(mkl "${DB_R}" "${DB_T}" w14.test.zsh 1.0 fail)" \
+    "$(mkl "${DC_R}" "${DC_T}" w14.test.zsh 1.0 fail)" \
+    "$(mkl "${DD_R}" "${DD_T}" w14.test.zsh 1.0 pass)"
+run_rep --file "${FD14}" --runs 2
+[[ "${RC}" == 0 ]] || WHY+=" --runs 2 text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'recovery time: mean 3600.0 s over 1 recovered failure(s)'* ]] || WHY+=" --runs 2: no 'mean 3600.0 s over 1 recovered failure(s)'"
+[[ "${OUT}" == *'change failure rate: 1 of 2 runs had a failed suite (50.0%)'* ]] || WHY+=" --runs 2: no '1 of 2 runs had a failed suite (50.0%)'"
+run_rep --file "${FD14}" --runs 2 --format json
+[[ "${OUT}" == *',"runs_with_failure":1,"change_failure_percent":50.0,"recoveries":1,"mean_recovery_seconds":3600.0,"currently_failing":false}}' ]] || WHY+=" --runs 2 json: dora is not recoveries 1, mean 3600.0, runs_with_failure 1"
+run_rep --file "${FD14}" --runs 1
+[[ "${RC}" == 0 ]] || WHY+=" --runs 1 text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'recovery time: no recovery in the window'* ]] || WHY+=" --runs 1: no 'recovery time: no recovery in the window'"
+run_rep --file "${FD14}" --runs 1 --format json
+[[ "${OUT}" == *',"runs_with_failure":0,"change_failure_percent":0.0,"recoveries":0,"mean_recovery_seconds":null,"currently_failing":false}}' ]] || WHY+=" --runs 1 json: dora is not 0 failed, 0 recoveries, null mean"
+run_rep --file "${FD14}"
+[[ "${RC}" == 0 ]] || WHY+=" full text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'recovery time: mean 7200.0 s over 1 recovered failure(s)'* ]] || WHY+=" full window: no 'mean 7200.0 s over 1 recovered failure(s)'"
+run_rep --file "${FD14}" --format json
+[[ "${OUT}" == *',"runs_with_failure":2,"change_failure_percent":50.0,"recoveries":1,"mean_recovery_seconds":7200.0,"currently_failing":false}}' ]] || WHY+=" full window json: dora is not recoveries 1, mean 7200.0, runs_with_failure 2"
+finish_case "D14 window edge: --runs 2 gives 3600.0 (from 12:00), --runs 1 gives none, the full window gives 7200.0" "D14 window in the middle of a streak"
+
+test_start "D15 a non-empty history whose every line is unreadable: 0 runs, 2 skipped, no change failure rate line, json dora is a top-level null"
+typeset FD15="${SCRATCH}/d15.jsonl"
+wfile "${FD15}" '{"v":2,"x":1}' 'garbage'
+run_rep --file "${FD15}"
+[[ "${RC}" == 0 ]] || WHY+=" text: rc=${RC}(want 0)"
+[[ "${OUT}" == *'runs in window: 0 of 0 recorded'* ]] || WHY+=" text: no 'runs in window: 0 of 0 recorded'"
+[[ "${OUT}" == *'lines skipped as unreadable: 2'* ]] || WHY+=" text: no 'lines skipped as unreadable: 2'"
+[[ "${OUT}" == *'no readable run in the window: nothing to measure'* ]] || WHY+=" text: no 'no readable run in the window: nothing to measure'"
+[[ "${OUT}" != *'change failure rate'* ]] || WHY+=" text: a change failure rate line is printed"
+run_rep --file "${FD15}" --format json
+typeset JD15="${OUT}" JRC15="${RC}"
+[[ "${JRC15}" == 0 ]] || WHY+=" json: rc=${JRC15}(want 0)"
+print -r -- "${JD15}" | python3 -I -c 'import sys,json; d=json.loads(sys.stdin.read()); ok=(d.get("runs")==0 and d.get("recorded_runs")==0 and d.get("skipped_lines")==2 and "dora" in d and d["dora"] is None); sys.exit(0 if ok else 1)' || WHY+=" json: runs 0, recorded_runs 0, skipped_lines 2 and top-level dora null are not all true"
+json_dora_top_null "${JD15}" || WHY+=" json: dora is not a top-level null"
+finish_case "D15 all lines unreadable: 0 of 0 recorded, 2 skipped, nothing to measure, no change failure rate; json dora top-level null" "D15 all lines unreadable"
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 )) || exit 1
