@@ -175,6 +175,7 @@ _vde_history_init
 # through, so the file and the run history can never disagree. The file is written in one step (temp file, then mv).
 typeset -a JUNIT_KIND=() JUNIT_SECS=() JUNIT_NAME=() JUNIT_MSG=()
 typeset JUNIT_QUARANTINE_MSG=''
+typeset UNIT_PHASE_WALL=''
 
 # _vde_xml_escape <string>: REPLY is the string safe inside an XML attribute: the five markup characters become
 # entities and tab, newline and return become character references (an attribute value would otherwise lose them), and every other control character XML 1.0 forbids becomes a question mark. DEL is legal and kept.
@@ -240,6 +241,11 @@ _vde_write_junit_file() {
     content="<?xml version=\"1.0\" encoding=\"UTF-8\"?>"$'\n'
     content+="<testsuites name=\"vde-sovereign\" tests=\"${tests}\" failures=\"${failures}\" errors=\"0\" skipped=\"${skipped}\" time=\"$(vde_test_fmt1 "${TIMING_TOTAL}")\">"$'\n'
     content+="  <testsuite name=\"vde-sovereign\" tests=\"${tests}\" failures=\"${failures}\" errors=\"0\" skipped=\"${skipped}\" time=\"$(vde_test_fmt1 "${TIMING_TOTAL}")\" timestamp=\"${ts}\">"$'\n'
+    if [[ -n "${UNIT_PHASE_WALL}" ]]; then
+        content+="    <properties>"$'\n'
+        content+="      <property name=\"unit_phase_wall_seconds\" value=\"${UNIT_PHASE_WALL}\"/>"$'\n'
+        content+="    </properties>"$'\n'
+    fi
     content+="${cases}  </testsuite>"$'\n'"</testsuites>"$'\n'
     if ! tmp="$(mktemp "${jf:h}/.${jf:t}.XXXXXX" 2>/dev/null)"; then
         print -u2 -r -- "ERROR: cannot write VDE_TEST_JUNIT_FILE: ${jf}"
@@ -796,6 +802,7 @@ run_unit_pool() {
         done
     done
     p1=$(vde_test_now)
+    UNIT_PHASE_WALL="$(vde_test_fmt1 $(( p1 - p0 )))"
     _vde_container_creates "${e0}" "${EPOCHREALTIME}"
     print; print -r -- "Unit phase: ${total} suites, ${TEST_JOBS} at a time, $(vde_test_fmt1 $(( p1 - p0 )))s wall ($(vde_test_fmt1 "${sum}")s of suite time), containers created during the phase: ${VDE_CONTAINERS_RESULT}"
 }

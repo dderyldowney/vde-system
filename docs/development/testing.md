@@ -110,7 +110,7 @@ An independent review must pass before a commit. The review checklist is Impleme
 | Repeat-flake threshold and quarantine | `tests/run-sovereign-tests.zsh`, `tests/flaky-quarantine.txt` and `tests/unit/runner-quarantine.test.zsh` | Implemented |
 | History report (slowest, flakiest, trend) | [`bin/vde-test-report.zsh`](../../bin/vde-test-report.zsh) and [`tests/unit/test-report.test.zsh`](../../tests/unit/test-report.test.zsh) | Implemented |
 | JUnit XML results file (`VDE_TEST_JUNIT_FILE`: one testcase per suite, failure, flakyFailure, skipped with reason) | `tests/run-sovereign-tests.zsh` and `tests/unit/runner-junit.test.zsh` | Implemented |
-| CI job summary (timing, slowest, flakiest, budget status) | Not yet in the tooling | Planned (#784) |
+| CI job summary (result, counts, failed/flaky/skipped suites, slowest suites, unit-phase budget status, written to the GitHub job summary) | [`bin/vde-test-summary.zsh`](../../bin/vde-test-summary.zsh), the `Test results summary` step of `.github/workflows/vde-ci.yml` and `tests/unit/test-summary.test.zsh` | Implemented |
 | Coverage in Cobertura XML | Not yet in the tooling | Planned (#784) |
 | Audit findings as SARIF 2.1.0 | Not yet in the tooling | Planned (#784) |
 | Timing budget enforcement | Not yet in the tooling | Planned (#779) |

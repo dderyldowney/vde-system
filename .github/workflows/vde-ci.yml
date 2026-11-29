@@ -111,6 +111,8 @@ jobs:
     name: Sovereign Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      VDE_TEST_JUNIT_FILE: ${{ runner.temp }}/sovereign-results.xml
 
     steps:
       - name: Checkout repository
@@ -129,6 +131,19 @@ jobs:
         run: |
           chmod +x tests/run-sovereign-tests.zsh
           ./tests/run-sovereign-tests.zsh
+
+      # Runs even when the tests failed (if: always()) so a failing run still shows its summary. The summary script exits 2 on a
+      # results file it cannot read or that is not a Sovereign file: that turns this step red on purpose, because a run whose
+      # results cannot be summarised should not look clean. Wiring pinned by tests/unit/test-summary.test.zsh (S8).
+      - name: Test results summary
+        if: always()
+        shell: zsh {0}
+        run: |
+          if [[ -f "${VDE_TEST_JUNIT_FILE}" ]]; then
+            bin/vde-test-summary.zsh --junit "${VDE_TEST_JUNIT_FILE}" >> "${GITHUB_STEP_SUMMARY}"
+          else
+            print -r -- "No results file was written: the runner stopped before it could." >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
   # =============================================================================
   # Job 3: Code Coverage

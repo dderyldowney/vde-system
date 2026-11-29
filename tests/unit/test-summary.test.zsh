@@ -1,0 +1,294 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Unit Tests: bin/vde-test-summary.zsh, the Markdown summary of one Sovereign run (Signet #784, step 2).
+#
+# Every case first runs a copy of the REAL runner in a stub fixture with VDE_TEST_JUNIT_FILE set, so the results file
+# is the runner's own output and is never hand-written. Then the REAL summary script reads that file. No containers,
+# no network. The summary is run from the repository root in a clean environment with a comma-decimal locale.
+
+# GIT_* scrub (Signet #656): the variables that select a repository would make the fixture write into the enclosing one.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TEMPLATE_DIR
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+unset VDE_TEST_JOBS VDE_TEST_TIMING_FILE VDE_TEST_JUNIT_FILE VDE_DOCKER_EVENTS_TIMEOUT VDE_POL_STAMP_TTL
+
+typeset ROOT="${0:A:h:h:h}"
+typeset RUNNER_SRC="${ROOT}/tests/run-sovereign-tests.zsh"
+typeset LIBENV_SRC="${ROOT}/lib/vde-test-env"
+typeset SUMMARY_SRC="${ROOT}/bin/vde-test-summary.zsh"
+typeset -g OUT='' RC=0 SUM='' SUM_RC=0 SLOW_ROWS=0
+typeset TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+# not ((x++)): that returns 1 when x was 0 and would trip the `&& pass || fail` pattern
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+
+typeset SCRATCH
+SCRATCH="$(vde_test_env_dir)" && [[ -n "${SCRATCH}" ]] || exit 1
+SCRATCH="$(mktemp -d "${SCRATCH}/test-summary.XXXXXX")" || exit 1
+trap 'rm -rf -- "${SCRATCH}"' EXIT
+
+# ---------------------------------------------------------------------------
+# Harness
+# ---------------------------------------------------------------------------
+
+new_fixture() {  # new_fixture NAME -> SCRATCH/NAME: the REAL runner and lib, a stub audit, a stub integration suite, a stub docker; no unit suites yet
+    local f="${SCRATCH}/$1"
+    mkdir -p "${f}/tests/unit" "${f}/tests/integration" "${f}/tests/features/core-infrastructure" \
+        "${f}/bin" "${f}/lib" "${f}/stubs" "${f}/callerhome" "${f}/state" "${f}/tmproot" "${f}/out" || return 1
+    cp "${RUNNER_SRC}" "${f}/tests/run-sovereign-tests.zsh" || return 1
+    cp "${LIBENV_SRC}" "${f}/lib/vde-test-env" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'exit 0' > "${f}/bin/vde-enforce-uap.zsh" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'exit 0' > "${f}/tests/integration/vm-lifecycle-integration.test.zsh" || return 1
+    print -l -- '@forge' 'Feature: stub' > "${f}/tests/features/core-infrastructure/proof-of-life-the-contract.feature" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'exit 0' > "${f}/stubs/docker" || return 1
+    print -l -- '# Serial unit suites (fixture): header only' > "${f}/tests/serial-unit-suites.txt" || return 1
+    chmod +x "${f}/bin/vde-enforce-uap.zsh" "${f}/tests/integration/vm-lifecycle-integration.test.zsh" \
+        "${f}/stubs/docker" || return 1
+}
+
+count_suite() {  # count_suite FILE FIRST LATER: a stub suite that exits FIRST on its first run and LATER after, counting runs in RP_STATE
+    {
+        print -r -- '#!/usr/bin/env zsh'
+        print -r -- "typeset -i first_rc=$2 later_rc=$3"
+        cat <<'STUB'
+# runner-junit fixture: counts its runs in RP_STATE, exits first_rc on the first run and later_rc after it
+typeset f="${RP_STATE}/run-count.${0:t}" n=0
+[[ -f "${f}" ]] && n="$(<"${f}")"
+n=$(( n + 1 ))
+print -r -- "${n}" > "${f}"
+(( n == 1 )) && exit ${first_rc}
+exit ${later_rc}
+STUB
+    } > "$1" && chmod +x "$1"
+}
+
+run_par() {  # run_par FIXTURE [NAME=value ...] -> OUT (colour codes removed) and RC; clean environment, comma-decimal locale
+    setopt localoptions extendedglob
+    local fix="$1" raw
+    shift
+    raw="$(cd "${fix}" && timeout 120 env -i HOME="${fix}/callerhome" PATH="${fix}/stubs:${PATH}" LC_ALL=en_DK.utf8 \
+        TMPDIR="${fix}/tmproot" RP_STATE="${fix}/state" FIXTURE_CALLER_HOME="${fix}/callerhome" \
+        "$@" zsh tests/run-sovereign-tests.zsh 2>&1; print -r -- "RC=$?")"
+    RC="${raw##*RC=}"
+    OUT="${raw%RC=*}"
+    OUT="${OUT//$'\e'\[[0-9\;]#m/}"
+}
+
+run_summary() {  # run_summary ARGS... -> SUM (output, stderr included) and SUM_RC: the REAL summary script, from the repo root, clean environment, comma-decimal locale
+    local raw
+    raw="$(cd "${ROOT}" && timeout 60 env -i HOME="${HOME}" PATH="${PATH}" LC_ALL=en_DK.utf8 \
+        zsh "${SUMMARY_SRC}" "$@" 2>&1; print -r -- "RC=$?")"
+    SUM_RC="${raw##*RC=}"
+    SUM="${raw%RC=*}"
+}
+
+slow_rows() {  # slow_rows TEXT -> SLOW_ROWS: the data rows of the Slowest suites table in TEXT
+    local line
+    local -i inside=0
+    SLOW_ROWS=0
+    for line in "${(@f)1}"; do
+        if [[ "${line}" == '### Slowest suites' ]]; then inside=1; continue; fi
+        (( inside )) || continue
+        [[ "${line}" == '### '* ]] && break
+        if [[ "${line}" == '| '* && "${line}" != '| Suite |'* && "${line}" != '| --- |'* ]]; then
+            SLOW_ROWS=$(( SLOW_ROWS + 1 ))
+        fi
+    done
+}
+
+# ---------------------------------------------------------------------------
+# S1: mixed run, the summary of a real results file
+# ---------------------------------------------------------------------------
+test_start "S1 mixed run: summary FAIL, counts 7/5/1/1/1, failed, flaky, skipped and slowest sections, no comma in any number"
+new_fixture s1 || exit 1
+typeset S1="${SCRATCH}/s1"
+count_suite "${S1}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
+count_suite "${S1}/tests/unit/fl-flaky.test.zsh" 7 0 || exit 1
+count_suite "${S1}/tests/unit/bad.test.zsh" 5 5 || exit 1
+count_suite "${S1}/tests/unit/ex.test.zsh" 0 0 || exit 1
+print -l -- '# fixture exclusions' 'ex.test.zsh waiting_on_docker' > "${S1}/tests/ci-unit-exclusions.txt" || exit 1
+run_par "${S1}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${S1}/out/r.xml"
+run_summary --junit "${S1}/out/r.xml"
+typeset -a why=()
+[[ "${RC}" == 1 ]] || why+=( "run-rc=${RC}" )
+[[ -f "${S1}/out/r.xml" ]] || why+=( "no-results-file" )
+(( SUM_RC == 0 )) || why+=( "summary-rc=${SUM_RC}" )
+[[ "${SUM}" == *'## VDE Sovereign test run: FAIL'* ]] || why+=( "no-FAIL-header" )
+[[ "${SUM}" == *'| 7 | 5 | 1 | 1 | 1 | '* ]] || why+=( "no-count-row" )
+[[ "${SUM}" == *'### Failed suites'* && "${SUM}" == *'- bad.test.zsh: failed'* ]] || why+=( "no-failed-section" )
+[[ "${SUM}" == *'### Flaky suites'* && "${SUM}" == *'- fl-flaky.test.zsh:'* ]] || why+=( "no-flaky-section" )
+[[ "${SUM}" == *'### Skipped suites'* && "${SUM}" == *'- ex.test.zsh: excluded: waiting\_on\_docker'* ]] || why+=( "no-skipped-section" )
+[[ "${SUM}" == *'### Slowest suites'* && "${SUM}" == *'| Suite | Seconds |'* ]] || why+=( "no-slowest-table" )
+[[ "${SUM}" == *'not recorded'* ]] || why+=( "serial-budget-line-missing" )
+[[ "${SUM}" != *[0-9],[0-9]* ]] || why+=( "comma-in-number" )
+if (( ${#why} == 0 )); then
+    test_pass "S1 mixed run: FAIL header, row 7/5/1/1/1, failed, flaky and skipped sections, slowest table, no comma"
+else
+    test_fail "S1 mixed run summary" "${why[*]}"
+fi
+
+# ---------------------------------------------------------------------------
+# S2: all-pass run
+# ---------------------------------------------------------------------------
+test_start "S2 all-pass run: header is PASS, no failed section, exit 0"
+new_fixture s2 || exit 1
+typeset S2="${SCRATCH}/s2"
+count_suite "${S2}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
+count_suite "${S2}/tests/unit/ok-b.test.zsh" 0 0 || exit 1
+run_par "${S2}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${S2}/out/r.xml"
+run_summary --junit "${S2}/out/r.xml"
+why=()
+[[ "${RC}" == 0 ]] || why+=( "run-rc=${RC}" )
+(( SUM_RC == 0 )) || why+=( "summary-rc=${SUM_RC}" )
+[[ "${SUM}" == *'## VDE Sovereign test run: PASS'* ]] || why+=( "no-PASS-header" )
+[[ "${SUM}" != *'### Failed suites'* ]] || why+=( "failed-section-present" )
+if (( ${#why} == 0 )); then
+    test_pass "S2 all-pass: PASS header, no failed section, exit 0"
+else
+    test_fail "S2 all-pass summary" "${why[*]}"
+fi
+
+# ---------------------------------------------------------------------------
+# S3: markup safety in a quarantine reason
+# ---------------------------------------------------------------------------
+test_start "S3 markup safety: a quarantine reason with angle brackets, pipe and ampersand is escaped in the summary"
+new_fixture s3 || exit 1
+typeset S3="${SCRATCH}/s3"
+count_suite "${S3}/tests/unit/q-bad.test.zsh" 5 5 || exit 1
+print -r -- 'q-bad.test.zsh dderyl #5 2099-01-01 a<b>|c&d' > "${S3}/tests/flaky-quarantine.txt" || exit 1
+run_par "${S3}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${S3}/out/r.xml"
+run_summary --junit "${S3}/out/r.xml"
+why=()
+[[ -f "${S3}/out/r.xml" ]] || why+=( "no-results-file" )
+(( SUM_RC == 0 )) || why+=( "summary-rc=${SUM_RC}" )
+[[ "${SUM}" == *'a&lt;b&gt;\|c&amp;d'* ]] || why+=( "escaped-reason-missing" )
+[[ "${SUM}" != *'<b>'* ]] || why+=( "raw-b-tag-in-output" )
+if (( ${#why} == 0 )); then
+    test_pass "S3 markup safety: reason escaped, no raw b tag"
+else
+    test_fail "S3 markup safety" "rc=${RC} ${why[*]}"
+fi
+
+# ---------------------------------------------------------------------------
+# S4: pool run records the unit-phase wall time
+# ---------------------------------------------------------------------------
+test_start "S4 pool run (VDE_TEST_JOBS=3): the time budget line reports the wall time against the budget, within"
+new_fixture s4 || exit 1
+typeset S4="${SCRATCH}/s4"
+count_suite "${S4}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
+count_suite "${S4}/tests/unit/ok-b.test.zsh" 0 0 || exit 1
+run_par "${S4}" VDE_TEST_JOBS=3 VDE_TEST_JUNIT_FILE="${S4}/out/r.xml"
+run_summary --junit "${S4}/out/r.xml"
+typeset wall_line='' line
+for line in "${(@f)SUM}"; do
+    [[ "${line}" == 'Unit phase wall time: '* ]] && wall_line="${line}"
+done
+if [[ -n "${wall_line}" && "${wall_line}" == *budget* && "${wall_line}" == *'**within**'* ]]; then
+    test_pass "S4 pool: budget line says within (${wall_line})"
+else
+    test_fail "S4 pool wall-time line" "rc=${RC} line=${wall_line:-missing}"
+fi
+
+# ---------------------------------------------------------------------------
+# S5: --budget 0 on the pool run
+# ---------------------------------------------------------------------------
+test_start "S5 --budget 0 on the pool run: the budget line states a 0 s budget (within or over is allowed)"
+run_summary --junit "${S4}/out/r.xml" --budget 0
+if (( SUM_RC == 0 )) && [[ "${SUM}" == *'a 0 s budget'* ]]; then
+    test_pass "S5 --budget 0: the line says a 0 s budget"
+else
+    test_fail "S5 --budget 0" "summary-rc=${SUM_RC} output=${SUM//$'\n'/ ; }"
+fi
+
+# ---------------------------------------------------------------------------
+# S6: errors exit 2 with a clear message
+# ---------------------------------------------------------------------------
+test_start "S6 errors: a missing file, a plain text file, --top 0 and no results file each exit 2 with a message"
+print -r -- 'just some plain text' > "${SCRATCH}/plain.txt" || exit 1
+why=()
+run_summary --junit "${SCRATCH}/no-such-file.xml"
+(( SUM_RC == 2 )) || why+=( "missing-rc=${SUM_RC}" )
+[[ "${SUM}" == *'cannot read the results file'* ]] || why+=( "missing-message" )
+run_summary --junit "${SCRATCH}/plain.txt"
+(( SUM_RC == 2 )) || why+=( "plain-rc=${SUM_RC}" )
+[[ "${SUM}" == *'not a Sovereign results file'* ]] || why+=( "plain-message" )
+run_summary --junit "${S4}/out/r.xml" --top 0
+(( SUM_RC == 2 )) || why+=( "top-zero-rc=${SUM_RC}" )
+run_summary
+(( SUM_RC == 2 )) || why+=( "no-junit-rc=${SUM_RC}" )
+if (( ${#why} == 0 )); then
+    test_pass "S6 errors: all four exit 2 with their messages"
+else
+    test_fail "S6 error exits" "${why[*]}"
+fi
+
+# ---------------------------------------------------------------------------
+# S7: --top 2 lists exactly two slowest suites
+# ---------------------------------------------------------------------------
+test_start "S7 --top 2 lists exactly 2 data rows in the Slowest suites table"
+run_summary --junit "${S1}/out/r.xml" --top 2
+slow_rows "${SUM}"
+if (( SUM_RC == 0 && SLOW_ROWS == 2 )); then
+    test_pass "S7 --top 2: 2 data rows"
+else
+    test_fail "S7 --top 2" "summary-rc=${SUM_RC} rows=${SLOW_ROWS}"
+fi
+
+test_start "S8 the CI workflow runs the summary: job env, an always() step, the --junit call and GITHUB_STEP_SUMMARY"
+typeset WF="${ROOT}/.github/workflows/vde-ci.yml" wf_line wf_step='' wf_in=0
+typeset -a why8=()
+for wf_line in "${(@f)$(<"${WF}")}"; do
+    if [[ "${wf_line}" == *'- name: Test results summary'* ]]; then wf_in=1; wf_step+="${wf_line}"$'\n'; continue; fi
+    if (( wf_in )) && [[ "${wf_line}" == *'- name: '* ]]; then wf_in=0; fi
+    (( wf_in )) && wf_step+="${wf_line}"$'\n'
+done
+[[ -n "${wf_step}" ]] || why8+=( "no-Test-results-summary-step" )
+[[ "${wf_step}" == *'if: always()'* ]] || why8+=( "step-not-always" )
+[[ "${wf_step}" == *'bin/vde-test-summary.zsh --junit'* ]] || why8+=( "step-no-junit-call" )
+[[ "${wf_step}" == *'GITHUB_STEP_SUMMARY'* ]] || why8+=( "step-no-step-summary" )
+[[ "$(<"${WF}")" == *'VDE_TEST_JUNIT_FILE: ${{ runner.temp }}/sovereign-results.xml'* ]] || why8+=( "no-job-env" )
+if (( ${#why8} == 0 )); then
+    test_pass "S8 workflow wiring: always() step calls the script with --junit and writes to the job summary"
+else
+    test_fail "S8 workflow wiring" "${why8[*]}"
+fi
+
+test_start "S9 Markdown characters in a message (asterisk, underscore, brackets, backtick) are escaped"
+new_fixture s9 || exit 1
+typeset S9="${SCRATCH}/s9"
+count_suite "${S9}/tests/unit/q-bad.test.zsh" 5 5 || exit 1
+print -r -- 'q-bad.test.zsh dderyl #5 2099-01-01 a*b*_c_[d]`e' > "${S9}/tests/flaky-quarantine.txt" || exit 1
+run_par "${S9}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${S9}/out/r.xml"
+run_summary --junit "${S9}/out/r.xml"
+if (( SUM_RC == 0 )) && [[ "${SUM}" == *'a\*b\*\_c\_\[d\]\`e'* ]]; then
+    test_pass "S9 Markdown escaping: * _ [ ] and the backtick carry a backslash"
+else
+    test_fail "S9 Markdown escaping" "summary-rc=${SUM_RC} output=${SUM//$'\n'/ ; }"
+fi
+
+test_start "S10 a suite file name with an ampersand and a quote goes through the runner and the summary intact"
+new_fixture s10 || exit 1
+typeset S10="${SCRATCH}/s10"
+typeset S10NAME="a&b'c.test.zsh"
+count_suite "${S10}/tests/unit/${S10NAME}" 0 0 || exit 1
+run_par "${S10}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${S10}/out/r.xml"
+run_summary --junit "${S10}/out/r.xml"
+if (( SUM_RC == 0 )) && [[ "${SUM}" == *"| a&amp;b'c.test.zsh |"* ]]; then
+    test_pass "S10 odd file name: shown as a&amp;b'c.test.zsh in the table"
+else
+    test_fail "S10 odd file name" "summary-rc=${SUM_RC} output=${SUM//$'\n'/ ; }"
+fi
+
+print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+(( TESTS_FAILED == 0 )) || exit 1
+exit 0
