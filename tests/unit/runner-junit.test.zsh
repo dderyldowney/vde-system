@@ -69,6 +69,7 @@ for s in root.iter("testsuite"):
             if e is not None:
                 kind, msg = k, e.get("message") or ""
         print("case", c.get("name"), kind, c.get("time"), msg.replace(" ", "_"))
+        print("class", c.get("name"), c.get("classname"))
 PY
 
 new_fixture() {  # new_fixture NAME -> SCRATCH/NAME: the REAL runner and lib, a stub audit, a stub integration suite, a stub docker; no unit suites yet
@@ -368,6 +369,41 @@ if [[ "${RC}" == 2 && "${OUT}" == *VDE_TEST_JOBS* && ! -e "${J13}/out/results.xm
     test_pass "J13 bad job count: RC ${RC}, no stale file"
 else
     test_fail "J13 stale file after a bad job count" "rc=${RC} exists=$([[ -e ${J13}/out/results.xml ]] && print yes || print no)"
+fi
+
+# ---------------------------------------------------------------------------
+# J14: every testcase carries its phase as classname, and two suites with one basename stay apart
+# ---------------------------------------------------------------------------
+test_start "J14 each testcase has classname vde-sovereign.<phase>; a unit and an integration suite with one basename both appear"
+new_fixture j14 || exit 1
+typeset J14="${SCRATCH}/j14"
+count_suite "${J14}/tests/unit/ok-a.test.zsh" 0 0 || exit 1
+count_suite "${J14}/tests/unit/ex.test.zsh" 0 0 || exit 1
+count_suite "${J14}/tests/unit/vm-lifecycle-integration.test.zsh" 0 0 || exit 1
+print -l -- '# fixture exclusions' 'ex.test.zsh waiting_on_docker' > "${J14}/tests/ci-unit-exclusions.txt" || exit 1
+run_par "${J14}" VDE_TEST_JOBS=1 VDE_TEST_JUNIT_FILE="${J14}/out/results.xml"
+facts "${J14}/out/results.xml"
+typeset -a J14_WANT=(
+    "class sovereign-audit vde-sovereign.audit"
+    "class ok-a.test.zsh vde-sovereign.unit"
+    "class ex.test.zsh vde-sovereign.unit"
+    "class vm-lifecycle-integration.test.zsh vde-sovereign.integration"
+    "class BDD-Metadata vde-sovereign.bdd"
+    "class vm-lifecycle-integration.test.zsh vde-sovereign.unit"
+)
+typeset J14_WHY='' J14_W J14_LINE
+typeset -i J14_HIT
+for J14_W in "${J14_WANT[@]}"; do
+    J14_HIT=0
+    for J14_LINE in "${(@f)FACTS}"; do
+        [[ "${J14_LINE}" == "${J14_W}" ]] && J14_HIT=1
+    done
+    (( J14_HIT )) || J14_WHY+=" missing:${J14_W// /_}"
+done
+if [[ -z "${J14_WHY}" && "${RC}" == 0 && "${FACTS}" != unparseable ]]; then
+    test_pass "J14 classnames: audit, unit, excluded unit, integration, bdd and the same-basename pair all carry their phase"
+else
+    test_fail "J14 classname per phase" "rc=${RC}${J14_WHY}"
 fi
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"

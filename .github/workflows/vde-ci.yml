@@ -42,6 +42,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
       - name: Install dependencies
         shell: bash
         run: sudo apt-get update && sudo apt-get install -y zsh && sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
@@ -63,6 +64,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
       - name: Install dependencies
         shell: bash
         run: |
@@ -93,8 +95,9 @@ jobs:
           echo "✓ All zsh scripts passed syntax check"
 
       - name: Run yamllint
-        shell: bash
-        run: yamllint .github/workflows/ configs/docker/*/docker-compose.yml || true
+        shell: zsh {0}
+        # (N): a glob with no match is dropped (zsh would otherwise stop with "no matches found").
+        run: yamllint .github/workflows/ configs/docker/*/docker-compose.yml(N) || true
 
       - name: Run ruff Python linter
         shell: zsh {0}
@@ -116,6 +119,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
       - name: Install dependencies
         shell: bash
         run: sudo apt-get update && sudo apt-get install -y zsh jq && sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
@@ -126,9 +130,26 @@ jobs:
 
       - name: Run Sovereign Test Runner
         shell: zsh {0}
+        env:
+          VDE_TEST_JUNIT_FILE: ${{ runner.temp }}/sovereign-results.xml
         run: |
           chmod +x tests/run-sovereign-tests.zsh
           ./tests/run-sovereign-tests.zsh
+
+      # Runs even when the tests failed (if: always()) so a failing run still shows its summary. The summary script exits 2 on a
+      # results file it cannot read or that is not a Sovereign file: that turns this step red on purpose, because a run whose
+      # results cannot be summarised should not look clean. The results file path is set on both steps, and the wiring is pinned by tests/unit/test-summary.test.zsh (S8).
+      - name: Test results summary
+        if: always()
+        shell: zsh {0}
+        env:
+          VDE_TEST_JUNIT_FILE: ${{ runner.temp }}/sovereign-results.xml
+        run: |
+          if [[ -f "${VDE_TEST_JUNIT_FILE}" ]]; then
+            bin/vde-test-summary.zsh --junit "${VDE_TEST_JUNIT_FILE}" >> "${GITHUB_STEP_SUMMARY}"
+          else
+            print -r -- "No results file was written: the runner stopped before it could." >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
   # =============================================================================
   # Job 3: Code Coverage
@@ -143,6 +164,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
       - name: Install dependencies
         shell: bash
         run: |
@@ -190,6 +212,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
       - name: Install dependencies
         shell: bash
         run: |
@@ -240,6 +263,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
       - name: Install dependencies
         shell: bash
         run: sudo apt-get update && sudo apt-get install -y zsh jq && sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
@@ -249,7 +273,7 @@ jobs:
         run: bin/vde-enforce-uap.zsh
 
       - name: Display CI Summary
-        shell: bash
+        shell: zsh {0}
         env:
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.sovereign-tests.result }}
