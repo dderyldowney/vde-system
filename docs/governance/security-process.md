@@ -5,6 +5,8 @@ This is the binding procedure for handling security problems in VDE, from the fi
 
 It follows ISO/IEC 29147 (vulnerability disclosure), ISO/IEC 30111 (vulnerability handling), the OpenSSF *Guide to Coordinated Vulnerability Disclosure for Open Source Projects*, FIRST CVSS v4.0, MITRE CWE and, for prevention, NIST SSDF (SP 800-218). It is sized for a project with one maintainer.
 
+This document is the source of truth for the procedure: the roles, the timings and the steps. The agent rules in [`.gemini/RULES/security.md`](../../.gemini/RULES/security.md) say what an agent may do with a finding, and they are stricter where the two differ. The same points are repeated there on purpose, and they point back here. Where the two differ, the stricter one applies until the difference is fixed, and the difference is reported to the security lead (the maintainer, whom the agent rules in .gemini/RULES/security.md call "the User"). For the overlap with the test rules, see [test-infrastructure-integrity.md](test-infrastructure-integrity.md).
+
 ## 0. Roles
 
 | Role | Who | May |
@@ -18,7 +20,7 @@ It follows ISO/IEC 29147 (vulnerability disclosure), ISO/IEC 30111 (vulnerabilit
 A finding arrives from: private vulnerability reporting (the **Report a vulnerability** button), our own audits (human or agent), CodeQL, Dependabot, secret scanning, or an upstream advisory (base image, installer, GitHub Action).
 
 - A suspected vulnerability is NEVER written in a public issue, pull request, commit message, discussion, state file or changelog.
-- It goes straight into a **draft GitHub Security Advisory** (private). Our own findings are entered there directly by the security lead, or by an agent only when the security lead asks.
+- It goes straight into a **draft GitHub Security Advisory** (private). Our own findings are entered there directly by the security lead, or by an agent only when the security lead asks. An agent never creates one on its own: it records the finding in the private ledger and asks (see the next-but-one bullet and `.gemini/RULES/security.md` rule 2).
 - **Check for a duplicate first.** Before creating a draft, search the private ledger and the existing drafts. A repeat report of the same finding (another source, or a retried report) is attached to the existing record and never gets a second draft.
 - An agent that finds a suspected vulnerability tells the security lead in the session and records it in the private ledger straight away, without waiting to be asked. The ledger is private and outside the repository; creating a draft advisory still waits for the security lead's request.
 - A finding in a third-party project is reported privately to that project (through its own security policy), and our exposure to it is tracked in our own draft advisory.
