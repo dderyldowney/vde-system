@@ -18,7 +18,12 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md.
+      - name: Install dependencies
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y zsh && sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
       - name: Force push to stable branch
+        shell: zsh {0}
         run: |
           git checkout -b stable
           git push -f origin stable
