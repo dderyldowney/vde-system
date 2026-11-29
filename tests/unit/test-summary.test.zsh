@@ -278,21 +278,54 @@ else
     test_fail "S7 --top 2" "summary-rc=${SUM_RC} rows=${SLOW_ROWS}"
 fi
 
-test_start "S8 the CI workflow runs the summary: job env, an always() step, the --junit call and GITHUB_STEP_SUMMARY"
-typeset WF="${ROOT}/.github/workflows/vde-ci.yml" wf_line wf_step='' wf_in=0
+typeset -g WF_BLOCK=''
+wf_step_block() {  # wf_step_block NAME -> WF_BLOCK: the lines of workflow step NAME, from its '- name:' line to the next '- name:' line
+    local line
+    local -i inside=0
+    WF_BLOCK=''
+    for line in "${(@f)$(<"${WF}")}"; do
+        if (( inside )) && [[ "${line}" == *'- name: '* ]]; then inside=0; fi
+        if [[ "${line}" == *"- name: ${1}" ]]; then inside=1; fi
+        (( inside )) && WF_BLOCK+="${line}"$'\n'
+    done
+}
+
+test_start "S8 the CI workflow: both runner-written steps set VDE_TEST_JUNIT_FILE at step level, the sovereign-tests job has no job-level env and no runner context before its steps, the summary step is always() and calls --junit"
+typeset WF="${ROOT}/.github/workflows/vde-ci.yml" wf_line wf_run='' wf_sum=''
 typeset -a why8=()
+typeset -i wf_job_in=0 wf_job_seen=0 wf_job_env=0 wf_runner_pre=0 wf_before_steps=0
+typeset re_job_key='^  [A-Za-z0-9_-]+:'
+typeset junit_env='VDE_TEST_JUNIT_FILE: ${{ runner.temp }}/sovereign-results.xml'
+
+# (1) each of the two steps carries the results-file env at step level
+wf_step_block 'Run Sovereign Test Runner'; wf_run="${WF_BLOCK}"
+wf_step_block 'Test results summary'; wf_sum="${WF_BLOCK}"
+[[ -n "${wf_run}" ]] || why8+=( "no-Run-Sovereign-Test-Runner-step" )
+[[ "${wf_run}" == *"${junit_env}"* ]] || why8+=( "runner-step-no-step-env" )
+[[ -n "${wf_sum}" ]] || why8+=( "no-Test-results-summary-step" )
+[[ "${wf_sum}" == *"${junit_env}"* ]] || why8+=( "summary-step-no-step-env" )
+
+# (2) and (3) the sovereign-tests job: no job-level env, no runner context before its steps
 for wf_line in "${(@f)$(<"${WF}")}"; do
-    if [[ "${wf_line}" == *'- name: Test results summary'* ]]; then wf_in=1; wf_step+="${wf_line}"$'\n'; continue; fi
-    if (( wf_in )) && [[ "${wf_line}" == *'- name: '* ]]; then wf_in=0; fi
-    (( wf_in )) && wf_step+="${wf_line}"$'\n'
+    if [[ "${wf_line}" == '  sovereign-tests:' ]]; then wf_job_in=1; wf_job_seen=1; wf_before_steps=1; continue; fi
+    if (( wf_job_in )) && [[ "${wf_line}" == '  # ===='* || "${wf_line}" =~ ${re_job_key} ]]; then wf_job_in=0; fi
+    (( wf_job_in )) || continue
+    if [[ "${wf_line}" == '    steps:' ]]; then wf_before_steps=0; fi
+    if (( wf_before_steps )); then
+        if [[ "${wf_line}" == *'${{ runner.'* ]]; then wf_runner_pre=1; fi
+    fi
+    if [[ "${wf_line}" == '    env:'* ]]; then wf_job_env=1; fi
 done
-[[ -n "${wf_step}" ]] || why8+=( "no-Test-results-summary-step" )
-[[ "${wf_step}" == *'if: always()'* ]] || why8+=( "step-not-always" )
-[[ "${wf_step}" == *'bin/vde-test-summary.zsh --junit'* ]] || why8+=( "step-no-junit-call" )
-[[ "${wf_step}" == *'GITHUB_STEP_SUMMARY'* ]] || why8+=( "step-no-step-summary" )
-[[ "$(<"${WF}")" == *'VDE_TEST_JUNIT_FILE: ${{ runner.temp }}/sovereign-results.xml'* ]] || why8+=( "no-job-env" )
+(( wf_job_seen )) || why8+=( "no-sovereign-tests-job" )
+(( wf_job_env == 0 )) || why8+=( "job-level-env" )
+(( wf_runner_pre == 0 )) || why8+=( "runner-context-before-steps" )
+
+# (4) the existing summary-step checks
+[[ "${wf_sum}" == *'if: always()'* ]] || why8+=( "step-not-always" )
+[[ "${wf_sum}" == *'bin/vde-test-summary.zsh --junit'* ]] || why8+=( "step-no-junit-call" )
+[[ "${wf_sum}" == *'GITHUB_STEP_SUMMARY'* ]] || why8+=( "step-no-step-summary" )
 if (( ${#why8} == 0 )); then
-    test_pass "S8 workflow wiring: always() step calls the script with --junit and writes to the job summary"
+    test_pass "S8 workflow wiring: step-level results-file env in both steps, no job-level env, always() summary step with --junit and GITHUB_STEP_SUMMARY"
 else
     test_fail "S8 workflow wiring" "${why8[*]}"
 fi
