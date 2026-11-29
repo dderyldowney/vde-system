@@ -1,0 +1,16 @@
+# .gemini_security/tools.pins
+# @forge (Governance Sentinel)
+# Pinned security tools (Signet #805). Read by bin/vde-security-tools.zsh, which installs each tool into the private
+# security directory and refuses a download whose SHA-256 differs from the pin. One tool per line:
+#     NAME VERSION URL SHA256 MEMBER      (MEMBER is the file inside the .tar.gz, or - when the download is the program)
+# A new version is a reviewed change to this file: copy the sha256 from the project's release checksums, check it against
+# the digest GitHub shows for the asset, then change the line. Versions below were pinned from the vendors' release pages.
+grype v0.122.1 https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538 grype
+osv-scanner v2.7.1 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 -
+syft v1.57.2 https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b syft
+actionlint v1.7.12 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 actionlint
+scorecard v5.7.0 https://github.com/ossf/scorecard/releases/download/v5.7.0/scorecard_5.7.0_linux_amd64.tar.gz 3b08ec0a8681806c3e744ec9210742a502c7d66f06f25523b70f7128738235d3 scorecard
+dockle v0.4.15 https://github.com/goodwithtech/dockle/releases/download/v0.4.15/dockle_0.4.15_Linux-64bit.tar.gz 8bfc9183d1d3d67800edb45bea4bb63ddf1d28bec5f89944075a07007d79caad dockle
+trivy v0.76.2 https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf trivy
+gitleaks v8.30.1 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb gitleaks
+hadolint v2.15.1 https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-linux-x86_64 c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507 -
