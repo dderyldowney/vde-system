@@ -28,7 +28,9 @@ typeset _ZSH_PURE=${(%):-%x}
 # runs with at least one failed suite, over all runs of the window; a quarantined failure is a failed suite in the
 # history, and a run on a dirty tree counts like any other) and recovery time (from the first failing run of a streak to
 # the next run without a failure, in seconds; a streak still open at the newest run is reported as currently failing,
-# not as a recovery). Deployment frequency and lead time for changes need deployment data, which test runs do not hold,
+# not as a recovery; only a streak that starts inside the window is measured, so a window that begins in the middle of
+# a streak does not count the earlier failures). Deployment frequency and lead time for changes need deployment data,
+# which test runs do not hold,
 # so they are not reported. In json they are the object dora: pipeline_seconds_mean, pipeline_seconds_max,
 # runs_with_failure, change_failure_percent (n.n), recoveries, mean_recovery_seconds (n.n, or null with no recovery)
 # and currently_failing (true or false); dora is null when there is no history.
@@ -97,7 +99,8 @@ main() {
     local -i nr fl fa cc ok=0 tr_ok=0
     local -i nr_ids lo hi mid
     local -F sumv mx mf1 mf2 first_sum second_sum pct pipe_sum=0 pipe_max=0 pipe_mean=0 rec_sum=0 rec_mean=0 cfr=0
-    local -i runs_fail=0 n_rec=0 streak_start=0 ep=0 failing=0
+    local -i runs_fail=0 n_rec=0 streak_start=0 ep=0 failing=0 in_streak=0
+    local back=''
     local dsum='' cfr_txt='' rec_txt='' pipe_txt='' pmax_txt='' fail_txt=''
     local -a lines ids window rrun rts rdirty rsuite rsecs rres rwin rsidx names
     local -a psum pmax pcnt pflaky pfail wsecs wflaky wfail wdirty
@@ -216,7 +219,9 @@ main() {
 
     #--- the window: the newest N distinct run ids (run ids start with the UTC start time, so they sort in time) ---
     ids=( ${(uO)rrun} )
-    window=( "${(@)ids[1,runs]}" )
+    # An empty list of ids must stay an empty window: quoting the empty slice would make a window of one empty run id.
+    window=()
+    if (( ${#ids} )); then window=( "${(@)ids[1,runs]}" ); fi
     nwin=${#window}
     nr_ids=${#ids}
 
@@ -391,15 +396,20 @@ main() {
         # The run id starts with the UTC start time (TZ is UTC for this script), so it is the run's clock. A run id
         # that matches the v1 shape but is not a real date (minute 99, say) has no clock: it still counts as a run and
         # as a failed run, but it can neither start nor end a recovery, so a bad date never reaches the arithmetic.
+        # The parser also accepts an impossible date and moves it to a real one (November 31 becomes December 1), so the
+        # epoch is written back as a run id and must give the same text, or the run has no usable clock.
         ok=0
-        if strftime -r -s ep '%Y%m%dT%H%M%SZ' "${window[w]%%-*}" 2>/dev/null; then ok=1; fi
+        if strftime -r -s ep '%Y%m%dT%H%M%SZ' "${window[w]%%-*}" 2>/dev/null; then
+            strftime -s back '%Y%m%dT%H%M%SZ' "${ep}" 2>/dev/null
+            if [[ "${back}" == "${window[w]%%-*}" ]]; then ok=1; fi
+        fi
         if (( wfail[w] > 0 )); then
             (( runs_fail += 1 ))
-            if (( ok && streak_start == 0 )); then streak_start=${ep}; fi
-        elif (( ok && streak_start > 0 )); then
+            if (( ok && ! in_streak )); then in_streak=1; streak_start=${ep}; fi
+        elif (( ok && in_streak )); then
             rec_sum=$(( rec_sum + ep - streak_start ))
             (( n_rec += 1 ))
-            streak_start=0
+            in_streak=0
         fi
     done
     # Currently failing: the newest run (window index 1) has a failed suite.
@@ -419,7 +429,11 @@ main() {
         rec_txt=null
     fi
     if (( failing )); then fail_txt=true; else fail_txt=false; fi
+    if (( nwin == 0 )); then
+        dsum=null
+    else
     dsum="{\"pipeline_seconds_mean\":${pipe_txt},\"pipeline_seconds_max\":${pmax_txt},\"runs_with_failure\":${runs_fail},\"change_failure_percent\":${cfr_txt},\"recoveries\":${n_rec},\"mean_recovery_seconds\":${rec_txt},\"currently_failing\":${fail_txt}}"
+    fi
 
     #--- output -------------------------------------------------------------------------------------------------
     if [[ "${format}" == json ]]; then
@@ -496,6 +510,10 @@ main() {
 
     print -r -- ''
     print -r -- '(4) DELIVERY HEALTH (the DORA measures that test runs can show)'
+    if (( nwin == 0 )); then
+        print -r -- 'no readable run in the window: nothing to measure'
+        return 0
+    fi
     print -r -- "pipeline duration: mean ${pipe_txt} s, longest ${pmax_txt} s over ${nwin} runs"
     print -r -- "change failure rate: ${runs_fail} of ${nwin} runs had a failed suite (${cfr_txt}%)"
     if (( n_rec > 0 )); then
