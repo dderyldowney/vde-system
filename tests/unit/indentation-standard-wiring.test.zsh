@@ -11,22 +11,28 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #
 # Cases:
 #   D1  STYLE_GUIDE.md: the section `### Indentation and Formatting` (its body runs up to the next heading) states
-#       4 spaces for shell, and no line of that body says 2 spaces for shell. A line that says 2 spaces and also names
-#       YAML or JSON is the exception and is allowed (the YAML section's own 2 spaces stays).
+#       4 spaces for shell, and no clause of that body says 2 spaces for shell. Clauses are split on `;` and `,`. A
+#       clause that says 2 spaces is the exception only when it names YAML or JSON and does not also name shell, zsh or
+#       bash (the YAML section's own 2 spaces stays; `4 spaces for shell; YAML and JSON use 2 spaces` passes).
 #   D2  docs/development/setup.md states 4 spaces for shell indentation and has no 2 spaces statement that is not
-#       about YAML or JSON.
+#       about YAML or JSON (the same clause rule as D1). The 4-space statement must belong to the shell rules: its bullet
+#       group (consecutive lines with no blank line) holds `All shell scripts must use zsh`, or the line names shell or
+#       zsh. Negative control: a 4-space statement under a Python bullet only is flagged.
 #   D3  .editorconfig: the section `[*.{sh,zsh}]` has indent_style = space and indent_size = 4; the sections
 #       `[*.{yml,yaml}]` and `[*.json]` keep indent_size = 2. Sections are parsed properly: a section ends at the next
 #       line that starts with [.
 #   D4  negative controls on in-memory copies of the three real texts with the old 2-space shell rule: each copy is
-#       flagged (the substitution is checked to have changed the text, so a control cannot pass vacuously); the YAML
-#       section's 2 spaces is not flagged in a copy that has only that.
+#       flagged with its own diagnostic (`states 2 spaces for shell`, not merely some problem; the substitution is checked
+#       to have changed the text, so a control cannot pass vacuously). The YAML section's 2 spaces is not flagged, and
+#       the in-memory line `Indentation: 2 spaces for shell (YAML too)` is flagged while `YAML and JSON use 2 spaces`
+#       is not.
 #   D5  sample: over the tracked *.zsh files under bin/, lib/, githooks/ and scripts/ that have an indented first line,
-#       at least 90 percent have a first indent of exactly 4 spaces. Buckets: 4, 2, other widths and tab (a tab-led
-#       first indent is a violation and is in the denominator). This is a tolerance, not the standard: until #777
-#       step 2 conforms the rest, the 90 percent threshold is what the sample must reach.
-#   D6  .shfmt.json (JSON with a leading # comment) sets `"indent": 4`; a negative control with an in-memory
-#       `"indent": 2` is flagged.
+#       at least 90 percent have a first indent of exactly 4 spaces. Buckets: 4, 2, other widths and tab (a first indent
+#       whose leading whitespace contains any tab is a tab-led violation and is in the denominator). Negative control:
+#       the in-memory first indent `    <tab>code` lands in the tab bucket. This is a tolerance, not the standard:
+#       until #777 step 2 conforms the rest, the 90 percent threshold is what the sample must reach.
+#   D6  .shfmt.json (JSON with a leading # comment) sets `"indent": 4`, with or without a trailing comma and any amount
+#       of whitespace; negative controls: an in-memory `"indent": 2` (with or without a comma) is flagged.
 #   D7  no tracked file under .gemini/ states `2-space indent` or `2 spaces` (lines that name YAML or JSON are the
 #       exception); negative controls: the in-memory line `Style: 2-space indent` is flagged and `YAML uses 2 spaces`
 #       is not.
@@ -60,6 +66,25 @@ typeset -r YAML_SECTION='[*.{yml,yaml}]'
 typeset -r JSON_SECTION='[*.json]'
 typeset -r D5_MIN_PERCENT=90
 
+# two_space_bad LINE: returns 0 when a clause of LINE states 2 spaces and is a problem. Clauses are split on ; and ,.
+# A 2-space clause is the YAML or JSON exception only when it names YAML or JSON and does not also name shell, zsh or
+# bash, so `4 spaces for shell; YAML and JSON use 2 spaces` passes while `2 spaces for shell (YAML too)` does not.
+two_space_bad() {
+    local clause text="${1//,/;}"
+    local -a clauses
+    clauses=("${(@s:;:)text}")
+    for clause in "${clauses[@]}"; do
+        [[ "${clause}" == *'2 spaces'* ]] || continue
+        if [[ "${clause}" != *YAML* && "${clause}" != *JSON* ]]; then
+            return 0
+        fi
+        if [[ "${clause}" == *shell* || "${clause}" == *zsh* || "${clause}" == *bash* ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 # indent_problems_style_guide TEXT: prints one PROBLEM line per defect in the Indentation and Formatting section.
 indent_problems_style_guide() {
     local line
@@ -77,7 +102,7 @@ indent_problems_style_guide() {
         if [[ "${line}" == *'4 spaces'* && "${line}" == *shell* ]]; then
             seen_four=1
         fi
-        if [[ "${line}" == *'2 spaces'* && "${line}" != *YAML* && "${line}" != *JSON* ]]; then
+        if two_space_bad "${line}"; then
             print -r -- "PROBLEM: ${STYLE_DOC} section states 2 spaces for shell: ${line}"
         fi
     done < <(print -r -- "$1")
@@ -88,19 +113,38 @@ indent_problems_style_guide() {
     fi
 }
 
-# indent_problems_setup TEXT: prints one PROBLEM line per 2-space statement not about YAML or JSON, and a problem
-# when the document has no 4-space shell statement.
+# indent_problems_setup TEXT: prints one PROBLEM line per 2-space statement not about YAML or JSON (the clause rule of
+# two_space_bad), and a problem when no 4-space shell statement is found. A 4-space statement counts when its bullet
+# group (a run of lines with no blank line or heading) holds `All shell scripts must use zsh`, or when the line itself
+# names shell or zsh. A 4-space statement under a non-shell bullet alone does not count.
 indent_problems_setup() {
     local line
-    local -i seen_four=0
+    local -i seen_four=0 group_shell=0 group_four=0
     while IFS= read -r line; do
-        if [[ "${line}" == *'**Indentation**: 4 spaces'* ]]; then
-            seen_four=1
+        if [[ -z "${line}" || "${line}" == '#'* ]]; then
+            if (( group_shell && group_four )); then
+                seen_four=1
+            fi
+            group_shell=0
+            group_four=0
         fi
-        if [[ "${line}" == *'2 spaces'* && "${line}" != *YAML* && "${line}" != *JSON* ]]; then
+        if [[ "${line}" == *'All shell scripts must use zsh'* ]]; then
+            group_shell=1
+        fi
+        if [[ "${line}" == *'**Indentation**: 4 spaces'* ]]; then
+            if [[ "${line}" == *shell* || "${line}" == *zsh* ]]; then
+                seen_four=1
+            else
+                group_four=1
+            fi
+        fi
+        if two_space_bad "${line}"; then
             print -r -- "PROBLEM: ${SETUP_DOC} states 2 spaces for shell: ${line}"
         fi
     done < <(print -r -- "$1")
+    if (( group_shell && group_four )); then
+        seen_four=1
+    fi
     (( seen_four )) || print -r -- "PROBLEM: ${SETUP_DOC} does not state 4 spaces for shell"
 }
 
@@ -156,35 +200,27 @@ indent_problems_editorconfig() {
     [[ "${got}" == 2 ]] || print -r -- "PROBLEM: ${EDITORCONFIG} ${JSON_SECTION} indent_size is '${got}', want 2"
 }
 
-# indent_first_indent FILE: prints spaces:N for the first indented line when it starts with spaces (N is its leading
-# space count), tab when it starts with a tab, or none when the file has no indented line.
+# indent_first_indent FILE: for the first indented line, prints tab when its leading whitespace contains any tab, and
+# spaces:N (N is the leading whitespace width, all spaces) otherwise; none when the file has no indented line.
 indent_first_indent() {
-    local line t
-    local -i n
+    setopt localoptions extendedglob
+    local line lead
     while IFS= read -r line || [[ -n "${line}" ]]; do
-        case "${line}" in
-            ' '*)
-                t="${line}"
-                n=0
-                while [[ "${t}" == ' '* ]]; do
-                    t="${t# }"
-                    n=$(( n + 1 ))
-                done
-                print -r -- "spaces:${n}"
-                return 0
-                ;;
-            $'\t'*)
-                print -r -- tab
-                return 0
-                ;;
-        esac
+        [[ "${line}" == [[:blank:]]* ]] || continue
+        lead="${line%%[^[:blank:]]*}"
+        if [[ "${lead}" == *$'\t'* ]]; then
+            print -r -- tab
+        else
+            print -r -- "spaces:${#lead}"
+        fi
+        return 0
     done < "$1"
     print -r -- none
 }
 
-# shfmt_problems TEXT: prints one PROBLEM line per `"indent": N,` that is not 4, a problem when the JSON body does not
-# open with {, and a problem when there is no indent key. Leading # comment lines are skipped, so the file may open
-# with its comment.
+# shfmt_problems TEXT: prints one PROBLEM line per `"indent": N` (with or without a trailing comma, any whitespace) that
+# is not 4, a problem when the JSON body does not open with {, and a problem when there is no indent key. Leading #
+# comment lines are skipped, so the file may open with its comment.
 shfmt_problems() {
     local line
     local -i seen=0 body=0
@@ -194,7 +230,7 @@ shfmt_problems() {
             body=1
             [[ "${line}" == '{' ]] || print -r -- "PROBLEM: ${SHFMT_CONFIG} JSON body does not open with {"
         fi
-        if [[ "${line}" =~ '"indent": *([0-9]+),' ]]; then
+        if [[ "${line}" =~ '"indent"[[:space:]]*:[[:space:]]*([0-9]+)[[:space:]]*([,}]|$)' ]]; then
             seen=1
             if (( match[1] != 4 )); then
                 print -r -- "PROBLEM: ${SHFMT_CONFIG} indent is ${match[1]}, want 4: ${line}"
@@ -245,13 +281,25 @@ test_d1() {
 }
 
 test_d2() {
-    test_start "D2 docs/development/setup.md states 4 spaces for shell, no 2-space shell statement"
-    local text
+    test_start "D2 docs/development/setup.md states 4 spaces for shell in its shell bullet group; a Python-only 4-space bullet is flagged"
+    local text problems control
+    local -i ok=1
     if ! text="$(read_doc "${SETUP_DOC}")"; then
         test_fail "D2" "${SETUP_DOC} cannot be read"
         return
     fi
-    report "D2" "$(indent_problems_setup "${text}")"
+    problems="$(indent_problems_setup "${text}")"
+    if [[ -n "${problems}" ]]; then
+        test_fail "D2" "${problems}"
+        ok=0
+    fi
+    control="$(print -rl -- '- **Python**: PEP 8 style' '- **Indentation**: 4 spaces (see the Python guide)')"
+    problems="$(indent_problems_setup "${control}")"
+    if [[ "${problems}" != *'does not state 4 spaces for shell'* ]]; then
+        test_fail "D2 control" "the 4-space statement under a Python bullet only was NOT flagged: ${problems}"
+        ok=0
+    fi
+    (( ok )) && test_pass "D2 ${SETUP_DOC} states 4 spaces for shell in its shell bullet group; the Python-only control is flagged"
 }
 
 test_d3() {
@@ -308,8 +356,8 @@ test_d4() {
         ok=0
     else
         problems="$(indent_problems_setup "${old}")"
-        if [[ -z "${problems}" ]]; then
-            test_fail "D4 setup copy" "the old 2-space shell rule was NOT flagged"
+        if [[ "${problems}" != *'states 2 spaces for shell'* ]]; then
+            test_fail "D4 setup copy" "the old 2-space shell rule was NOT flagged by its own diagnostic (states 2 spaces for shell): ${problems}"
             ok=0
         else
             print -r -- "       flagged: ${problems}"
@@ -345,11 +393,37 @@ test_d4() {
         ok=0
     fi
 
+    # Clause controls for D1: a 2-space shell statement that also names YAML is flagged; a YAML-only 2-space clause is not.
+    local clause_bad clause_ok
+    clause_bad="$(indent_problems_style_guide "$(print -rl -- '### Indentation and Formatting' '- Indentation: 2 spaces for shell (YAML too)' '- Indentation: 4 spaces for shell')")"
+    if [[ "${clause_bad}" != *'states 2 spaces for shell'* ]]; then
+        test_fail "D4 clause control" "'Indentation: 2 spaces for shell (YAML too)' was NOT flagged: ${clause_bad}"
+        ok=0
+    fi
+    clause_ok="$(indent_problems_style_guide "$(print -rl -- '### Indentation and Formatting' '- Indentation: 4 spaces for shell' '- YAML and JSON use 2 spaces')")"
+    if [[ -n "${clause_ok}" ]]; then
+        test_fail "D4 clause control" "'YAML and JSON use 2 spaces' was flagged: ${clause_ok}"
+        ok=0
+    fi
+
     (( ok )) && test_pass "D4 controls: each old-rule copy flagged, YAML 2 spaces not flagged"
 }
 
 test_d5() {
     test_start "D5 at least 90 percent of the tracked space-indented zsh scripts in bin/, lib/, githooks/ and scripts/ have a 4-space first indent; until #777 step 2 conforms the rest this is a tolerance, not the standard"
+    local sample ctl
+    for sample in $'    \tcode' $'\t    code'; do
+        ctl="$(indent_first_indent <(print -r -- "${sample}"))"
+        if [[ "${ctl}" != tab ]]; then
+            test_fail "D5 control" "the in-memory first indent '${sample}' landed in '${ctl}', want tab"
+            return
+        fi
+    done
+    ctl="$(indent_first_indent <(print -r -- '    code'))"
+    if [[ "${ctl}" != 'spaces:4' ]]; then
+        test_fail "D5 control" "the in-memory first indent of four plain spaces landed in '${ctl}', want spaces:4"
+        return
+    fi
     local listing
     if ! listing="$(git -C "${ROOT}" ls-files -- bin lib githooks scripts 2>/dev/null)"; then
         test_fail "D5" "git ls-files failed for ${ROOT}"
@@ -402,7 +476,22 @@ test_d6() {
         test_fail "D6 control" "the in-memory indent 2 was NOT flagged: ${problems}"
         ok=0
     fi
-    (( ok )) && test_pass "D6 ${SHFMT_CONFIG} indent is 4; the in-memory indent 2 control is flagged"
+    local form
+    for form in '  "indent": 2' '  "indent": 2,'; do
+        problems="$(shfmt_problems "$(print -rl -- '{' "${form}" '}')")"
+        if [[ "${problems}" != *'indent is 2, want 4'* ]]; then
+            test_fail "D6 control" "the in-memory form '${form}' was NOT flagged: ${problems}"
+            ok=0
+        fi
+    done
+    for form in '  "indent": 4' '  "indent": 4,' '  "indent":    4   ,' '  "indent":4'; do
+        problems="$(shfmt_problems "$(print -rl -- '{' "${form}" '}')")"
+        if [[ -n "${problems}" ]]; then
+            test_fail "D6 control" "the in-memory form '${form}' was flagged: ${problems}"
+            ok=0
+        fi
+    done
+    (( ok )) && test_pass "D6 ${SHFMT_CONFIG} indent is 4 (with or without a trailing comma); in-memory indent 2 forms are flagged"
 }
 
 test_d7() {
