@@ -1,4 +1,6 @@
-#!/bin/sh
+#!/usr/bin/env zsh
+# @armor (Host USB Remap Helper)
+typeset _ZSH_PURE=${(%):-%x}
 # Re-point VDE per-port USB names after a plug event.
 #
 # WHY: a container receives no udev events, so /dev/vde/by-port/<port> is only
@@ -10,9 +12,10 @@
 #
 # Invoked from /etc/udev/rules.d/99-vde-usb.rules via systemd-run --no-block so
 # udev is never blocked by Docker.
-set -u
-for c in $(docker ps -q --filter 'label=vde.managed=true' 2>/dev/null); do
-    name=$(docker inspect -f '{{.Name}}' "$c" 2>/dev/null | sed 's|^/||')
+setopt NO_UNSET
+typeset -a cids=( ${(f)"$(docker ps -q --filter 'label=vde.managed=true' 2>/dev/null)"} )
+for c in $cids; do
+    name=$(docker inspect -f '{{.Name}}' "$c" 2>/dev/null); name=${name#/}
     if docker exec "$c" /usr/local/bin/vde-usb-map.zsh >/dev/null 2>&1; then
         logger -t vde-usb-remap "remapped ${name:-$c}"
     else
