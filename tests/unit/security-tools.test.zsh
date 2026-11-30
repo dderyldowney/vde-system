@@ -91,9 +91,11 @@ pin() {  # pin NAME VERSION URL SHA MEMBER: appends one pin line to PINS
     print -r -- "$1 $2 $3 $4 $5" >> "${PINS}"
 }
 
-nothing_installed() {  # nothing_installed NAME: status 0 when nothing for NAME is under tools/pinned and no temporary directory is left
-    local -a left=( "${SD}"/tools/.tmp.*(N) )
-    [[ ! -e "${SD}/tools/pinned/$1" ]] && (( ${#left} == 0 ))
+nothing_installed() {  # nothing_installed NAME: status 0 when no entry for NAME is under tools/pinned, no launcher link, no temporary directory and no lock is left
+    # An empty tools/pinned/NAME is not an install: the installer creates that parent before it downloads.
+    local -a left=( "${SD}"/tools/pinned/.tmp.*(N) )
+    [[ -z "$(ls -A -- "${SD}/tools/pinned/$1" 2>/dev/null)" && ! -e "${SD}/tools/pinned/bin/$1" && ! -L "${SD}/tools/pinned/bin/$1" ]] \
+        && [[ ! -e "${SD}/tools/pinned/.lock" ]] && (( ${#left} == 0 ))
 }
 
 runcase() {  # runcase NAME FUNCTION: a case that returns non-zero had a fixture or helper error, which is a failure
@@ -371,7 +373,7 @@ t13() {
     run_tool install
     local -a lines=( ${(f)OUT} )
     if [[ "${RC}" == 1 ]] && has_line '^installed alpha 1\.0\.0$' && has_line '^FAILED[[:space:]]+gamma' \
-        && [[ "${lines[-1]}" == "1 tool(s) not installed" ]] && [[ -e "${SD}/tools/pinned/alpha" && ! -e "${SD}/tools/pinned/gamma" ]]; then
+        && [[ "${lines[-1]}" == "1 tool(s) not installed" ]] && [[ -e "${SD}/tools/pinned/alpha" ]] && nothing_installed gamma; then
         test_pass "T13 one failing address: alpha installed, gamma FAILED, rc 1, last line counts 1 tool"
     else
         test_fail "T13 one failing address" "rc=${RC} out=${OUT//$'\n'/ | }"
@@ -498,7 +500,7 @@ t17() {
 }
 
 # ---------------------------------------------------------------------------
-# T18 - T19: a version of . or .. is a bad pin, and an install record that cannot be written makes the tool FAILED
+# T18 - T19: a version of . or .. is a bad pin, and a real directory at the launcher path makes the tool FAILED
 # ---------------------------------------------------------------------------
 
 typeset -g T18BAD=''
@@ -528,22 +530,368 @@ t18() {
 }
 
 t19() {
-    test_start "T19 the install record cannot be written (INSTALLED is a directory): FAILED line, rc 1, no link, list reports missing"
+    test_start "T19 a real directory at the launcher path tools/pinned/bin/alpha: FAILED ... is not a link, rc 1, the directory untouched, list says missing"
     fresh t19 || return 1
     mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
     sha_of "${FIX}/alpha.tar.gz" || return 1
     pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
-    mkdir -p -- "${SD}/tools/pinned/alpha/1.0.0/INSTALLED" || return 1
+    mkdir -p -- "${SD}/tools/pinned/bin/alpha" || return 1
+    print -r -- 'KEEP' >| "${SD}/tools/pinned/bin/alpha/keep.txt" || return 1
     run_tool install
-    local install_rc="${RC}" install_out="${OUT}" failed_ok=0 link_gone=0
-    has_line '^FAILED[[:space:]]+alpha 1\.0\.0: cannot write the install record$' && failed_ok=1
-    [[ ! -e "${SD}/tools/pinned/bin/alpha" && ! -L "${SD}/tools/pinned/bin/alpha" ]] && link_gone=1
+    local install_rc="${RC}" install_out="${OUT}" failed_ok=0 untouched=0
+    has_line '^FAILED[[:space:]]+alpha 1\.0\.0: .* is not a link$' && failed_ok=1
+    [[ -d "${SD}/tools/pinned/bin/alpha" && "$(<"${SD}/tools/pinned/bin/alpha/keep.txt")" == KEEP && ! -e "${SD}/tools/pinned/alpha" ]] && untouched=1
     run_tool list
     local list_rc="${RC}" list_out="${OUT}"
-    if [[ "${install_rc}" == 1 ]] && (( failed_ok )) && (( link_gone )) && [[ "${list_rc}" == 0 && "${list_out}" == "alpha 1.0.0 missing" ]]; then
-        test_pass "T19 unwritable install record: rc 1, FAILED line, no link, list says missing"
+    if [[ "${install_rc}" == 1 ]] && (( failed_ok )) && (( untouched )) && [[ "${list_rc}" == 0 && "${list_out}" == "alpha 1.0.0 missing" ]]; then
+        test_pass "T19 real directory at the launcher path: rc 1, FAILED is not a link, directory untouched, list says missing"
     else
-        test_fail "T19 unwritable install record" "install=${install_rc} out=${install_out//$'\n'/ | } failed_ok=${failed_ok} link_gone=${link_gone} list=${list_rc} list_out=${list_out//$'\n'/ | }"
+        test_fail "T19 real directory at the launcher path" "install=${install_rc} out=${install_out//$'\n'/ | } failed_ok=${failed_ok} untouched=${untouched} list=${list_rc} list_out=${list_out//$'\n'/ | }"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# T20 - T27: symlinks where directories belong, relative directory, repaired and failed reinstalls, permissions,
+# a directory at the program path, bad members, and a lock held by another run
+# ---------------------------------------------------------------------------
+
+typeset -g T20BAD=''
+
+t20_case() {  # t20_case LABEL REL: makes tools/REL (tools/pinned or tools/pinned/alpha) a symlink to an empty directory of the fixture and runs install; records in T20BAD unless refused with nothing written through the link
+    local label="$1" rel="$2"
+    fresh "t20-${label}" || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    mkdir -p -- "${FIX}/victim" "${SD}/tools" || return 1
+    if [[ "${rel}" != pinned ]]; then
+        mkdir -p -- "${SD}/tools/pinned" || return 1
+    fi
+    ln -s -- "${FIX}/victim" "${SD}/tools/${rel}" || return 1
+    run_tool install
+    local victim_empty=0
+    [[ -z "$(ls -A -- "${FIX}/victim")" ]] && victim_empty=1
+    if (( victim_empty )) && has_line 'symlink' && { [[ "${RC}" == 2 ]] || { [[ "${RC}" == 1 ]] && has_line '^FAILED'; }; }; then
+        return 0
+    fi
+    T20BAD+=" ${label}(rc=${RC} victim_empty=${victim_empty})"
+    return 0
+}
+
+t20() {
+    test_start "T20 a symlink where a directory belongs (tools/pinned, or tools/pinned/alpha) pointing at a scratch directory: install refuses, nothing is written through the link"
+    T20BAD=''
+    t20_case pinned pinned || return 1
+    t20_case alpha pinned/alpha || return 1
+    if [[ -z "${T20BAD}" ]]; then
+        test_pass "T20 symlinks in the tools path: install refused (rc 2 or FAILED rc 1, a symlink named), the scratch target stays empty"
+    else
+        test_fail "T20 symlink in the tools path" "not refused, or something written through the link, for:${T20BAD}"
+    fi
+}
+
+t21() {
+    test_start "T21 list and verify with VDE_SECURITY_DIR set to a relative path: rc 2 (the helper refuses), no output claiming installed"
+    fresh t21 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    mkdir -p -- "${FIX}/rel-sd" || return 1
+    local cmd
+    local -a rcs=() outs=()
+    for cmd in list verify; do
+        # run from the fixture, so the relative path exists there and the helper is reached (run_tool cds to the repository)
+        OUT="$( cd -- "${FIX}" && env -i HOME="${FIX}/home" PATH="${PATH}" VDE_SECURITY_DIR=rel-sd VDE_SECURITY_TOOLS_TEST_FILE_URLS=1 LC_ALL=C zsh "${SCRIPT}" --pins "${PINS}" "${cmd}" 2>&1 )"
+        RC=$?
+        rcs+=( "${RC}" )
+        outs+=( "${OUT}" )
+    done
+    if [[ "${rcs[1]}" == 2 && "${rcs[2]}" == 2 ]] && [[ "${outs[1]}" == *'[SECURITY-DIR] refused'* && "${outs[2]}" == *'[SECURITY-DIR] refused'* ]] \
+        && ! print -r -- "${outs[1]}"$'\n'"${outs[2]}" | grep -q 'installed'; then
+        test_pass "T21 relative VDE_SECURITY_DIR: list and verify rc 2, SECURITY-DIR refused, no installed claim"
+    else
+        test_fail "T21 relative security directory" "list=${rcs[1]} verify=${rcs[2]} out=${outs[1]//$'\n'/ | } | ${outs[2]//$'\n'/ | }"
+    fi
+}
+
+t22() {
+    test_start "T22 launcher retargeted to /nonexistent: verify prints FAIL and rc 1, list says missing, a second install repairs it (rc 0, verify rc 0)"
+    fresh t22 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    run_tool install
+    [[ "${RC}" == 0 ]] || return 1
+    local link="${SD}/tools/pinned/bin/alpha"
+    rm -f -- "${link}" || return 1
+    ln -s -- /nonexistent "${link}" || return 1
+    run_tool verify
+    local verify_rc="${RC}" verify_fail=0
+    has_line '^FAIL[[:space:]]+alpha 1\.0\.0: ' && verify_fail=1
+    run_tool list
+    local list_rc="${RC}" list_out="${OUT}"
+    run_tool install
+    local repair_rc="${RC}" repair_out="${OUT}"
+    run_tool verify
+    local final_rc="${RC}"
+    local target="$(readlink -- "${link}")"
+    if [[ "${verify_rc}" == 1 ]] && (( verify_fail )) && [[ "${list_rc}" == 0 && "${list_out}" == "alpha 1.0.0 missing" ]] \
+        && [[ "${repair_rc}" == 0 && "${repair_out}" == "installed alpha 1.0.0" && "${final_rc}" == 0 && "${target}" == ../alpha/1.0.0/alpha ]]; then
+        test_pass "T22 retargeted launcher: verify FAIL rc 1, list missing, reinstall repairs the link, verify rc 0"
+    else
+        test_fail "T22 retargeted launcher" "verify=${verify_rc} list=${list_rc} ${list_out} repair=${repair_rc} final=${final_rc} target=${target} out=${repair_out//$'\n'/ | }"
+    fi
+}
+
+t23() {
+    test_start "T23 a failed reinstall keeps the old install: corrupted program, download from a missing file (FAILED download, rc 1), old directory and link stay"
+    fresh t23 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    run_tool install
+    [[ "${RC}" == 0 ]] || return 1
+    local dest="${SD}/tools/pinned/alpha/1.0.0" link="${SD}/tools/pinned/bin/alpha"
+    print -n -- 'x' >> "${dest}/alpha" || return 1
+    : >| "${PINS}" || return 1
+    pin alpha 1.0.0 "file://${FIX}/no-such.tar.gz" "${ZERO64}" alpha || return 1
+    run_tool install
+    local re_rc="${RC}" re_failed=0
+    has_line '^FAILED[[:space:]]+alpha 1\.0\.0: the download failed$' && re_failed=1
+    if [[ "${re_rc}" == 1 ]] && (( re_failed )) && [[ -d "${dest}" && -f "${dest}/INSTALLED" && -f "${dest}/alpha" && "$(readlink -- "${link}")" == ../alpha/1.0.0/alpha && -x "${link}" ]]; then
+        test_pass "T23 failed reinstall: FAILED download rc 1, the old version directory, its record and the link are kept"
+    else
+        test_fail "T23 failed reinstall" "rc=${re_rc} out=${OUT//$'\n'/ | } link=$(readlink -- "${link}" 2>/dev/null)"
+    fi
+}
+
+t24() {
+    test_start "T24 a directory where the program belongs (tools/pinned/alpha/1.0.0/alpha): install swaps the old directory away, rc 0, verify rc 0, the program is a regular file"
+    fresh t24 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    local prog="${SD}/tools/pinned/alpha/1.0.0/alpha"
+    mkdir -p -- "${prog}" || return 1
+    run_tool install
+    local in_rc="${RC}" in_ok=0
+    has_line '^installed alpha 1\.0\.0$' && in_ok=1
+    run_tool verify
+    local v_rc="${RC}"
+    if [[ "${in_rc}" == 0 ]] && (( in_ok )) && [[ "${v_rc}" == 0 && -f "${prog}" && ! -L "${prog}" ]]; then
+        test_pass "T24 directory at the program path: installed rc 0, verify rc 0, the program is a regular file"
+    else
+        test_fail "T24 directory at the program path" "install=${in_rc} verify=${v_rc} out=${OUT//$'\n'/ | } regular=$([[ -f ${prog} && ! -L ${prog} ]] && print yes || print no)"
+    fi
+}
+
+t25() {
+    test_start "T25 the installed program lost its execute bit: verify prints FAIL ... not executable, rc 1"
+    fresh t25 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    run_tool install
+    [[ "${RC}" == 0 ]] || return 1
+    chmod 0644 -- "${SD}/tools/pinned/alpha/1.0.0/alpha" || return 1
+    run_tool verify
+    if [[ "${RC}" == 1 ]] && has_line '^FAIL[[:space:]]+alpha 1\.0\.0: the installed program is not executable$'; then
+        test_pass "T25 non-executable program: verify FAIL not executable, rc 1"
+    else
+        test_fail "T25 non-executable program" "rc=${RC} out=${OUT//$'\n'/ | }"
+    fi
+}
+
+typeset -g T26BAD=''
+
+t26_one() {  # t26_one MEMBER: a pin whose member is MEMBER; records in T26BAD unless rc is 2, the bad member message shows and no security directory exists
+    local m="$1"
+    fresh "t26-${m//./dot}" || return 1
+    print -r -- "alpha 1.0.0 https://example.invalid/a.tgz ${ZERO64} ${m}" >| "${PINS}" || return 1
+    run_tool install
+    if [[ "${RC}" == 2 ]] && has_line 'bad member for alpha' && [[ ! -e "${SD}" ]]; then
+        return 0
+    fi
+    T26BAD+=" ${m}(rc=${RC})"
+    return 0
+}
+
+t26() {
+    test_start "T26 a pin whose member is . or .. : rc 2, a bad member message, no security directory created"
+    T26BAD=''
+    t26_one . || return 1
+    t26_one .. || return 1
+    if [[ -z "${T26BAD}" ]]; then
+        test_pass "T26 bad member . and ..: rc 2, bad member message, no security directory"
+    else
+        test_fail "T26 bad member" "rc 2 or the message missing, or a directory created, for:${T26BAD}"
+    fi
+}
+
+t27() {
+    test_start "T27 another install holds tools/pinned/.lock: install refuses with rc 1 'another install is running', nothing downloaded or installed, the lock is left in place"
+    fresh t27 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    mkdir -p -- "${SD}/tools/pinned/.lock" || return 1
+    run_tool install
+    local lock_rc="${RC}" lock_msg=0 nothing=0 lock_kept=0
+    has_line 'another install is running' && lock_msg=1
+    local -a tmps=( "${SD}/tools/pinned"/.tmp.*(N) )
+    [[ ! -e "${SD}/tools/pinned/alpha" && ${#tmps} == 0 ]] && nothing=1
+    [[ -d "${SD}/tools/pinned/.lock" ]] && lock_kept=1
+    if [[ "${lock_rc}" == 1 ]] && (( lock_msg )) && (( nothing )) && (( lock_kept )); then
+        test_pass "T27 lock held by another run: rc 1, another install is running, nothing installed, lock kept"
+    else
+        test_fail "T27 lock held by another run" "rc=${lock_rc} out=${OUT//$'\n'/ | } msg=${lock_msg} nothing=${nothing} lock_kept=${lock_kept}"
+    fi
+}
+
+t28() {
+    test_start "T28 a reinstall whose link fails rolls the old install back: rc 1 FAILED link, the old version directory is back with its program unchanged, the record kept, no temporary directory or lock left"
+    if (( EUID == 0 )); then
+        test_skip "T28 running as root: chmod 0500 is not enforced for root, so the link cannot be made to fail here (run as a normal user to run it)"
+        return 0
+    fi
+    fresh t28 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    run_tool install
+    [[ "${RC}" == 0 ]] || return 1
+    local dest="${SD}/tools/pinned/alpha/1.0.0" bindir="${SD}/tools/pinned/bin" csha='' now=''
+    # corrupt the installed program so that the pin no longer matches and a reinstall is needed
+    print -n -r -- 'x' >> "${dest}/alpha" || return 1
+    sha_of "${dest}/alpha" || return 1
+    csha="${REPLY}"
+    chmod 0500 -- "${bindir}" || return 1
+    run_tool install
+    local link_rc="${RC}" msg=0 back=0 clean=0
+    has_line 'FAILED[[:space:]]+alpha 1\.0\.0: cannot link the program' && msg=1
+    chmod 0700 -- "${bindir}"
+    [[ -f "${dest}/alpha" ]] && sha_of "${dest}/alpha" && now="${REPLY}"
+    [[ -f "${dest}/INSTALLED" && "${now}" == "${csha}" ]] && back=1
+    local -a tmps=( "${SD}/tools/pinned"/.tmp.*(N) )
+    [[ ${#tmps} == 0 && ! -e "${SD}/tools/pinned/.lock" ]] && clean=1
+    if [[ "${link_rc}" == 1 ]] && (( msg && back && clean )); then
+        test_pass "T28 failed reinstall link: rc 1, FAILED link line, old install rolled back unchanged, no temporary directory or lock"
+    else
+        test_fail "T28 rollback after a failed link" "rc=${link_rc} out=${OUT//$'\n'/ | } msg=${msg} back=${back} now=${now} want=${csha} clean=${clean}"
+    fi
+}
+
+t29() {
+    test_start "T29 a first install whose link fails leaves nothing: no version directory, no temporary directory, no lock"
+    if (( EUID == 0 )); then
+        test_skip "T29 running as root: chmod 0500 is not enforced for root, so the link cannot be made to fail here (run as a normal user to run it)"
+        return 0
+    fi
+    fresh t29 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    mkdir -p -- "${SD}/tools/pinned/bin" || return 1
+    chmod 0500 -- "${SD}/tools/pinned/bin" || return 1
+    run_tool install
+    local link_rc="${RC}" msg=0 gone=0 clean=0
+    has_line 'FAILED[[:space:]]+alpha 1\.0\.0: cannot link the program' && msg=1
+    chmod 0700 -- "${SD}/tools/pinned/bin"
+    [[ ! -e "${SD}/tools/pinned/alpha/1.0.0" ]] && gone=1
+    nothing_installed alpha && clean=1
+    if [[ "${link_rc}" == 1 ]] && (( msg && gone && clean )); then
+        test_pass "T29 failed first link: rc 1, FAILED link line, nothing installed, no temporary directory or lock"
+    else
+        test_fail "T29 failed first install" "rc=${link_rc} out=${OUT//$'\n'/ | } msg=${msg} gone=${gone} clean=${clean}"
+    fi
+}
+
+t30() {
+    test_start "T30 verify rejects a symlinked INSTALLED record: rc 1 and a FAIL line for alpha"
+    fresh t30 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    run_tool install
+    [[ "${RC}" == 0 ]] || return 1
+    local man="${SD}/tools/pinned/alpha/1.0.0/INSTALLED"
+    cp -- "${man}" "${FIX}/INSTALLED.copy" || return 1
+    rm -f -- "${man}" || return 1
+    ln -s -- "${FIX}/INSTALLED.copy" "${man}" || return 1
+    run_tool verify
+    if [[ "${RC}" == 1 ]] && has_line '^FAIL[[:space:]]+alpha 1\.0\.0: not installed'; then
+        test_pass "T30 symlinked INSTALLED record: rc 1 and FAIL line for alpha"
+    else
+        test_fail "T30 symlinked INSTALLED record" "rc=${RC} out=${OUT//$'\n'/ | }"
+    fi
+}
+
+t31() {
+    test_start "T31 a TERM during the link step rolls the old install back: rc 143, the old version directory and its record are unchanged, the launcher link still leads to the old version, no temporary directory or lock left"
+    fresh t31 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    run_tool install
+    [[ "${RC}" == 0 ]] || return 1
+    local dest="${SD}/tools/pinned/alpha/1.0.0" link="${SD}/tools/pinned/bin/alpha" shimdir="${FIX}/shim"
+    local csha='' now='' old_path="${PATH}" old_rec='' inst_before='' inst_now=''
+    # corrupt the installed program so that the pin no longer matches and a reinstall is needed
+    print -n -r -- 'x' >> "${dest}/alpha" || return 1
+    sha_of "${dest}/alpha" || return 1
+    csha="${REPLY}"
+    [[ -f "${dest}/INSTALLED" ]] || return 1
+    inst_before="$(<"${dest}/INSTALLED")" || return 1
+    old_rec="$(grep -E -- '^binary_sha256 ' "${dest}/INSTALLED")" || return 1
+    # a shim `ln` on the front of PATH: it sends TERM to the installer (its parent) while the link is being made
+    mkdir -p -- "${shimdir}" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'typeset _ZSH_PURE=${(%):-%x}' 'kill -TERM $PPID' 'zmodload zsh/zselect' 'zselect -t 30' 'exit 1' >| "${shimdir}/ln" || return 1
+    chmod 0700 -- "${shimdir}/ln" || return 1
+    PATH="${shimdir}:${old_path}"
+    run_tool install
+    PATH="${old_path}"
+    local term_rc="${RC}" back=0 inst_ok=0 link_ok=0 clean=0
+    [[ -f "${dest}/alpha" ]] && sha_of "${dest}/alpha" && now="${REPLY}"
+    [[ -d "${dest}" && -f "${dest}/INSTALLED" && "${now}" == "${csha}" ]] && back=1
+    inst_now="$(<"${dest}/INSTALLED")" 2>/dev/null
+    [[ "${inst_now}" == "${inst_before}" && "$(grep -E -- '^binary_sha256 ' "${dest}/INSTALLED" 2>/dev/null)" == "${old_rec}" ]] && inst_ok=1
+    [[ -L "${link}" && "$(readlink -- "${link}")" == ../alpha/1.0.0/alpha && -x "${link}" ]] && link_ok=1
+    local -a tmps=( "${SD}/tools/pinned"/.tmp.*(N) )
+    [[ ${#tmps} == 0 && ! -e "${SD}/tools/pinned/.lock" ]] && clean=1
+    if [[ "${term_rc}" == 143 ]] && (( back && inst_ok && link_ok && clean )); then
+        test_pass "T31 TERM during the link step: rc 143, old install back unchanged, record unchanged, link still leads to 1.0.0, no temporary directory or lock"
+    else
+        test_fail "T31 TERM during the link step" "rc=${term_rc} out=${OUT//$'\n'/ | } back=${back} now=${now} want=${csha} inst_ok=${inst_ok} link_ok=${link_ok} clean=${clean}"
+    fi
+}
+
+t32() {
+    test_start "T32 a TERM while the lock is refused leaves the other run's lock in place: rc 143, the lock directory still exists, nothing installed, no temporary directory"
+    fresh t32 || return 1
+    mk_tgz alpha 1.0.0 "${FIX}/alpha.tar.gz" || return 1
+    sha_of "${FIX}/alpha.tar.gz" || return 1
+    pin alpha 1.0.0 "file://${FIX}/alpha.tar.gz" "${REPLY}" alpha || return 1
+    # another run owns the lock: it is a directory that this run's mkdir cannot create
+    mkdir -p -- "${SD}/tools/pinned/.lock" || return 1
+    local shimdir="${FIX}/shim" old_path="${PATH}" real_mkdir=''
+    real_mkdir="$(command -v mkdir)" || return 1
+    # a shim `mkdir` on the front of PATH: for the lock path it sends TERM to the installer (its parent) and refuses;
+    # every other call goes to the real mkdir, found above before PATH was changed
+    mkdir -p -- "${shimdir}" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'typeset _ZSH_PURE=${(%):-%x}' 'for a in "$@"; do' '    if [[ "$a" == */pinned/.lock ]]; then' '        kill -TERM $PPID' '        zmodload zsh/zselect' '        zselect -t 30' '        exit 1' '    fi' 'done' "exec ${real_mkdir} \"\$@\"" >| "${shimdir}/mkdir" || return 1
+    chmod 0700 -- "${shimdir}/mkdir" || return 1
+    PATH="${shimdir}:${old_path}"
+    run_tool install
+    PATH="${old_path}"
+    local term_rc="${RC}" lock_ok=0 none_ok=0 clean=0
+    local -a tmps=( "${SD}/tools/pinned"/.tmp.*(N) )
+    [[ -d "${SD}/tools/pinned/.lock" ]] && lock_ok=1
+    [[ -z "$(ls -A -- "${SD}/tools/pinned/alpha" 2>/dev/null)" && ! -e "${SD}/tools/pinned/bin/alpha" && ! -L "${SD}/tools/pinned/bin/alpha" ]] && none_ok=1
+    (( ${#tmps} == 0 )) && clean=1
+    if [[ "${term_rc}" == 143 ]] && (( lock_ok && none_ok && clean )); then
+        test_pass "T32 TERM while the lock is refused: rc 143, other run's lock still in place, nothing installed, no temporary directory"
+    else
+        test_fail "T32 TERM while the lock is refused" "rc=${term_rc} out=${OUT//$'\n'/ | } lock_ok=${lock_ok} none_ok=${none_ok} clean=${clean}"
     fi
 }
 
@@ -570,6 +918,19 @@ runcase "T16" t16
 runcase "T17" t17
 runcase "T18" t18
 runcase "T19" t19
+runcase "T20" t20
+runcase "T21" t21
+runcase "T22" t22
+runcase "T23" t23
+runcase "T24" t24
+runcase "T25" t25
+runcase "T26" t26
+runcase "T27" t27
+runcase "T28" t28
+runcase "T29" t29
+runcase "T30" t30
+runcase "T31" t31
+runcase "T32" t32
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}  Skipped: ${TESTS_SKIPPED}"
 (( TESTS_FAILED == 0 )) || exit 1
