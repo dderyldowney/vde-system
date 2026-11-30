@@ -32,9 +32,13 @@ check() {
 }
 
 typeset -r HELPER="${VDE_ROOT_DIR}/configs/udev/vde-usb-remap"
-typeset -r WORK="${VDE_ROOT_DIR}/.scratch/udev-remap.$$"
-mkdir -p -- "${WORK}/bin" || { print -r -- "cannot create scratch"; exit 1; }
+# Scratch is a fresh mktemp directory under the project .scratch (never /tmp, never a reused
+# path); the trap removes only that directory.
+mkdir -p -- "${VDE_ROOT_DIR}/.scratch" || exit 1
+typeset -r WORK="$(mktemp -d "${VDE_ROOT_DIR}/.scratch/udev-remap.XXXXXX")" || exit 1
+[[ -d "${WORK}" ]] || { print -r -- "cannot create scratch"; exit 1; }
 trap 'rm -rf -- "${WORK}"' EXIT
+mkdir -p -- "${WORK}/bin" || exit 1
 
 # --- shims -------------------------------------------------------------------------
 # docker: `ps` lists the Spokes in SHIM_PS (default c1 c2, may be set empty), `inspect`
@@ -45,7 +49,8 @@ typeset _ZSH_PURE=${(%):-%x}
 print -r -- "docker $*" >> "${SHIM_LOG}"
 case "$1" in
     ps)      typeset -a ids=( ${=SHIM_PS-c1 c2} ); (( $#ids )) && print -l -- $ids ;;
-    inspect) [[ "$*" == *c1* ]] && print -r -- "/alpha" || print -r -- "/beta" ;;
+    inspect) [[ "$*" == *"-f {{.Name}}"* ]] || exit 0   # no name format, no name
+             [[ "$*" == *c1* ]] && print -r -- "/alpha" || print -r -- "/beta" ;;
     exec)    [[ "$2" == c1 ]] && exit 1 || exit 0 ;;
 esac
 SHIM
@@ -85,15 +90,16 @@ test_start "B1 the helper exits 0 even when one Spoke fails"
 check "B1 exit 0" "rc=${RUN_RC} out=${RUN_OUT}" '(( RUN_RC == 0 ))'
 
 test_start "B2 only managed Spokes are listed"
-check "B2 label filter" "ps call: $(grep '^docker ps' "${SHIM_LOG}")" 'grep -q "^docker ps .*label=vde.managed=true" "${SHIM_LOG}"'
+check "B2 label filter, one call" "ps calls: $(grep '^docker ps' "${SHIM_LOG}")" '[[ "$(grep -c "^docker ps" "${SHIM_LOG}")" == 1 ]] && grep -q "^docker ps .*label=vde.managed=true" "${SHIM_LOG}"'
 
 test_start "B3 the in-Spoke remap runs once per Spoke"
-check "B3 exec c1" "no exec for c1" 'grep -q "^docker exec c1 /usr/local/bin/vde-usb-map.zsh" "${SHIM_LOG}"'
-check "B3 exec c2" "no exec for c2" 'grep -q "^docker exec c2 /usr/local/bin/vde-usb-map.zsh" "${SHIM_LOG}"'
+check "B3 exec c1 once" "exec lines for c1: $(grep -c '^docker exec c1 ' "${SHIM_LOG}")" '[[ "$(grep -c "^docker exec c1 /usr/local/bin/vde-usb-map.zsh$" "${SHIM_LOG}")" == 1 ]]'
+check "B3 exec c2 once" "exec lines for c2: $(grep -c '^docker exec c2 ' "${SHIM_LOG}")" '[[ "$(grep -c "^docker exec c2 /usr/local/bin/vde-usb-map.zsh$" "${SHIM_LOG}")" == 1 ]]'
 
 test_start "B4 one log line per Spoke, success and failure (the first Spoke fails, the second is still remapped)"
-check "B4 success line" "log: $(grep '^logger' "${SHIM_LOG}")" 'grep -q "^logger -t vde-usb-remap remapped beta$" "${SHIM_LOG}"'
-check "B4 failure line" "log: $(grep '^logger' "${SHIM_LOG}")" 'grep -q "^logger -t vde-usb-remap remap FAILED for alpha$" "${SHIM_LOG}"'
+check "B4 success line once" "log: $(grep '^logger' "${SHIM_LOG}")" '[[ "$(grep -c "^logger -t vde-usb-remap remapped beta$" "${SHIM_LOG}")" == 1 ]]'
+check "B4 exactly two log lines" "log: $(grep '^logger' "${SHIM_LOG}")" '[[ "$(grep -c "^logger" "${SHIM_LOG}")" == 2 ]]'
+check "B4 failure line once" "log: $(grep '^logger' "${SHIM_LOG}")" '[[ "$(grep -c "^logger -t vde-usb-remap remap FAILED for alpha$" "${SHIM_LOG}")" == 1 ]]'
 
 # --- no managed Spoke: nothing runs, nothing is logged, still exit 0 ------------------
 : > "${SHIM_LOG}"
@@ -101,6 +107,7 @@ typeset Z_OUT Z_RC
 Z_OUT="$(SHIM_PS= SHIM_LOG="${SHIM_LOG}" PATH="${WORK}/bin:${PATH}" zsh "${HELPER}" 2>&1)"; Z_RC=$?
 test_start "Z1 with no managed Spoke the helper does nothing and exits 0"
 check "Z1 exit 0" "rc=${Z_RC} out=${Z_OUT}" '(( Z_RC == 0 ))'
+check "Z1 docker ps ran once" "ps calls: $(grep -c '^docker ps' "${SHIM_LOG}")" '[[ "$(grep -c "^docker ps" "${SHIM_LOG}")" == 1 ]]'
 check "Z1 no exec" "exec ran: $(grep '^docker exec' "${SHIM_LOG}")" '! grep -q "^docker exec" "${SHIM_LOG}"'
 check "Z1 no log" "log: $(grep '^logger' "${SHIM_LOG}")" '! grep -q "^logger" "${SHIM_LOG}"'
 
