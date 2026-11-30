@@ -1,4 +1,5 @@
 # Remediation Plan: Session Handover
+<!-- @forge (Remediation Plan) -->
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
@@ -18,6 +19,7 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 
 ## Open Items
 - **plans/session_handover_remediation.md**: Restored from git history (was missing pre-migration).
+- Ownership tags (Signet #802): PR 2 (tag position by format, the charter table extended to data formats, and a manifest that owns files with no comment syntax, starting with kilo.json) and PR 3 (the expected-owner rules, report-only with a shrink-only baseline, then enforced) are still to do.
 
 ## Sovereign Baseline: 1.5.7 (full-suite figures below measured 2026-09-30 at commit `6308fe33`, the 1.5.6 baseline)
 - Version: 1.5.7 (The Sovereign Baseline); Proof of Life re-certified 2026-11-21, 6 of 6 scenarios, 73 of 73 steps; released as tag 1.5.7 on `main` (daffb810; code baseline `c4560371`); `stable` (read its tip with `git ls-remote origin stable`; it follows `main` after a release and may run ahead of it between releases)

@@ -97,21 +97,22 @@ else
 fi
 
 # 2. The Audit Function (Deep Content Inspection)
-audit_file_content() {
+
+# audit_is_text FILE: returns 0 for a text file that is not a backup, 1 otherwise (binary, or *.bak).
+audit_is_text() {
     local file=$1
-    local first_line
-    
-    # Skip backup files explicitly
     if [[ "$file" == *.bak ]]; then
-        return
+        return 1
     fi
-    
-    # Skip binary files
     if ! (file "$file" | grep -qE "text|JSON|XML|source"); then
-        return
+        return 1
     fi
-    
-    # Mandate 24: Absolute Tagging Rule (Line 2 or 3)
+    return 0
+}
+
+# audit_tag_file FILE: Mandate 24 ownership-tag check (Line 2 or 3); called by audit_file_content and the tag coverage sweep.
+audit_tag_file() {
+    local file=$1
     # Architectural tags can NEVER be on the first line.
     if head -n 1 "$file" | grep -qE "@armor|@forge|@shared-law"; then
         echo -e "${RED}[UAP-ERROR]${NC} Architectural tag found on line 1 of ${file#${VDE_ROOT_DIR}/}. Move to line 2 or 3."
@@ -126,6 +127,17 @@ audit_file_content() {
         echo "Expected Pattern: @armor|@forge|@shared-law (Functional Effect)"
         errors=$((errors + 1))
     fi
+}
+
+audit_file_content() {
+    local file=$1
+    local first_line
+
+    if ! audit_is_text "$file"; then
+        return
+    fi
+
+    audit_tag_file "$file"
 
     # Only audit ZSH logic for scripts (skip data and documentation)
     if [[ "$file" == *.zsh || ( "$file" != *.* && $(file "$file" 2>/dev/null) == *"shell script"* ) ]]; then
@@ -362,6 +374,50 @@ fi
 # 4. Continuous Security & Privacy Audit
 if [[ -f "${VDE_ROOT_DIR}/bin/vde-security-audit.zsh" ]]; then
     zsh "${VDE_ROOT_DIR}/bin/vde-security-audit.zsh" || errors=$((errors + 1))
+fi
+
+# 3c. Ownership-tag coverage (Signet #802, PR 1): Mandate 24 for the tracked files the recursive walk
+# (check_dir) does not reach. The walk covers bin/, lib/, docs/, ... but not configs/, conductor/, plans/ or the
+# root files. Only TRACKED files are judged (the git index), so ignored or generated untracked files are never
+# judged. Retired code under bin/archive/ is exempt. kilo.json is the one named exemption: it is strict JSON whose
+# schema rejects an extra key, so its owner is recorded in the manifest added in PR 2 instead.
+typeset -a tag_cov_prefixes=( configs/ conductor/ plans/ )
+typeset -a tag_cov_exempt=( kilo.json )
+tag_cov_before=$errors
+if ! typeset -f _vde_shib_tracked >/dev/null; then
+    print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage cannot list tracked files (lib/vde-shibboleth did not load); the tags cannot be enforced (Mandate 24)."
+    errors=$((errors + 1))
+elif ! _vde_shib_tracked "${VDE_ROOT_DIR}"; then
+    print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage could not list tracked files; the tags cannot be enforced (Mandate 24)."
+    errors=$((errors + 1))
+else
+    for rel in "${_vde_shib_tracked_list[@]}"; do
+        [[ -n "${rel}" ]] || continue
+        # bin/archive/ is retired code.
+        if [[ "${rel}" == bin/archive/* ]]; then
+            continue
+        fi
+        # kilo.json: named exemption (see the comment above).
+        if [[ ${tag_cov_exempt[(Ie)$rel]} -gt 0 ]]; then
+            continue
+        fi
+        # In scope: a root file (no slash) or a file under one of the prefixes.
+        tag_cov_in_scope=0
+        if [[ "${rel}" != */* ]]; then
+            tag_cov_in_scope=1
+        fi
+        for tag_cov_prefix in "${tag_cov_prefixes[@]}"; do
+            if [[ "${rel}" == "${tag_cov_prefix}"* ]]; then
+                tag_cov_in_scope=1
+            fi
+        done
+        if [[ $tag_cov_in_scope -eq 1 ]] && [[ -f "${VDE_ROOT_DIR}/${rel}" ]] && audit_is_text "${VDE_ROOT_DIR}/${rel}"; then
+            audit_tag_file "${VDE_ROOT_DIR}/${rel}"
+        fi
+    done
+    if [[ $errors -eq $tag_cov_before ]] && [[ $quiet -eq 0 ]]; then
+        print -P "${GREEN}[UAP-CHECK]${NC} Ownership-tag coverage clean"
+    fi
 fi
 
 # 5. Final Verdict [REWRITTEN]

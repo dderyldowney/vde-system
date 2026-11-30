@@ -1,4 +1,5 @@
 # Hub-side USB rules (host, not Spoke)
+<!-- @armor (Host USB Rules Guide) -->
 
 These install on the **Hub** (the Docker host), not into an image. They are
 versioned here so the USB serial overlay has a reproducible host-side half.

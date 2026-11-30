@@ -1,4 +1,5 @@
 # Remediation Plan: VDE-CASCADE-01 (SSH Infinite Smelt & Orchestrator Drop)
+<!-- @forge (Remediation Plan) -->
 
 ## Background & Motivation
 The VDE orchestration interface (`bin/vde`) acts as the supreme router for the Forge. Recently, an infinite recursive loop was introduced when `vde ssh-sync` became responsible for enforcing a base image rebuild whenever SSH keys are refreshed (Mandate 1.5.1). This created a deadlock because `vde-rebuild` also calls `ssh-sync` to ensure keys exist in the build context. Additionally, sub-scripts erroneously trigger deprecation warnings because the main orchestrator does not correctly set and export the `VDE_ORCHESTRATED` flag.

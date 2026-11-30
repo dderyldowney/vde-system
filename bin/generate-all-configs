@@ -164,6 +164,7 @@ main() {
     local current_version=$(vde_get_version)
     
     local header="# VDE SSH Configuration
+# @armor (SSH Pillar)
 # Sovereign Baseline: ${current_version}
 # DO NOT EDIT MANUALLY
 "

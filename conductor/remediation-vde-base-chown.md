@@ -1,4 +1,5 @@
 # Remediation Plan: VDE-BASE-CHOWN (Base Image Build Permissions)
+<!-- @forge (Remediation Plan) -->
 
 ## Background & Motivation
 The Clan Leader requires a fully resilient "from scratch" initialization sequence where wiping `~/VDE` and `~/.ssh/vde` and then running `bin/vde path-of-the-foundling` seamlessly bootstraps the entire Forge. 

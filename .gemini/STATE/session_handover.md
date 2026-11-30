@@ -14,6 +14,7 @@ This file is one half of a pair with [plans/session_handover_remediation.md](../
 - **Status**: 100% GREEN
 - **Heartbeat**: 6/6 scenarios, 73/73 steps
 - **Gospel Audit**: GOSPEL-SUCCESS
+- **Ownership tags (Signet #802, in progress)**: PR 1 puts an ownership tag on every tracked text file in `configs/`, `conductor/`, `plans/` and the repository root and makes the audit judge those places; the checks that each tag is the RIGHT owner follow in PR 2 and PR 3. Merged on 2026-11-30: #807 (USB remap helper now zsh) and #809 (`githooks/gate-tree.zsh` mode 100755).
 
 ## NEXT STRIKE
 Done as of 2026-11-21: 1.5.7 released; `vde upgrade` (#679), the 1.5.7 record (#678), the state files (#681, #686), the `vde upgrade` review fixes (#684, Signet #683) and two develop -> stable rolls without a release (#682, #687). Since then (2026-11-22): the fail-closed audit and check scripts (#724, Signet #719), the security process (#738, Signet #736) and the private security directory (#739, Signet #737: the Forge creates `~/.vde-security/`, or the path in `VDE_SECURITY_DIR`, with mode 0700 through `lib/vde-security-dir`, called from the Sovereign Audit; nothing on the student install or upgrade path calls it), and the coverage job that fails when a test fails (#725, PR #743). This state refresh is Signet #740. VERIFY with `gh pr list --state merged --limit 10` before relying on this line.

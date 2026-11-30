@@ -1,4 +1,5 @@
 # Remediation Plan: VDE-SPINE-01 (Isolated SSH Agent Discovery)
+<!-- @forge (Remediation Plan) -->
 
 ## Background & Motivation
 The VDE ecosystem uses a strictly isolated SSH agent (`~/.ssh/vde/agent_env`) to prevent cross-contamination with a user's personal keys. The empirical verification script, `bin/vde-spine-check.zsh`, ensures that the Unyielding Tetrad (Zsh, Git, Docker, SSH) is functional. Currently, it fails on Pillar IV (SSH) because it attempts to verify and add the `vde_student` identity without first sourcing the isolated agent's environment variables (`SSH_AUTH_SOCK` and `SSH_AGENT_PID`).
