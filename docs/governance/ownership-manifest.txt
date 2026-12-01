@@ -1,0 +1,12 @@
+# Ownership manifest: tracked files that cannot carry an ownership tag
+# @forge (Ownership Manifest)
+#
+# A file that can hold a comment carries its owner as a tag on line 2 or 3 (see the Sovereign Charter,
+# section IV). A file that cannot (an image, an archive, strict JSON whose schema rejects extra keys)
+# is owned here instead, one line per file: <owner> <path>, with <owner> one of @armor, @forge or
+# @shared-law and <path> relative to the repository root. The audit (bin/vde-enforce-uap.zsh) reads
+# this file: an entry for a file that now carries a tag, for a path that is not tracked, or with an
+# unknown owner is an error, and so is a tracked non-text file with no entry. Symbolic links are
+# owned through their target.
+@forge kilo.json
+@shared-law docs/imgs/vde-system-logo.png
