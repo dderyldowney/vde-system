@@ -21,9 +21,9 @@ typeset TESTS_FAILED=0
 typeset -i TEST_NO=0
 
 if [[ -t 1 ]]; then
-  typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
 else
-  typeset GREEN='' RED='' YELLOW='' RESET=''
+    typeset GREEN='' RED='' YELLOW='' RESET=''
 fi
 
 test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
@@ -32,19 +32,19 @@ test_fail()  { print -P "${RED}[FAIL]${RESET} $1: $2"; TESTS_FAILED=$((TESTS_FAI
 
 # check <description> <condition> [detail]
 check() {
-  typeset desc="$1" cond="$2" detail="${3:-}"
-  TEST_NO+=1
-  test_start "${TEST_NO}: ${desc}"
-  if eval "${cond}"; then
-    test_pass "${desc}"
-  else
-    test_fail "${desc}" "${detail}"
-  fi
+    typeset desc="$1" cond="$2" detail="${3:-}"
+    TEST_NO+=1
+    test_start "${TEST_NO}: ${desc}"
+    if eval "${cond}"; then
+        test_pass "${desc}"
+    else
+        test_fail "${desc}" "${detail}"
+    fi
 }
 
 # file_has <relpath> <string>: the repository file exists and contains the fixed string.
 file_has() {
-  [[ -f "${REPO}/$1" ]] && grep -qF -- "$2" "${REPO}/$1"
+    [[ -f "${REPO}/$1" ]] && grep -qF -- "$2" "${REPO}/$1"
 }
 
 # --- the rule file ---------------------------------------------------------------------
