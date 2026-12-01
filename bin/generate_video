@@ -15,9 +15,9 @@ shift
 TAPE_COMMANDS="${*}"
 
 if [[ -z "${OUTPUT_PATH}" ]] ; then
-  echo "Usage: ${0} <output_path> [tape_commands...]"
-  echo "Example: ${0} demo.gif \"Type 'ls -l'; Enter; Sleep 2s;\""
-  exit ${VDE_ERR_GENERAL}
+    echo "Usage: ${0} <output_path> [tape_commands...]"
+    echo "Example: ${0} demo.gif \"Type 'ls -l'; Enter; Sleep 2s;\""
+    exit ${VDE_ERR_GENERAL}
 fi
 
 # Create a temporary tape file
@@ -37,11 +37,11 @@ EOF
 
 # Append commands
 if [[ -n "${TAPE_COMMANDS}" ]] ; then
-  # Replace semicolons with newlines for easier single-string scripting
-  echo "${TAPE_COMMANDS}" | tr ';' '\n' >> "${TEMP_TAPE}"
+    # Replace semicolons with newlines for easier single-string scripting
+    echo "${TAPE_COMMANDS}" | tr ';' '\n' >> "${TEMP_TAPE}"
 else
-  # Read from stdin
-  cat >> "${TEMP_TAPE}"
+    # Read from stdin
+    cat >> "${TEMP_TAPE}"
 fi
 
 echo "Generating VHS video..."
@@ -56,8 +56,8 @@ VHS_STATUS=${?}
 rm "${TEMP_TAPE}"
 
 if [[ ${VHS_STATUS} -eq 0 ]] ; then
-  echo "Success! Video saved to ${OUTPUT_PATH}"
+    echo "Success! Video saved to ${OUTPUT_PATH}"
 else
-  echo "Failed to generate video. Check vhs output above."
-  exit ${VHS_STATUS}
+    echo "Failed to generate video. Check vhs output above."
+    exit ${VHS_STATUS}
 fi

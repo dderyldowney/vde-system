@@ -13,27 +13,27 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 typeset REPO="${0:A:h:h:h}"
 typeset -i PASS=0 FAIL=0
 check() {
-  typeset desc="$1" cond="$2"
-  if eval "${cond}"; then
-    print -r -- "[PASS] ${desc}"; PASS+=1
-  else
-    print -r -- "[FAIL] ${desc}"; FAIL+=1
-  fi
+    typeset desc="$1" cond="$2"
+    if eval "${cond}"; then
+        print -r -- "[PASS] ${desc}"; PASS+=1
+    else
+        print -r -- "[FAIL] ${desc}"; FAIL+=1
+    fi
 }
 
 # Self-check: the reference search must find a name that is certainly referenced, so a broken
 # search cannot pass the "no references" checks vacuously.
 check "the reference search finds a name that is referenced" \
-  '[[ -n "$(git -C "${REPO}" grep -lF -e "vde-enforce-uap.zsh" -- . ":(exclude)tests/unit/retired-scripts.test.zsh")" ]]'
+    '[[ -n "$(git -C "${REPO}" grep -lF -e "vde-enforce-uap.zsh" -- . ":(exclude)tests/unit/retired-scripts.test.zsh")" ]]'
 
 typeset -a RETIRED=(bin/vde-release.zsh)
 typeset r
 for r in "${RETIRED[@]}"; do
-  check "${r}: the file is gone" '[[ ! -e "${REPO}/${r}" ]]'
-  check "${r}: not in the script reference" '! grep -qF -- "${r:t}" "${REPO}/docs/reference/scripts.md"'
-  check "${r}: not in the shibboleth baseline" '! grep -qF -- "${r}" "${REPO}/docs/governance/shibboleth-baseline.txt"'
-  check "${r}: no tracked file other than this test refers to it" \
-    '[[ -z "$(git -C "${REPO}" grep -lF -e "${r:t}" -- . ":(exclude)tests/unit/retired-scripts.test.zsh")" ]]'
+    check "${r}: the file is gone" '[[ ! -e "${REPO}/${r}" ]]'
+    check "${r}: not in the script reference" '! grep -qF -- "${r:t}" "${REPO}/docs/reference/scripts.md"'
+    check "${r}: not in the shibboleth baseline" '! grep -qF -- "${r}" "${REPO}/docs/governance/shibboleth-baseline.txt"'
+    check "${r}: no tracked file other than this test refers to it" \
+        '[[ -z "$(git -C "${REPO}" grep -lF -e "${r:t}" -- . ":(exclude)tests/unit/retired-scripts.test.zsh")" ]]'
 done
 
 print -r -- "Passed: ${PASS}  Failed: ${FAIL}"

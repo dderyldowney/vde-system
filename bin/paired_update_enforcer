@@ -35,7 +35,7 @@ echo "Running paired-update enforcer..."
 
 # 1. Static: both files exist, both carry the policy section, each links to the other.
 for f in "${HANDOVER}" "${REMED}"; do
-  [[ -f "${f}" ]] || fail "${f} not found (the paired-update policy files must exist)"
+    [[ -f "${f}" ]] || fail "${f} not found (the paired-update policy files must exist)"
 done
 grep -qE '^#{1,6}[[:space:]]+Paired Update Policy' "${HANDOVER}" || fail "Paired Update Policy missing in ${HANDOVER}"
 grep -qE '^#{1,6}[[:space:]]+Paired Update Policy' "${REMED}" || fail "Paired Update Policy missing in ${REMED}"
@@ -47,58 +47,58 @@ grep -qE '\]\([^)]*session_handover\.md\)' "${REMED}" || fail "Remediation plan 
 # is not. The workflow only passes raw context values. An explicit VDE_PAIRED_DIFF or
 # VDE_PAIRED_BASE always wins.
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-  ci_event="${GITHUB_EVENT_NAME:-}"
-  if [[ -z "${VDE_PAIRED_DIFF:-}" ]]; then
-    VDE_PAIRED_DIFF=on
-    if [[ "${ci_event}" == pull_request && -n "${VDE_PAIRED_HEAD_REPO:-}" && "${(L)VDE_PAIRED_HEAD_REPO}" == "${(L)GITHUB_REPOSITORY:-}" ]]; then
-      # same-repository promotions only: a fork branch merely NAMED develop or stable does not count
-      if [[ "${GITHUB_BASE_REF:-}" == stable && "${GITHUB_HEAD_REF:-}" == develop ]] \
-        || [[ "${GITHUB_BASE_REF:-}" == main && "${GITHUB_HEAD_REF:-}" == stable ]]; then
-        VDE_PAIRED_DIFF=skip
-      fi
-    elif [[ "${ci_event}" == push ]]; then
-      if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
-        # only a release tag (X.X.X, the version-tag shape of the branching law) sits on already-paired history
-        if [[ "${GITHUB_REF_NAME:-}" == <->.<->.<-> ]]; then VDE_PAIRED_DIFF=skip; fi
-      elif [[ "${GITHUB_REF_NAME:-}" == stable || "${GITHUB_REF_NAME:-}" == main ]]; then
-        VDE_PAIRED_DIFF=skip
-      fi
+    ci_event="${GITHUB_EVENT_NAME:-}"
+    if [[ -z "${VDE_PAIRED_DIFF:-}" ]]; then
+        VDE_PAIRED_DIFF=on
+        if [[ "${ci_event}" == pull_request && -n "${VDE_PAIRED_HEAD_REPO:-}" && "${(L)VDE_PAIRED_HEAD_REPO}" == "${(L)GITHUB_REPOSITORY:-}" ]]; then
+            # same-repository promotions only: a fork branch merely NAMED develop or stable does not count
+            if [[ "${GITHUB_BASE_REF:-}" == stable && "${GITHUB_HEAD_REF:-}" == develop ]] \
+                || [[ "${GITHUB_BASE_REF:-}" == main && "${GITHUB_HEAD_REF:-}" == stable ]]; then
+                VDE_PAIRED_DIFF=skip
+            fi
+        elif [[ "${ci_event}" == push ]]; then
+            if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
+                # only a release tag (X.X.X, the version-tag shape of the branching law) sits on already-paired history
+                if [[ "${GITHUB_REF_NAME:-}" == <->.<->.<-> ]]; then VDE_PAIRED_DIFF=skip; fi
+            elif [[ "${GITHUB_REF_NAME:-}" == stable || "${GITHUB_REF_NAME:-}" == main ]]; then
+                VDE_PAIRED_DIFF=skip
+            fi
+        fi
     fi
-  fi
-  if [[ -z "${VDE_PAIRED_BASE:-}" ]]; then
-    if [[ "${ci_event}" == pull_request && -n "${GITHUB_BASE_REF:-}" ]]; then
-      VDE_PAIRED_BASE="origin/${GITHUB_BASE_REF}"
-    elif [[ "${ci_event}" == push && "${GITHUB_REF_TYPE:-}" != tag && "${GITHUB_REF_NAME:-}" == develop ]]; then
-      VDE_PAIRED_BASE="${VDE_PAIRED_EVENT_BEFORE:-}"
+    if [[ -z "${VDE_PAIRED_BASE:-}" ]]; then
+        if [[ "${ci_event}" == pull_request && -n "${GITHUB_BASE_REF:-}" ]]; then
+            VDE_PAIRED_BASE="origin/${GITHUB_BASE_REF}"
+        elif [[ "${ci_event}" == push && "${GITHUB_REF_TYPE:-}" != tag && "${GITHUB_REF_NAME:-}" == develop ]]; then
+            VDE_PAIRED_BASE="${VDE_PAIRED_EVENT_BEFORE:-}"
+        fi
     fi
-  fi
 fi
 
 # 2. Diff: a change to one file of the pair must touch the other.
 case "${VDE_PAIRED_DIFF:-on}" in
-  skip)
-    echo "NOTE: paired-update diff check SKIPPED (VDE_PAIRED_DIFF=skip): only the policy text and cross-links were verified."
-    ;;
-  on)
-    base="${VDE_PAIRED_BASE:-}"
-    if [[ "${base}" =~ ^0+$ ]]; then base=""; fi   # an all-zero sha (a new branch's github.event.before) means "no base"
-    base="${base:-origin/${VDE_ANVIL_BRANCH:-develop}}"
-    git rev-parse --verify --quiet "${base}^{commit}" >/dev/null \
-      || fail "paired-update base ref '${base}' cannot be resolved: fetch it or set VDE_PAIRED_BASE (the check never skips silently)"
-    mb="$(git merge-base "${base}" HEAD)" \
-      || fail "no merge-base between '${base}' and HEAD (shallow clone? the CI job needs fetch-depth: 0)"
-    changed=$'\n'"$(git diff --name-only "${mb}" HEAD)"$'\n'
-    h_changed=0; r_changed=0
-    if [[ "${changed}" == *$'\n'"${HANDOVER}"$'\n'* ]]; then h_changed=1; fi
-    if [[ "${changed}" == *$'\n'"${REMED}"$'\n'* ]]; then r_changed=1; fi
-    if (( h_changed != r_changed )); then
-      if (( h_changed )); then moved="${HANDOVER}"; stale="${REMED}"; else moved="${REMED}"; stale="${HANDOVER}"; fi
-      fail "Paired Update violated: ${moved} changed but ${stale} did not (compared with ${base}). Update both files together."
-    fi
-    ;;
-  *)
-    fail "VDE_PAIRED_DIFF must be 'on' or 'skip', got '${VDE_PAIRED_DIFF}'"
-    ;;
+    skip)
+        echo "NOTE: paired-update diff check SKIPPED (VDE_PAIRED_DIFF=skip): only the policy text and cross-links were verified."
+        ;;
+    on)
+        base="${VDE_PAIRED_BASE:-}"
+        if [[ "${base}" =~ ^0+$ ]]; then base=""; fi   # an all-zero sha (a new branch's github.event.before) means "no base"
+        base="${base:-origin/${VDE_ANVIL_BRANCH:-develop}}"
+        git rev-parse --verify --quiet "${base}^{commit}" >/dev/null \
+            || fail "paired-update base ref '${base}' cannot be resolved: fetch it or set VDE_PAIRED_BASE (the check never skips silently)"
+        mb="$(git merge-base "${base}" HEAD)" \
+            || fail "no merge-base between '${base}' and HEAD (shallow clone? the CI job needs fetch-depth: 0)"
+        changed=$'\n'"$(git diff --name-only "${mb}" HEAD)"$'\n'
+        h_changed=0; r_changed=0
+        if [[ "${changed}" == *$'\n'"${HANDOVER}"$'\n'* ]]; then h_changed=1; fi
+        if [[ "${changed}" == *$'\n'"${REMED}"$'\n'* ]]; then r_changed=1; fi
+        if (( h_changed != r_changed )); then
+            if (( h_changed )); then moved="${HANDOVER}"; stale="${REMED}"; else moved="${REMED}"; stale="${HANDOVER}"; fi
+            fail "Paired Update violated: ${moved} changed but ${stale} did not (compared with ${base}). Update both files together."
+        fi
+        ;;
+    *)
+        fail "VDE_PAIRED_DIFF must be 'on' or 'skip', got '${VDE_PAIRED_DIFF}'"
+        ;;
 esac
 
 echo "Paired-update policy verified for both files."

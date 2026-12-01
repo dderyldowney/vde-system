@@ -14,12 +14,12 @@ typeset REPO="${0:A:h:h:h}"
 source "${REPO}/lib/vde-shibboleth" || exit 1
 typeset -i PASS=0 FAIL=0
 check() {
-  typeset desc="$1" cond="$2"
-  if eval "${cond}"; then
-    print -r -- "[PASS] ${desc}"; PASS+=1
-  else
-    print -r -- "[FAIL] ${desc}"; FAIL+=1
-  fi
+    typeset desc="$1" cond="$2"
+    if eval "${cond}"; then
+        print -r -- "[PASS] ${desc}"; PASS+=1
+    else
+        print -r -- "[FAIL] ${desc}"; FAIL+=1
+    fi
 }
 
 typeset BASE="${REPO}/docs/governance/shibboleth-baseline.txt"
@@ -48,11 +48,11 @@ typeset -i SCANNED=0
 typeset f
 FILES=(${(0)"$(git -C "${REPO}" ls-files -z)"})
 for f in "${FILES[@]}"; do
-  [[ -n "${f}" ]] || continue
-  vde_shib_excluded "${f}" && continue
-  _vde_shib_is_zsh_file "${REPO}/${f}" || continue
-  SCANNED+=1
-  vde_shib_has_literal "${REPO}/${f}" || MISSING+=("${f}")
+    [[ -n "${f}" ]] || continue
+    vde_shib_excluded "${f}" && continue
+    _vde_shib_is_zsh_file "${REPO}/${f}" || continue
+    SCANNED+=1
+    vde_shib_has_literal "${REPO}/${f}" || MISSING+=("${f}")
 done
 check "the sweep scanned at least 100 tracked zsh files (scanned: ${SCANNED})" '(( SCANNED >= 100 ))'
 check "every tracked zsh file carries the shibboleth line (missing: ${#MISSING})" '(( ${#MISSING} == 0 ))'
