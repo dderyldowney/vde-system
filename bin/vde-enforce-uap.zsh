@@ -104,9 +104,10 @@ audit_is_text() {
     if [[ "$file" == *.bak ]]; then
         return 1
     fi
-    if ! (file "$file" | grep -qE "text|JSON|XML|source"); then
-        return 1
-    fi
+    # The type is classified WITHOUT the path name (file -b), so a name such as "text.json" cannot make a binary look like text.
+    local kind
+    kind="$(file -b -- "$file" 2>/dev/null)" || return 1
+    [[ "${kind}" =~ (text|JSON|XML|source) ]] || return 1
     return 0
 }
 
@@ -384,39 +385,76 @@ fi
 typeset -a tag_cov_prefixes=( configs/ conductor/ plans/ )
 typeset -a tag_cov_exempt=( kilo.json )
 tag_cov_before=$errors
-if ! typeset -f _vde_shib_tracked >/dev/null; then
-    print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage cannot list tracked files (lib/vde-shibboleth did not load); the tags cannot be enforced (Mandate 24)."
-    errors=$((errors + 1))
-elif ! _vde_shib_tracked "${VDE_ROOT_DIR}"; then
-    print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage could not list tracked files; the tags cannot be enforced (Mandate 24)."
+if ! command -v file >/dev/null 2>&1; then
+    print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage needs the file command to classify files; it is missing (Mandate 24)."
     errors=$((errors + 1))
 else
-    for rel in "${_vde_shib_tracked_list[@]}"; do
-        [[ -n "${rel}" ]] || continue
-        # bin/archive/ is retired code.
-        if [[ "${rel}" == bin/archive/* ]]; then
-            continue
-        fi
-        # kilo.json: named exemption (see the comment above).
-        if [[ ${tag_cov_exempt[(Ie)$rel]} -gt 0 ]]; then
-            continue
-        fi
-        # In scope: a root file (no slash) or a file under one of the prefixes.
-        tag_cov_in_scope=0
-        if [[ "${rel}" != */* ]]; then
-            tag_cov_in_scope=1
-        fi
-        for tag_cov_prefix in "${tag_cov_prefixes[@]}"; do
-            if [[ "${rel}" == "${tag_cov_prefix}"* ]]; then
-                tag_cov_in_scope=1
-            fi
+    # The repository selection is made explicit: the gate's git variables (GIT_DIR, GIT_INDEX_FILE and the rest)
+    # are unset so the listing below reads VDE_ROOT_DIR's own repository, never one inherited from the caller.
+    tag_cov_listing=0
+    if [[ -f "${VDE_ROOT_DIR}/lib/vde-gate-commits" ]]; then
+        source "${VDE_ROOT_DIR}/lib/vde-gate-commits"
+        for tag_cov_var in "${_VDE_GATE_VARS[@]}"; do
+            unset "${tag_cov_var}"
         done
-        if [[ $tag_cov_in_scope -eq 1 ]] && [[ -f "${VDE_ROOT_DIR}/${rel}" ]] && audit_is_text "${VDE_ROOT_DIR}/${rel}"; then
-            audit_tag_file "${VDE_ROOT_DIR}/${rel}"
+        unset tag_cov_var
+        tag_cov_listing=1
+    else
+        print -P -- "${RED}[UAP-ERROR]${NC} lib/vde-gate-commits missing; the repository selection cannot be made explicit (Mandate 24)."
+        errors=$((errors + 1))
+    fi
+    if [[ $tag_cov_listing -eq 1 ]]; then
+        if ! typeset -f _vde_shib_tracked >/dev/null; then
+            print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage cannot list tracked files (lib/vde-shibboleth did not load); the tags cannot be enforced (Mandate 24)."
+            errors=$((errors + 1))
+        elif ! _vde_shib_tracked "${VDE_ROOT_DIR}"; then
+            print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage could not list tracked files; the tags cannot be enforced (Mandate 24)."
+            errors=$((errors + 1))
+        else
+            tag_cov_names=0
+            for rel in "${_vde_shib_tracked_list[@]}"; do
+                if [[ -n "${rel}" ]]; then
+                    tag_cov_names=$((tag_cov_names + 1))
+                fi
+            done
+            if [[ $tag_cov_names -eq 0 ]]; then
+                print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage listed no tracked files; an empty listing is never a clean tree (Mandate 24)."
+                errors=$((errors + 1))
+            else
+                for rel in "${_vde_shib_tracked_list[@]}"; do
+                    [[ -n "${rel}" ]] || continue
+                    # bin/archive/ is retired code.
+                    if [[ "${rel}" == bin/archive/* ]]; then
+                        continue
+                    fi
+                    # kilo.json: named exemption (see the comment above).
+                    if [[ ${tag_cov_exempt[(Ie)$rel]} -gt 0 ]]; then
+                        continue
+                    fi
+                    # In scope: a root file (no slash) or a file under one of the prefixes.
+                    tag_cov_in_scope=0
+                    if [[ "${rel}" != */* ]]; then
+                        tag_cov_in_scope=1
+                    fi
+                    for tag_cov_prefix in "${tag_cov_prefixes[@]}"; do
+                        if [[ "${rel}" == "${tag_cov_prefix}"* ]]; then
+                            tag_cov_in_scope=1
+                        fi
+                    done
+                    if [[ $tag_cov_in_scope -eq 1 ]] && [[ -f "${VDE_ROOT_DIR}/${rel}" ]]; then
+                        # An empty file has no type to classify, so it is judged directly: audit_tag_file reports its missing tag.
+                        if [[ ! -s "${VDE_ROOT_DIR}/${rel}" ]]; then
+                            audit_tag_file "${VDE_ROOT_DIR}/${rel}"
+                        elif audit_is_text "${VDE_ROOT_DIR}/${rel}"; then
+                            audit_tag_file "${VDE_ROOT_DIR}/${rel}"
+                        fi
+                    fi
+                done
+                if [[ $errors -eq $tag_cov_before ]] && [[ $quiet -eq 0 ]]; then
+                    print -P "${GREEN}[UAP-CHECK]${NC} Ownership-tag coverage clean"
+                fi
+            fi
         fi
-    done
-    if [[ $errors -eq $tag_cov_before ]] && [[ $quiet -eq 0 ]]; then
-        print -P "${GREEN}[UAP-CHECK]${NC} Ownership-tag coverage clean"
     fi
 fi
 
