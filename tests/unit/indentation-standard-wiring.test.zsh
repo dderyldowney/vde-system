@@ -444,12 +444,12 @@ test_d5() {
         fi
     done
     local listing
-    if ! listing="$(git -C "${ROOT}" ls-files 2>/dev/null)"; then
+    if ! listing="$(git -C "${ROOT}" ls-files -z 2>/dev/null)"; then
         test_fail "D5" "git ls-files failed for ${ROOT}"
         return
     fi
     local -a tracked
-    tracked=("${(@f)listing}")
+    tracked=("${(@0)listing}")
     local f kind first
     local -i four=0 two=0 other=0 tab=0 scanned=0 percent=0 total=0
     for f in "${tracked[@]}"; do
