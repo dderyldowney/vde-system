@@ -31,6 +31,18 @@ print -r -- 'cat > "${VHS_CAPTURE}"' >> "${STUBBIN}/vhs"
 print -r -- 'exit "${VHS_STUB_RC:-0}"' >> "${STUBBIN}/vhs"
 chmod +x "${STUBBIN}/vhs"
 
+# tape_sets_shell_first FILE: succeeds only when the tape has a line exactly 'Set Shell "zsh"'
+# and it comes before the first Type line (or there is no Type line).
+tape_sets_shell_first() {
+    typeset f="$1" shell_ln type_ln
+    shell_ln="$(grep -n -x -m1 -F 'Set Shell "zsh"' "${f}" 2>/dev/null)" || return 1
+    shell_ln="${shell_ln%%:*}"
+    type_ln="$(grep -n -m1 '^Type' "${f}" 2>/dev/null)"
+    [[ -z "${type_ln}" ]] && return 0
+    type_ln="${type_ln%%:*}"
+    (( shell_ln < type_ln ))
+}
+
 # run_case NAME [ENV=VAL ...] -- ARGS...   (stdin comes from RUN_STDIN, default empty)
 typeset RUN_OUT RUN_CAPTURE RUN_STDIN=""
 typeset -i RUN_RC
@@ -47,6 +59,21 @@ run_case() {
     RUN_RC=$?
 }
 
+# Negative control: a tape without the shell setting must make the helper fail.
+print -r -- 'Output "x.gif"' > "${SCRATCH}/bad.tape"
+print -r -- "Type 'ls'" >> "${SCRATCH}/bad.tape"
+check "control: tape_sets_shell_first rejects a tape without Set Shell" \
+    '! tape_sets_shell_first "${SCRATCH}/bad.tape"'
+print -r -- 'Set Shell "zsh"' > "${SCRATCH}/late.tape"
+print -r -- "Type 'ls'" >> "${SCRATCH}/late.tape"
+print -r -- 'Output "x.gif"' > "${SCRATCH}/late2.tape"
+print -r -- "Type 'ls'" >> "${SCRATCH}/late2.tape"
+print -r -- 'Set Shell "zsh"' >> "${SCRATCH}/late2.tape"
+check "control: tape_sets_shell_first rejects Set Shell after the first Type" \
+    '! tape_sets_shell_first "${SCRATCH}/late2.tape"'
+check "control: tape_sets_shell_first accepts Set Shell before Type" \
+    'tape_sets_shell_first "${SCRATCH}/late.tape"'
+
 # G1: no arguments
 RUN_STDIN=""
 run_case g1 -- 
@@ -58,6 +85,7 @@ run_case g2 -- out.gif "Type 'ls'; Enter;"
 check "G2: exits 0" '(( RUN_RC == 0 ))'
 check "G2: prints Success!" '[[ "${RUN_OUT}" == *"Success!"* ]]'
 check "G2: tape has the Output line" 'grep -qxF "Output \"out.gif\"" "${RUN_CAPTURE}"'
+check "G2: tape sets the shell before the first Type" 'tape_sets_shell_first "${RUN_CAPTURE}"'
 check "G2: tape contains Type 'ls'" 'grep -qF "Type '\''ls'\''" "${RUN_CAPTURE}"'
 check "G2: tape contains Enter" 'grep -qx " *Enter" "${RUN_CAPTURE}"'
 

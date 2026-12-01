@@ -26,6 +26,7 @@ TEMP_TAPE=$(mktemp /tmp/vhs_XXXXXX.tape)
 # Write VHS configuration (you can customize these defaults)
 cat <<EOF > "${TEMP_TAPE}"
 Output "${OUTPUT_PATH}"
+Set Shell "zsh"
 Set FontSize 16
 Set FontFamily "JetBrains Mono"
 Set Width 1200
