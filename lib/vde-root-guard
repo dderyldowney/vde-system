@@ -20,9 +20,9 @@ vde_guard_absolute_paths() {
         # Skip non-source files and this guard file itself
         case "$f" in
             .github/*|configs/*|docs/*|tests/*|env-files/*|.gemini/PLANS/*|*.md|*.txt|*.log|*.bak|lib/vde-root-guard|lib/vde-path-utils|bin/generate-all-configs) continue;;
-            lib/*|bin/*) 
+            lib/*|bin/*)
                 if grep -nH -E "${forbidden_patterns[1]}|${forbidden_patterns[2]}" "$f" 2>/dev/null; then
-                    echo "ABSOLUTE PATH DETECTED in $f" 
+                    echo "ABSOLUTE PATH DETECTED in $f"
                     return 1
                 fi
                 continue
