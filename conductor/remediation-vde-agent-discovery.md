@@ -1,4 +1,5 @@
 # Remediation Plan: VDE-AGENT-DISCOVERY (Global Agent Discovery)
+<!-- @forge (Remediation Plan) -->
 
 ## Background & Motivation
 The Clan Leader's clean-slate bootstrap test requires the ability to wipe the VDE installation, start a completely fresh shell (without `SSH_AUTH_SOCK` or VDE in the `PATH`), clone the repository, and run `bin/vde path-of-the-foundling`. 

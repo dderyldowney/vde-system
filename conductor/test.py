@@ -1,1 +1,2 @@
-# @shared-law (Forge Component)
+# Placeholder: this file holds no logic.
+# @forge (Conductor Placeholder)

@@ -1,4 +1,5 @@
 # Remediation Plan: VDE-SSH-BRIDGE-OPTION-B
+<!-- @forge (Remediation Plan) -->
 
 ## Background & Motivation
 The Clan Leader has selected **Option B (Environment Variable Injection)** to harden the Transversal Bridge and make it resilient to clean-slate bootups (`rm -rf ~/.ssh/vde`).

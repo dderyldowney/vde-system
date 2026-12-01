@@ -1,4 +1,5 @@
 # REMEDIATION PLAN: Base Image Rebuild and SSH Baking
+<!-- @forge (Remediation Plan) -->
 
 ## 1. Objective
 Enforce the by-design requirement: Whenever the VDE SSH key (`vde_student`) is created or replaced, the `vde-base` image MUST be rebuilt. Additionally, ensure the public key is physically baked into the base image from the `public-ssh-keys/` directory.
