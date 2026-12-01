@@ -91,6 +91,11 @@ check "G2: tape sets the shell before the first Type" 'tape_sets_shell_first "${
 check "G2: tape contains Type 'ls'" 'grep -qF "Type '\''ls'\''" "${RUN_CAPTURE}"'
 check "G2: tape contains Enter" 'grep -qx " *Enter" "${RUN_CAPTURE}"'
 
+# G3: the font is always set; the default is DejaVu Sans Mono
+check "G3: the default font is DejaVu Sans Mono" 'grep -qxF '\''Set FontFamily "DejaVu Sans Mono"'\'' "${RUN_CAPTURE}" && (( $(grep -c "^Set FontFamily" "${RUN_CAPTURE}") == 1 ))'
+run_case g3 VDE_VIDEO_FONT="Liberation Mono" -- out.gif "Enter;"
+check "G3: VDE_VIDEO_FONT overrides the font" 'grep -qxF '\''Set FontFamily "Liberation Mono"'\'' "${RUN_CAPTURE}" && ! grep -qxF '\''Set FontFamily "DejaVu Sans Mono"'\'' "${RUN_CAPTURE}"'
+
 # G4: vhs failure propagates and no temp tape is left behind
 run_case g4 VHS_STUB_RC=3 -- out.gif "Enter;"
 check "G4: exit status of vhs (3) propagates" '(( RUN_RC == 3 ))'
