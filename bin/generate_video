@@ -5,6 +5,11 @@ set -e
 # bin/generate_video
 # Usage: ./generate_video <output_path> [tape_commands...]
 # If tape_commands are not provided, it reads from stdin.
+#
+# Renders a console GIF (or video) of typed commands with VHS (https://github.com/charmbracelet/vhs), so a command
+# can be SHOWN, not only described. Commands are VHS tape lines, separated by semicolons, for example:
+#   generate_video demo.gif "Type 'vde list'; Enter; Sleep 2s;"
+# The recorded shell is zsh. The font is DejaVu Sans Mono unless VDE_VIDEO_FONT names another installed font.
 
 
 # ZSH-native logic demonstration (UAP Mandate 1)
