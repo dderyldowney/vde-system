@@ -62,6 +62,11 @@ fx_run_path() {
     OUT="$(cd "${FX}" && env "${_VDE_GATE_SCRUB[@]}" PATH="$1:${PATH}" zsh "${FX}/bin/vde-enforce-uap.zsh" 2>&1)" || true
 }
 
+# fx_run_staged: run the audit only, without staging anything first, output in OUT.
+fx_run_staged() {
+    OUT="$(cd "${FX}" && env "${_VDE_GATE_SCRUB[@]}" zsh "${FX}/bin/vde-enforce-uap.zsh" 2>&1)" || true
+}
+
 # said TEXT: succeeds when OUT holds TEXT exactly once.
 said() { [[ "$(print -r -- "${OUT}" | grep -cF -- "$1")" == 1 ]]; }
 # silent TEXT: succeeds when OUT never holds TEXT.
@@ -76,6 +81,12 @@ verdict() {
 real_clean() { print -r -- "${REAL}" | grep -qF "Ownership-tag coverage clean"; }
 # charter_old_rule_gone: succeeds when the charter no longer demands the old Tagging Report.
 charter_old_rule_gone() { ! grep -qF "MUST produce an explicit **Tagging Report**" "${CHARTER}"; }
+# num_eq A B: succeeds when the integers A and B are equal.
+num_eq() { [[ "$1" -eq "$2" ]]; }
+# has_entry TEXT: succeeds when the manifest entries hold TEXT.
+has_entry() { [[ "${entries[(I)$1]}" -gt 0 ]]; }
+# path_absent PATH: succeeds when PATH does not exist.
+path_absent() { [[ ! -e "$1" ]]; }
 
 # --- C1 the audit covers every directory, not a list -----------------------------------------
 test_start "C1 a tracked untagged file in a directory nobody listed is reported once"
@@ -135,7 +146,7 @@ verdict "C4 binary without an entry" "$(print -r -- "${OUT}" | grep -F img.png |
 print -r -- '@shared-law img.png' >> "${FX}/${MANIFEST}"
 fx_run
 verdict "C4 binary with an entry is silent" "audit reported it" \
-    silent "No recorded owner for img.png"
+    silent "img.png"
 
 # --- C5 a symlink takes its owner from its target ---------------------------------------------------
 test_start "C5 a tracked symlink is not judged on its own"
@@ -188,14 +199,57 @@ verdict "C9b untagged text still flagged once" "$(print -r -- "${OUT}" | grep -F
 verdict "C9b binary reported once" "$(print -r -- "${OUT}" | grep -F img.bin | head -3)" \
     said "No recorded owner for img.bin"
 
+# --- C10 a text file missing its tag is diagnosed once ----------------------------------------------
+test_start "C10 an untagged text file in lib/ is diagnosed exactly once"
+fx_new c10
+print -r -- $'# title\nbody' > "${FX}/lib/untagged.md"
+fx_run
+verdict "C10 untagged lib/untagged.md reported once" "$(print -r -- "${OUT}" | grep -F untagged | head -3)" \
+    said "Missing or invalid architectural tag in lines 2-3 of lib/untagged.md."
+
+# --- C11 conflicting manifest entries -----------------------------------------------------------------
+test_start "C11 a file listed twice in the manifest is reported once"
+fx_new c11
+print -r -- $'{\n}' > "${FX}/strict.json"
+print -r -- '@forge strict.json' >> "${FX}/${MANIFEST}"
+print -r -- '@armor strict.json' >> "${FX}/${MANIFEST}"
+fx_run
+verdict "C11 duplicate entry reported once" "$(print -r -- "${OUT}" | grep -F strict | head -3)" \
+    said "Ownership manifest entry strict.json is listed more than once"
+
+# --- C12 symbolic link targets ------------------------------------------------------------------------
+test_start "C12 a link to a tracked file is silent; a dangling or outside link is reported once"
+fx_new c12
+ln -s ROOT.md "${FX}/ok.md"
+ln -s nowhere.md "${FX}/dangling.md"
+ln -s /etc/hostname "${FX}/outside.md"
+fx_run
+verdict "C12 link to tracked ROOT.md is silent" "audit reported it" \
+    silent "ok.md"
+verdict "C12 dangling link reported once" "$(print -r -- "${OUT}" | grep -F dangling | head -3)" \
+    said "Symbolic link dangling.md points to no tracked file"
+verdict "C12 outside link reported once" "$(print -r -- "${OUT}" | grep -F outside | head -3)" \
+    said "Symbolic link outside.md points to no tracked file"
+
+# --- C13 the manifest itself must be tracked ----------------------------------------------------------
+test_start "C13 a present but untracked manifest is reported once"
+fx_new c13
+print -r -- $'{\n}' > "${FX}/strict.json"
+print -r -- '@forge strict.json' >> "${FX}/${MANIFEST}"
+fx_run
+env "${_VDE_GATE_SCRUB[@]}" git -C "${FX}" rm --cached -q -- "${MANIFEST}" || exit 1
+fx_run_staged
+verdict "C13 untracked manifest reported once" "$(print -r -- "${OUT}" | grep -F manifest | head -3)" \
+    said "Ownership manifest is not tracked"
+
 # --- C7 the real tree ------------------------------------------------------------------------------------
 test_start "C7 the real manifest owns exactly the two tag-less files and the audit is clean"
 typeset -a entries=( ${(f)"$(grep -vE '^[[:space:]]*(#|$)' "${VDE_ROOT_DIR}/${MANIFEST}" 2>/dev/null)"} )
-verdict "C7 two entries" "entries: ${entries[*]}" [ "${#entries}" -eq 2 ]
-verdict "C7 kilo.json owned by @forge" "entries: ${entries[*]}" [ "${entries[(I)@forge kilo.json]}" -gt 0 ]
-verdict "C7 logo owned by @shared-law" "entries: ${entries[*]}" [ "${entries[(I)@shared-law docs/imgs/vde-system-logo.png]}" -gt 0 ]
-verdict "C7 the duplicate PDF is gone" "still tracked" [ ! -e "${VDE_ROOT_DIR}/docs/shell_manuals/zsh/zsh_5_9_us.pdf" ]
-verdict "C7 the unreferenced backup stub is gone" "still tracked" [ ! -e "${VDE_ROOT_DIR}/data/postgres-backup" ]
+verdict "C7 two entries" "entries: ${entries[*]}" num_eq "${#entries}" 2
+verdict "C7 kilo.json owned by @forge" "entries: ${entries[*]}" has_entry "@forge kilo.json"
+verdict "C7 logo owned by @shared-law" "entries: ${entries[*]}" has_entry "@shared-law docs/imgs/vde-system-logo.png"
+verdict "C7 the duplicate PDF is gone" "still tracked" path_absent "${VDE_ROOT_DIR}/docs/shell_manuals/zsh/zsh_5_9_us.pdf"
+verdict "C7 the unreferenced backup stub is gone" "still tracked" path_absent "${VDE_ROOT_DIR}/data/postgres-backup"
 typeset REAL
 REAL="$(cd "${VDE_ROOT_DIR}" && env "${_VDE_GATE_SCRUB[@]}" zsh bin/vde-enforce-uap.zsh 2>&1)" || true
 verdict "C7 real audit: coverage clean" "$(print -r -- "${REAL}" | grep -E 'Ownership|UAP-ERROR' | head -3)" real_clean

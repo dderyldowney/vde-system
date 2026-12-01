@@ -123,8 +123,14 @@ audit_has_tag() {
 }
 
 # audit_tag_file FILE: Mandate 24 ownership-tag check (Line 2 or 3); called by audit_file_content and the tag coverage sweep.
+# Idempotent per file: a file reached by the recursive walk and again by section 3c is reported once.
+typeset -A audit_tag_seen=()
 audit_tag_file() {
     local file=$1
+    if [[ -n "${audit_tag_seen[$file]-}" ]]; then
+        return
+    fi
+    audit_tag_seen[$file]=1
     # Architectural tags can NEVER be on the first line.
     if head -n 1 "$file" | grep -qE "@armor|@forge|@shared-law"; then
         echo -e "${RED}[UAP-ERROR]${NC} Architectural tag found on line 1 of ${file#${VDE_ROOT_DIR}/}. Move to line 2 or 3."
@@ -438,9 +444,16 @@ if [[ $tag_cov_listing -eq 1 ]]; then
             typeset -A tag_cov_owned
             tag_cov_owned=()
             tag_cov_manifest="${VDE_ROOT_DIR}/docs/governance/ownership-manifest.txt"
+            # Paths already listed by the manifest parser, for the duplicate-entry check.
+            typeset -A tag_cov_listed
+            tag_cov_listed=()
             if [[ ! -f "${tag_cov_manifest}" ]]; then
                 printf '%b' "${RED}[UAP-ERROR]${NC} "
                 print -r -- "Ownership manifest missing: docs/governance/ownership-manifest.txt (Mandate 24)."
+                errors=$((errors + 1))
+            elif [[ -z "${tag_cov_tracked[docs/governance/ownership-manifest.txt]-}" ]]; then
+                printf '%b' "${RED}[UAP-ERROR]${NC} "
+                print -r -- "Ownership manifest is not tracked: docs/governance/ownership-manifest.txt must be committed (Mandate 24)."
                 errors=$((errors + 1))
             else
                 while IFS= read -r tag_cov_line || [[ -n "${tag_cov_line}" ]]; do
@@ -467,6 +480,15 @@ if [[ $tag_cov_listing -eq 1 ]]; then
                             continue
                             ;;
                     esac
+                    if [[ -n "${tag_cov_path}" && -n "${tag_cov_listed[$tag_cov_path]-}" ]]; then
+                        printf '%b' "${RED}[UAP-ERROR]${NC} "
+                        print -r -- "Ownership manifest entry ${tag_cov_path} is listed more than once; keep one line."
+                        errors=$((errors + 1))
+                        continue
+                    fi
+                    if [[ -n "${tag_cov_path}" ]]; then
+                        tag_cov_listed[$tag_cov_path]=1
+                    fi
                     if [[ -z "${tag_cov_path}" || -z "${tag_cov_tracked[$tag_cov_path]-}" ]]; then
                         printf '%b' "${RED}[UAP-ERROR]${NC} "
                         print -r -- "Ownership manifest entry ${tag_cov_path} names no tracked file; remove it."
@@ -491,8 +513,20 @@ if [[ $tag_cov_listing -eq 1 ]]; then
                 if [[ -n "${tag_cov_owned[$rel]-}" ]]; then
                     continue
                 fi
-                # A symbolic link is owned through its target.
+                # A symbolic link is owned through its target: the fully resolved target must lie inside the
+                # repository and be a tracked file or an existing directory inside it; anything else is an error.
                 if [[ -L "${VDE_ROOT_DIR}/${rel}" ]]; then
+                    tag_cov_link="${VDE_ROOT_DIR}/${rel}"
+                    tag_cov_resolved="${tag_cov_link:A}"
+                    tag_cov_repo="${VDE_ROOT_DIR:A}"
+                    tag_cov_target_rel=${tag_cov_resolved#"${tag_cov_repo}/"}
+                    # A dangling link resolves to its own path, which is tracked but does not exist: it must not pass.
+                    if [[ "${tag_cov_resolved}" == "${tag_cov_repo}/"* ]] && { { [[ -n "${tag_cov_tracked[$tag_cov_target_rel]-}" ]] && [[ -e "${tag_cov_resolved}" ]]; } || [[ -d "${tag_cov_resolved}" ]]; }; then
+                        continue
+                    fi
+                    printf '%b' "${RED}[UAP-ERROR]${NC} "
+                    print -r -- "Symbolic link ${rel} points to no tracked file (it resolves to ${tag_cov_resolved})."
+                    errors=$((errors + 1))
                     continue
                 fi
                 if [[ ! -f "${VDE_ROOT_DIR}/${rel}" ]]; then
