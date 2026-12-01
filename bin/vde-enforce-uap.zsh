@@ -111,6 +111,16 @@ audit_is_text() {
     return 0
 }
 
+# audit_has_tag FILE: returns 0 when lines 2-3 carry a valid architectural tag, 1 otherwise.
+# Shared by audit_tag_file and the manifest staleness test of section 3c, so the tag pattern lives in one place.
+audit_has_tag() {
+    local file=$1
+    # Support # (Shell/Python/INI), <!-- --> (XML/Markdown), " (JSON), // (JS/C), -- (SQL)
+    # ZSH-native pattern matching for tag extraction
+    local tag_found=$(sed -n '2,3p' "$file" | grep -E "^[[:space:]]*(#|<!--|//|\"|--|;)[[:space:]]*@(armor|forge|shared-law).*")
+    [[ -n "${tag_found}" ]]
+}
+
 # audit_tag_file FILE: Mandate 24 ownership-tag check (Line 2 or 3); called by audit_file_content and the tag coverage sweep.
 audit_tag_file() {
     local file=$1
@@ -120,10 +130,7 @@ audit_tag_file() {
         errors=$((errors + 1))
     fi
 
-    # Support # (Shell/Python/INI), <!-- --> (XML/Markdown), " (JSON), // (JS/C), -- (SQL)
-    # ZSH-native pattern matching for tag extraction
-    local tag_found=$(sed -n '2,3p' "$file" | grep -E "^[[:space:]]*(#|<!--|//|\"|--|;)[[:space:]]*@(armor|forge|shared-law).*")
-    if [[ -z "${tag_found}" ]]; then
+    if ! audit_has_tag "$file"; then
         echo -e "${RED}[UAP-ERROR]${NC} Missing or invalid architectural tag in lines 2-3 of ${file#${VDE_ROOT_DIR}/}."
         echo "Expected Pattern: @armor|@forge|@shared-law (Functional Effect)"
         errors=$((errors + 1))
@@ -377,13 +384,15 @@ if [[ -f "${VDE_ROOT_DIR}/bin/vde-security-audit.zsh" ]]; then
     zsh "${VDE_ROOT_DIR}/bin/vde-security-audit.zsh" || errors=$((errors + 1))
 fi
 
-# 3c. Ownership-tag coverage (Signet #802, PR 1): Mandate 24 for the tracked files the recursive walk
-# (check_dir) does not reach. The walk covers bin/, lib/, docs/, ... but not configs/, conductor/, plans/ or the
-# root files. Only TRACKED files are judged (the git index), so ignored or generated untracked files are never
-# judged. Retired code under bin/archive/ is exempt. kilo.json is the one named exemption: it is strict JSON whose
-# schema rejects an extra key, so its owner is recorded in the manifest added in PR 2 instead.
-typeset -a tag_cov_prefixes=( configs/ conductor/ plans/ )
-typeset -a tag_cov_exempt=( kilo.json )
+# 3c. Ownership-tag coverage (Mandate 24, Signet #802): every TRACKED file in every directory is judged (the git
+# index is the only file list; ignored or generated untracked files are never judged). Retired code under
+# bin/archive/ is the one exemption. Ownership comes from two sources:
+#   (1) docs/governance/ownership-manifest.txt (lines "<owner> <path>", owner @armor, @forge or @shared-law). A
+#       missing manifest is an error (judging continues with an empty one). Each entry must name a tracked file,
+#       carry a valid owner, and must not duplicate a tag the file already carries (stale). A valid entry owns its path.
+#   (2) The tag in lines 2-3 of the file. A symbolic link is owned through its target and is skipped. An empty or text
+#       file is judged by audit_tag_file. Any other regular file (image, archive, binary) cannot carry a tag, so it
+#       must be owned by a manifest entry; otherwise it is an error.
 tag_cov_before=$errors
 if ! command -v file >/dev/null 2>&1; then
     print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage needs the file command to classify files; it is missing (Mandate 24)."
@@ -421,33 +430,86 @@ else
                 print -P -- "${RED}[UAP-ERROR]${NC} ownership-tag coverage listed no tracked files; an empty listing is never a clean tree (Mandate 24)."
                 errors=$((errors + 1))
             else
+                # Set of tracked paths: a manifest entry must name one of them.
+                typeset -A tag_cov_tracked
+                tag_cov_tracked=()
+                for rel in "${_vde_shib_tracked_list[@]}"; do
+                    [[ -n "${rel}" ]] || continue
+                    tag_cov_tracked[$rel]=1
+                done
+                # Source 1: the ownership manifest.
+                typeset -A tag_cov_owned
+                tag_cov_owned=()
+                tag_cov_manifest="${VDE_ROOT_DIR}/docs/governance/ownership-manifest.txt"
+                if [[ ! -f "${tag_cov_manifest}" ]]; then
+                    printf '%b' "${RED}[UAP-ERROR]${NC} "
+                    print -r -- "Ownership manifest missing: docs/governance/ownership-manifest.txt (Mandate 24)."
+                    errors=$((errors + 1))
+                else
+                    while IFS= read -r tag_cov_line || [[ -n "${tag_cov_line}" ]]; do
+                        # Leading whitespace is not part of the owner token.
+                        while [[ "${tag_cov_line}" == [[:space:]]* ]]; do
+                            tag_cov_line=${tag_cov_line#[[:space:]]}
+                        done
+                        # Blank lines and comment lines are skipped.
+                        [[ -n "${tag_cov_line}" ]] || continue
+                        [[ "${tag_cov_line}" != "#"* ]] || continue
+                        # The owner is the first token; the path is everything after the first run of spaces.
+                        tag_cov_owner=${tag_cov_line%%[[:space:]]*}
+                        tag_cov_path=${tag_cov_line#"${tag_cov_owner}"}
+                        while [[ "${tag_cov_path}" == [[:space:]]* ]]; do
+                            tag_cov_path=${tag_cov_path#[[:space:]]}
+                        done
+                        case "${tag_cov_owner}" in
+                            @armor|@forge|@shared-law)
+                                ;;
+                            *)
+                                printf '%b' "${RED}[UAP-ERROR]${NC} "
+                                print -r -- "Ownership manifest entry ${tag_cov_path} has an invalid owner '${tag_cov_owner}'."
+                                errors=$((errors + 1))
+                                continue
+                                ;;
+                        esac
+                        if [[ -z "${tag_cov_path}" || -z "${tag_cov_tracked[$tag_cov_path]-}" ]]; then
+                            printf '%b' "${RED}[UAP-ERROR]${NC} "
+                            print -r -- "Ownership manifest entry ${tag_cov_path} names no tracked file; remove it."
+                            errors=$((errors + 1))
+                        elif [[ -f "${VDE_ROOT_DIR}/${tag_cov_path}" && ! -L "${VDE_ROOT_DIR}/${tag_cov_path}" ]] && audit_is_text "${VDE_ROOT_DIR}/${tag_cov_path}" && audit_has_tag "${VDE_ROOT_DIR}/${tag_cov_path}"; then
+                            printf '%b' "${RED}[UAP-ERROR]${NC} "
+                            print -r -- "Ownership manifest entry ${tag_cov_path} is stale: the file carries a tag; remove the entry."
+                            errors=$((errors + 1))
+                        else
+                            tag_cov_owned[$tag_cov_path]=1
+                        fi
+                    done < "${tag_cov_manifest}"
+                fi
+                # Source 2: the tag inside the file, for every tracked path the manifest does not own.
                 for rel in "${_vde_shib_tracked_list[@]}"; do
                     [[ -n "${rel}" ]] || continue
                     # bin/archive/ is retired code.
                     if [[ "${rel}" == bin/archive/* ]]; then
                         continue
                     fi
-                    # kilo.json: named exemption (see the comment above).
-                    if [[ ${tag_cov_exempt[(Ie)$rel]} -gt 0 ]]; then
+                    # A manifest-owned path is judged through its manifest entry.
+                    if [[ -n "${tag_cov_owned[$rel]-}" ]]; then
                         continue
                     fi
-                    # In scope: a root file (no slash) or a file under one of the prefixes.
-                    tag_cov_in_scope=0
-                    if [[ "${rel}" != */* ]]; then
-                        tag_cov_in_scope=1
+                    # A symbolic link is owned through its target.
+                    if [[ -L "${VDE_ROOT_DIR}/${rel}" ]]; then
+                        continue
                     fi
-                    for tag_cov_prefix in "${tag_cov_prefixes[@]}"; do
-                        if [[ "${rel}" == "${tag_cov_prefix}"* ]]; then
-                            tag_cov_in_scope=1
-                        fi
-                    done
-                    if [[ $tag_cov_in_scope -eq 1 ]] && [[ -f "${VDE_ROOT_DIR}/${rel}" ]]; then
-                        # An empty file has no type to classify, so it is judged directly: audit_tag_file reports its missing tag.
-                        if [[ ! -s "${VDE_ROOT_DIR}/${rel}" ]]; then
-                            audit_tag_file "${VDE_ROOT_DIR}/${rel}"
-                        elif audit_is_text "${VDE_ROOT_DIR}/${rel}"; then
-                            audit_tag_file "${VDE_ROOT_DIR}/${rel}"
-                        fi
+                    if [[ ! -f "${VDE_ROOT_DIR}/${rel}" ]]; then
+                        continue
+                    fi
+                    # An empty file has no type to classify, so it is judged directly: audit_tag_file reports its missing tag.
+                    if [[ ! -s "${VDE_ROOT_DIR}/${rel}" ]]; then
+                        audit_tag_file "${VDE_ROOT_DIR}/${rel}"
+                    elif audit_is_text "${VDE_ROOT_DIR}/${rel}"; then
+                        audit_tag_file "${VDE_ROOT_DIR}/${rel}"
+                    else
+                        printf '%b' "${RED}[UAP-ERROR]${NC} "
+                        print -r -- "No recorded owner for ${rel}: it cannot carry a tag; add it to docs/governance/ownership-manifest.txt (Mandate 24)."
+                        errors=$((errors + 1))
                     fi
                 done
                 if [[ $errors -eq $tag_cov_before ]] && [[ $quiet -eq 0 ]]; then

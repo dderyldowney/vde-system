@@ -10,7 +10,7 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #
 # T1 judges the real tree. T2 runs the real audit against a fixture repository with planted
 # untagged files, to show the audit reports them and reports nothing it should not (an ignored
-# untracked file, the one named exemption, retired code under bin/archive/). T3 pins the
+# untracked file, the exemption named in the ownership manifest, retired code under bin/archive/). T3 pins the
 # generator of configs/ssh/config so a regeneration cannot drop the tag again.
 
 if [[ -z "${VDE_ROOT_DIR}" ]]; then
@@ -29,18 +29,31 @@ test_fail()  { print -P -- "${RED}[FAIL]${RESET} $1: $2"; (( ++TESTS_FAILED )); 
 shown_name() { print -r -- "${${(qqqq)1}//\%/%%}"; }
 
 source "${VDE_ROOT_DIR}/lib/vde-gate-commits" || exit 1
-# The one file that cannot carry a tag until the manifest of PR 2 (its schema rejects unknown keys).
-typeset -r EXEMPT=kilo.json
 typeset -r TAG_RE='^[[:space:]]*(#|<!--|//|"|--|;)[[:space:]]*@(armor|forge|shared-law)'
 
 # --- T1 the real tree --------------------------------------------------------------------
-test_start "T1 every tracked file in configs/ conductor/ plans/ and the root has a tag on line 2 or 3"
-typeset -a tracked=( "${(@0)$(env "${_VDE_GATE_SCRUB[@]}" git -C "${VDE_ROOT_DIR}" ls-files -z -- configs conductor plans ':(glob)*')}" )
-typeset rel checked=0
+test_start "T1 every tracked text file has a tag on line 2 or 3, or an entry in the ownership manifest"
+# Files the manifest owns instead of a tag: one "<owner> <path>" line each, "#" comments and blank lines ignored.
+typeset manifest="${VDE_ROOT_DIR}/docs/governance/ownership-manifest.txt" manifest_line
+typeset -a manifest_paths=()
+if [[ -r "${manifest}" ]]; then
+    while IFS= read -r manifest_line || [[ -n "${manifest_line}" ]]; do
+        [[ -z "${manifest_line}" || "${manifest_line}" == \#* ]] && continue
+        manifest_paths+=( "${manifest_line#* }" )
+    done < "${manifest}"
+else
+    test_fail "T1 ownership manifest" "cannot read ${manifest}"
+fi
+typeset -a tracked=( "${(@0)$(env "${_VDE_GATE_SCRUB[@]}" git -C "${VDE_ROOT_DIR}" ls-files -z)}" )
+typeset rel checked=0 manifest_idx
 for rel in "${tracked[@]}"; do
-    [[ -n "${rel}" && "${rel}" != "${EXEMPT}" ]] || continue
+    [[ -n "${rel}" ]] || continue
+    [[ "${rel}" == bin/archive/* ]] && continue
     [[ "${rel}" == *.bak ]] && continue
-    [[ -f "${VDE_ROOT_DIR}/${rel}" ]] || continue
+    [[ -L "${VDE_ROOT_DIR}/${rel}" ]] && continue
+    manifest_idx=${manifest_paths[(Ie)${rel}]}
+    (( manifest_idx == 0 )) || continue
+    [[ -f "${VDE_ROOT_DIR}/${rel}" && -s "${VDE_ROOT_DIR}/${rel}" ]] || continue
     file -- "${VDE_ROOT_DIR}/${rel}" | grep -qE "text|JSON|XML|source" || continue
     (( ++checked ))
     if sed -n '2,3p' "${VDE_ROOT_DIR}/${rel}" | grep -qE "${TAG_RE}"; then
@@ -56,7 +69,7 @@ mkdir -p -- "${VDE_ROOT_DIR}/.scratch" || exit 1
 typeset -r FX="$(mktemp -d "${VDE_ROOT_DIR}/.scratch/ownership-cov.XXXXXX")" || exit 1
 [[ -d "${FX}" ]] || { print -r -- "cannot create scratch"; exit 1; }
 trap 'rm -rf -- "${FX}"' EXIT
-mkdir -p -- "${FX}/bin/archive" "${FX}/lib" "${FX}/conductor" "${FX}/configs/sub" "${FX}/plans/scripts" || exit 1
+mkdir -p -- "${FX}/bin/archive" "${FX}/lib" "${FX}/conductor" "${FX}/configs/sub" "${FX}/plans/scripts" "${FX}/docs/governance" || exit 1
 cp -- "${VDE_ROOT_DIR}/bin/vde-enforce-uap.zsh" "${FX}/bin/" || exit 1
 cp -- "${VDE_ROOT_DIR}/lib/vde-shibboleth" "${FX}/lib/" || exit 1
 cp -- "${VDE_ROOT_DIR}/lib/vde-gate-commits" "${FX}/lib/" || exit 1
@@ -68,12 +81,14 @@ print -r -- "${UNTAGGED}" > "${FX}/configs/sub/untagged.conf"
 print -r -- "${UNTAGGED}" > "${FX}/plans/untagged.md"
 print -r -- "${UNTAGGED}" > "${FX}/ROOT-untagged.md"
 print -r -- "${TAGGED}"   > "${FX}/ROOT-tagged.md"
-print -r -- "${UNTAGGED}" > "${FX}/${EXEMPT}"
+print -r -- "${UNTAGGED}" > "${FX}/kilo.json"
 print -r -- "${UNTAGGED}" > "${FX}/bin/archive/retired.md"
 print -r -- "${UNTAGGED}" > "${FX}/plans/scripts/ignored.log"
 # The fixture's own .gitignore is a tracked root file too, so it carries a tag.
 print -r -- $'# fixture ignore list\n# @forge (fixture)\nplans/scripts/ignored.log' > "${FX}/.gitignore"
 : > "${FX}/plans/empty.md"
+# The ownership manifest names the one exemption (kilo.json) and is itself a tracked root-level owner file.
+print -r -- $'# Ownership manifest\n# @forge (Ownership Manifest)\n@forge kilo.json\n@forge configs/text-source.bin' > "${FX}/docs/governance/ownership-manifest.txt"
 print -rn -- $'\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06\x00\x07\x00\x08' > "${FX}/configs/text-source.bin"
 env "${_VDE_GATE_SCRUB[@]}" git -C "${FX}" init -q || exit 1
 env "${_VDE_GATE_SCRUB[@]}" git -C "${FX}" add -A || exit 1
@@ -88,7 +103,7 @@ else
 fi
 
 typeset -a must_flag=( conductor/untagged.md configs/sub/untagged.conf plans/untagged.md plans/empty.md ROOT-untagged.md )
-typeset -a must_not=( conductor/tagged.md ROOT-tagged.md "${EXEMPT}" bin/archive/retired.md plans/scripts/ignored.log configs/text-source.bin )
+typeset -a must_not=( conductor/tagged.md ROOT-tagged.md kilo.json bin/archive/retired.md docs/governance/ownership-manifest.txt plans/scripts/ignored.log configs/text-source.bin )
 typeset msg
 test_start "T2 the audit reports each planted untagged file exactly once"
 for rel in "${must_flag[@]}"; do
@@ -154,6 +169,9 @@ mkdir -p -- "${EMPTY_FX}/bin" "${EMPTY_FX}/lib" || exit 1
 cp -- "${VDE_ROOT_DIR}/bin/vde-enforce-uap.zsh" "${EMPTY_FX}/bin/" || exit 1
 cp -- "${VDE_ROOT_DIR}/lib/vde-shibboleth" "${EMPTY_FX}/lib/" || exit 1
 cp -- "${VDE_ROOT_DIR}/lib/vde-gate-commits" "${EMPTY_FX}/lib/" || exit 1
+# Written but deliberately NOT added: the tracked listing must stay empty for this check.
+mkdir -p -- "${EMPTY_FX}/docs/governance" || exit 1
+print -r -- $'# Ownership manifest\n# @forge (Ownership Manifest)' > "${EMPTY_FX}/docs/governance/ownership-manifest.txt"
 env "${_VDE_GATE_SCRUB[@]}" git -C "${EMPTY_FX}" init -q || exit 1
 typeset EMPTY_OUT
 EMPTY_OUT="$(cd "${EMPTY_FX}" && env "${_VDE_GATE_SCRUB[@]}" zsh "${EMPTY_FX}/bin/vde-enforce-uap.zsh" 2>&1)" || true

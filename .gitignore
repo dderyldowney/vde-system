@@ -67,6 +67,7 @@ tests/test-logs/
 *.txt
 !requirements-dev.txt
 !docs/governance/shibboleth-baseline.txt
+!docs/governance/ownership-manifest.txt
 !tests/ci-unit-exclusions.txt
 !tests/serial-unit-suites.txt
 !tests/flaky-quarantine.txt

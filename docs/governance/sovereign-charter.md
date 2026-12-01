@@ -88,7 +88,7 @@ The relationship is hierarchical: **The Forge builds the Armor.**
     - **Forge Strike (@forge)**: Satisfies a universal requirement for governed development, "Any Thing" automation, or AI discipline (Governance Guard Audit).
     - **Shared-Law Strike (@shared-law)**: Modifies the foundational bridge or pillars used by both (Symbiotic Link Audit).
 
-4.  **The Tagging Report**: For EVERY strike, the agent MUST produce an explicit **Tagging Report** listing each touched artifact and its classification. This report is recorded in the permanent Chronicle (PR body) to build an empirical database of architectural ownership.
+4.  **The Strike line**: every Pull Request body carries a `Strike: @armor`, `Strike: @forge` or `Strike: @shared-law` line (checked by the `pr-evidence` CI job), and every tracked file carries its own owner, either as a tag inside the file or as a line in `docs/governance/ownership-manifest.txt`. The classification of every touched artifact is therefore recorded in the file and in the Chronicle, which builds the empirical database of architectural ownership.
 
 ## IV. Sovereign Tagging Specification
 
@@ -105,6 +105,10 @@ Architectural tags sit exclusively on **line 2 or 3**. Line 1 is reserved for sh
 | **Markdown** | `<!-- @tag (Effect) -->` | `<!-- @forge (Governance) -->` |
 | **YAML / Dockerfile** | `# @tag (Effect)` | `# @armor (Base Image)` |
 | **SQL** | `-- @tag (Effect)` | `-- @shared-law (Storage)` |
+| **INI / CONF / TXT / registry and plain-data text** | `# @tag (Effect)` | `# @armor (Beskar Registry)` |
+| **No comment syntax: images, archives, strict JSON whose schema rejects extra keys** | no tag in the file; one line `@tag path` in `docs/governance/ownership-manifest.txt` | `@shared-law docs/imgs/vde-system-logo.png` |
+
+The audit judges every tracked file (git index), in every directory, except retired code under `bin/archive/`: a text file needs its tag on line 2 or 3; a file that cannot carry one needs a manifest line; a symbolic link is owned through its target. A manifest entry for a file that now carries a tag, for a path that is not tracked, or with an unknown owner is an error, so the manifest can only shrink toward the files that truly cannot hold a tag.
 
 ### 3. Verification
 Tag compliance is verified by the **UAP Sentinel** via the **Universal Architectural Regex**. Non-compliant artifacts constitute a **Protocol Fracture** and must be remediated before any further work proceeds.
