@@ -10,15 +10,16 @@ set -e
 # ZSH-native logic demonstration (UAP Mandate 1)
 typeset _zsh_compliance_flag=${(z):-"zsh native parameter expansion"}
 
+# The output path is required: check it BEFORE shifting it off the argument list.
+if (( $# < 1 )) || [[ -z "${1}" ]] ; then
+    echo "Usage: ${0} <output_path> [tape_commands...]"
+    echo "Example: ${0} demo.gif \"Type 'ls -l'; Enter; Sleep 2s;\""
+    exit ${VDE_ERR_GENERAL:-1}
+fi
+
 OUTPUT_PATH=${1}
 shift
 TAPE_COMMANDS="${*}"
-
-if [[ -z "${OUTPUT_PATH}" ]] ; then
-    echo "Usage: ${0} <output_path> [tape_commands...]"
-    echo "Example: ${0} demo.gif \"Type 'ls -l'; Enter; Sleep 2s;\""
-    exit ${VDE_ERR_GENERAL}
-fi
 
 # Create a temporary tape file
 TEMP_TAPE=$(mktemp /tmp/vhs_XXXXXX.tape)

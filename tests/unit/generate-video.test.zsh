@@ -77,7 +77,9 @@ check "control: tape_sets_shell_first accepts Set Shell before Type" \
 # G1: no arguments
 RUN_STDIN=""
 run_case g1 -- 
+check "G1: no arguments prints Usage:" '[[ "${RUN_OUT}" == *"Usage:"* ]]'
 check "G1: no arguments exits 1" '(( RUN_RC == 1 ))'
+check "G1: no arguments does not print 'shift count'" '[[ "${RUN_OUT}" != *"shift count"* ]]'
 check "G1: no arguments never calls vhs" '[[ ! -e "${RUN_CAPTURE}" ]]'
 
 # G2: tape commands as arguments
