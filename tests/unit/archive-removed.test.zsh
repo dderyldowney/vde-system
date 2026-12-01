@@ -36,19 +36,25 @@ typeset -r OLD="bin/""archive"
 
 # --- A1 the directory is gone --------------------------------------------------------------------
 test_start "A1 no tracked file and no directory remain at the old path"
-typeset TRACKED
-TRACKED="$(env "${_VDE_GATE_SCRUB[@]}" git -C "${VDE_ROOT_DIR}" ls-files -- "${OLD}" | wc -l)"
-none_tracked() { [[ "${TRACKED// /}" -eq 0 ]]; }
+typeset TRACKED LS_RC
+TRACKED="$(env "${_VDE_GATE_SCRUB[@]}" git -C "${VDE_ROOT_DIR}" ls-files -- "${OLD}")"; LS_RC=$?
+typeset -i TRACKED_COUNT=0
+[[ -n "${TRACKED}" ]] && TRACKED_COUNT=${#${(f)TRACKED}}
+ls_ok() { [[ "${LS_RC}" -eq 0 ]]; }
+none_tracked() { [[ "${LS_RC}" -eq 0 && "${TRACKED_COUNT}" -eq 0 ]]; }
 no_dir() { [[ ! -e "${VDE_ROOT_DIR}/${OLD}" ]]; }
-verdict "A1 nothing tracked there" "${TRACKED} tracked files remain" none_tracked
+verdict "A1 the git query worked" "git ls-files exited ${LS_RC}" ls_ok
+verdict "A1 nothing tracked there" "${TRACKED_COUNT} tracked files remain (git exit ${LS_RC})" none_tracked
 verdict "A1 the directory is gone" "the directory still exists" no_dir
 
 # --- A2 no tracked file names the path ----------------------------------------------------------
 test_start "A2 no tracked file mentions the old path"
-typeset MENTIONS
-MENTIONS="$(env "${_VDE_GATE_SCRUB[@]}" git -C "${VDE_ROOT_DIR}" grep -lF -- "${OLD}" -- . ':!tests/unit/archive-removed.test.zsh' 2>/dev/null | tr '\n' ' ')"
-no_mentions() { [[ -z "${MENTIONS}" ]]; }
-verdict "A2 no mention" "still named in: ${MENTIONS}" no_mentions
+typeset MENTIONS GREP_RC
+MENTIONS="$(env "${_VDE_GATE_SCRUB[@]}" git -C "${VDE_ROOT_DIR}" grep -lF -- "${OLD}" -- . ':!tests/unit/archive-removed.test.zsh')"; GREP_RC=$?
+grep_ok() { [[ "${GREP_RC}" -le 1 ]]; }
+no_mentions() { [[ "${GREP_RC}" -eq 1 && -z "${MENTIONS}" ]]; }
+verdict "A2 the git query worked" "git grep exited ${GREP_RC}" grep_ok
+verdict "A2 no mention" "still named in: ${MENTIONS//$'\n'/ } (git exit ${GREP_RC})" no_mentions
 
 # --- A3 the shibboleth library has no exclusion for it, the others stay --------------------------
 test_start "A3 the shibboleth exclusions are plans/ and conductor/ only"
