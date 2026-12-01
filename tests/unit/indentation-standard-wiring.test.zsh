@@ -409,6 +409,12 @@ test_d4() {
     (( ok )) && test_pass "D4 controls: each old-rule copy flagged, YAML 2 spaces not flagged"
 }
 
+# is_shell_shebang LINE: returns 0 when LINE is a zsh, sh or bash shebang, directly or through env (env options such as
+# -S are allowed). fish and every other interpreter is not a match.
+is_shell_shebang() {
+    [[ "$1" =~ '^#![[:space:]]*(/[^[:space:]]*/)?(env[[:space:]]+(-[[:alnum:]-]+[[:space:]]+)*)?(zsh|sh|bash)([[:space:]]|$)' ]]
+}
+
 test_d5() {
     test_start "D5 every tracked space-indented shell script has a 4-space first indent"
     local sample ctl
@@ -424,6 +430,19 @@ test_d5() {
         test_fail "D5 control" "the in-memory first indent of four plain spaces landed in '${ctl}', want spaces:4"
         return
     fi
+    local shebang
+    for shebang in '#!/usr/bin/env zsh' '#!/bin/sh' '#!/bin/bash -e' '#!/usr/bin/env -S zsh -f' '#!/usr/bin/env -S bash'; do
+        if ! is_shell_shebang "${shebang}"; then
+            test_fail "D5 control" "the shell shebang '${shebang}' was NOT recognised"
+            return
+        fi
+    done
+    for shebang in '#!/usr/bin/fish' '#!/usr/bin/env python3' '# zsh' '#!/usr/bin/env -S fish'; do
+        if is_shell_shebang "${shebang}"; then
+            test_fail "D5 control" "the non-shell line '${shebang}' was recognised as a shell shebang"
+            return
+        fi
+    done
     local listing
     if ! listing="$(git -C "${ROOT}" ls-files 2>/dev/null)"; then
         test_fail "D5" "git ls-files failed for ${ROOT}"
@@ -434,11 +453,11 @@ test_d5() {
     local f kind first
     local -i four=0 two=0 other=0 tab=0 scanned=0 percent=0 total=0
     for f in "${tracked[@]}"; do
-        [[ -f "${ROOT}/${f}" && ! -L "${ROOT}/${f}" ]] || continue
+        [[ -n "${f}" && -f "${ROOT}/${f}" && ! -L "${ROOT}/${f}" ]] || continue
         if [[ "${f}" != *.zsh ]]; then
             first=''
             IFS= read -r first < "${ROOT}/${f}" 2>/dev/null
-            [[ "${first}" =~ '^#![[:space:]]*(/[^[:space:]]*/)?(env[[:space:]]+)?(zsh|sh|bash)([[:space:]]|$)' ]] || continue
+            is_shell_shebang "${first}" || continue
         fi
         kind="$(indent_first_indent "${ROOT}/${f}")"
         case "${kind}" in
