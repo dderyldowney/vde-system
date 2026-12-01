@@ -56,6 +56,12 @@ fx_run() {
     OUT="$(cd "${FX}" && env "${_VDE_GATE_SCRUB[@]}" zsh "${FX}/bin/vde-enforce-uap.zsh" 2>&1)" || true
 }
 
+# fx_run_path DIR: as fx_run, with DIR placed first on PATH (a shim directory).
+fx_run_path() {
+    env "${_VDE_GATE_SCRUB[@]}" git -C "${FX}" add -A || exit 1
+    OUT="$(cd "${FX}" && env "${_VDE_GATE_SCRUB[@]}" PATH="$1:${PATH}" zsh "${FX}/bin/vde-enforce-uap.zsh" 2>&1)" || true
+}
+
 # said TEXT: succeeds when OUT holds TEXT exactly once.
 said() { [[ "$(print -r -- "${OUT}" | grep -cF -- "$1")" == 1 ]]; }
 # silent TEXT: succeeds when OUT never holds TEXT.
@@ -146,6 +152,41 @@ rm -- "${FX}/${MANIFEST}"
 fx_run
 verdict "C6 manifest missing" "$(print -r -- "${OUT}" | grep -i manifest | head -3)" \
     said "Ownership manifest missing"
+
+# --- C9 the audit does not trust the wording of file ---------------------------------------------
+test_start "C9 with a file that calls everything data, text is still text and a binary is still reported"
+fx_new c9
+mkdir -p -- "${FX}/misc"
+print -r -- $'# title\nbody' > "${FX}/misc/untagged.md"
+print -rn -- "${TAGGED}" > "${FX}/misc/tagged.md"
+print -rn -- $'\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06' > "${FX}/img.bin"
+mkdir -p -- "${WORK}/shim"
+print -rl -- '#!/usr/bin/env zsh' '# shim: a classifier that calls everything data' \
+    'typeset _ZSH_PURE=${(%):-%x}' 'print -r -- data' 'exit 0' > "${WORK}/shim/file"
+chmod +x -- "${WORK}/shim/file"
+fx_run_path "${WORK}/shim"
+verdict "C9 untagged text still flagged once" "$(print -r -- "${OUT}" | grep -F untagged | head -3)" \
+    said "Missing or invalid architectural tag in lines 2-3 of misc/untagged.md."
+verdict "C9 tagged text silent: owner" "audit reported it" \
+    silent "No recorded owner for misc/tagged.md"
+verdict "C9 tagged text silent: tag" "audit reported it" \
+    silent "tag in lines 2-3 of misc/tagged.md"
+verdict "C9 binary reported once" "$(print -r -- "${OUT}" | grep -F img.bin | head -3)" \
+    said "No recorded owner for img.bin"
+
+test_start "C9b with a file that exits 1 and prints nothing, text is still text and a binary is still reported"
+fx_new c9b
+print -r -- $'# title\nbody' > "${FX}/untagged.md"
+print -rn -- $'\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06' > "${FX}/img.bin"
+mkdir -p -- "${WORK}/shim2"
+print -rl -- '#!/usr/bin/env zsh' '# shim: a classifier that fails silently' \
+    'typeset _ZSH_PURE=${(%):-%x}' 'exit 1' > "${WORK}/shim2/file"
+chmod +x -- "${WORK}/shim2/file"
+fx_run_path "${WORK}/shim2"
+verdict "C9b untagged text still flagged once" "$(print -r -- "${OUT}" | grep -F untagged | head -3)" \
+    said "Missing or invalid architectural tag in lines 2-3 of untagged.md."
+verdict "C9b binary reported once" "$(print -r -- "${OUT}" | grep -F img.bin | head -3)" \
+    said "No recorded owner for img.bin"
 
 # --- C7 the real tree ------------------------------------------------------------------------------------
 test_start "C7 the real manifest owns exactly the two tag-less files and the audit is clean"
