@@ -192,7 +192,7 @@ test_audit_calls_helper() {
 test_only_the_forge_calls_it() {
     test_start "11: only the Sovereign Audit and the Forge tool installer call the helper; no student path does"
     local found
-    found="$(cd "${VDE_ROOT_DIR}" && grep -rlE 'vde[-_]security[-_]dir' bin scripts lib 2>/dev/null | grep -v '^bin/archive/' | sort | tr '\n' ' ')"
+    found="$(cd "${VDE_ROOT_DIR}" && grep -rlE 'vde[-_]security[-_]dir' bin scripts lib 2>/dev/null | sort | tr '\n' ' ')"
     check "bin, scripts and lib reference it only from the audit, the tool installer and the library itself" "found: ${found}" '[[ "$found" == "bin/vde-enforce-uap.zsh bin/vde-security-tools.zsh lib/vde-security-dir " ]]'
     expect_has "the audit sources the library" bin/vde-enforce-uap.zsh 'lib/vde-security-dir'
     expect_has "the audit calls vde_security_dir_ensure" bin/vde-enforce-uap.zsh 'vde_security_dir_ensure'

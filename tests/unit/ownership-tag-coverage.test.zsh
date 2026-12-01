@@ -10,7 +10,7 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #
 # T1 judges the real tree. T2 runs the real audit against a fixture repository with planted
 # untagged files, to show the audit reports them and reports nothing it should not (an ignored
-# untracked file, the exemption named in the ownership manifest, retired code under bin/archive/). T3 pins the
+# untracked file, the exemption named in the ownership manifest). T3 pins the
 # generator of configs/ssh/config so a regeneration cannot drop the tag again.
 
 if [[ -z "${VDE_ROOT_DIR}" ]]; then
@@ -48,7 +48,6 @@ typeset -a tracked=( "${(@0)$(env "${_VDE_GATE_SCRUB[@]}" git -C "${VDE_ROOT_DIR
 typeset rel checked=0 manifest_idx
 for rel in "${tracked[@]}"; do
     [[ -n "${rel}" ]] || continue
-    [[ "${rel}" == bin/archive/* ]] && continue
     [[ "${rel}" == *.bak ]] && continue
     [[ -L "${VDE_ROOT_DIR}/${rel}" ]] && continue
     manifest_idx=${manifest_paths[(Ie)${rel}]}
@@ -69,7 +68,7 @@ mkdir -p -- "${VDE_ROOT_DIR}/.scratch" || exit 1
 typeset -r FX="$(mktemp -d "${VDE_ROOT_DIR}/.scratch/ownership-cov.XXXXXX")" || exit 1
 [[ -d "${FX}" ]] || { print -r -- "cannot create scratch"; exit 1; }
 trap 'rm -rf -- "${FX}"' EXIT
-mkdir -p -- "${FX}/bin/archive" "${FX}/lib" "${FX}/conductor" "${FX}/configs/sub" "${FX}/plans/scripts" "${FX}/docs/governance" || exit 1
+mkdir -p -- "${FX}/bin" "${FX}/lib" "${FX}/conductor" "${FX}/configs/sub" "${FX}/plans/scripts" "${FX}/docs/governance" || exit 1
 cp -- "${VDE_ROOT_DIR}/bin/vde-enforce-uap.zsh" "${FX}/bin/" || exit 1
 cp -- "${VDE_ROOT_DIR}/lib/vde-shibboleth" "${FX}/lib/" || exit 1
 cp -- "${VDE_ROOT_DIR}/lib/vde-gate-commits" "${FX}/lib/" || exit 1
@@ -82,7 +81,6 @@ print -r -- "${UNTAGGED}" > "${FX}/plans/untagged.md"
 print -r -- "${UNTAGGED}" > "${FX}/ROOT-untagged.md"
 print -r -- "${TAGGED}"   > "${FX}/ROOT-tagged.md"
 print -r -- "${UNTAGGED}" > "${FX}/kilo.json"
-print -r -- "${UNTAGGED}" > "${FX}/bin/archive/retired.md"
 print -r -- "${UNTAGGED}" > "${FX}/plans/scripts/ignored.log"
 # The fixture's own .gitignore is a tracked root file too, so it carries a tag.
 print -r -- $'# fixture ignore list\n# @forge (fixture)\nplans/scripts/ignored.log' > "${FX}/.gitignore"
@@ -103,7 +101,7 @@ else
 fi
 
 typeset -a must_flag=( conductor/untagged.md configs/sub/untagged.conf plans/untagged.md plans/empty.md ROOT-untagged.md )
-typeset -a must_not=( conductor/tagged.md ROOT-tagged.md kilo.json bin/archive/retired.md docs/governance/ownership-manifest.txt plans/scripts/ignored.log configs/text-source.bin )
+typeset -a must_not=( conductor/tagged.md ROOT-tagged.md kilo.json docs/governance/ownership-manifest.txt plans/scripts/ignored.log configs/text-source.bin )
 typeset msg
 test_start "T2 the audit reports each planted untagged file exactly once"
 for rel in "${must_flag[@]}"; do
