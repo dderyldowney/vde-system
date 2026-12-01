@@ -21,7 +21,6 @@ typeset -a files=( "${VDE_ROOT}"/bin/**/*(.ND) "${VDE_ROOT}"/lib/**/*(.ND) )
 
 for file in "${files[@]}"; do
   # Skip archived, cached, backup and non-script files
-  [[ "${file}" == */bin/archive/* ]] && continue
   [[ "${file}" == */.cache/* ]] && continue
   [[ "${file}" == */backup/* ]] && continue
   [[ "${file}" == *.bak ]] && continue

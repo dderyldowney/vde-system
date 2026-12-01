@@ -34,7 +34,7 @@ typeset -r NEW_LINEAGE='docs/architecture/lineage-of-a-strike.md'
 # Paths that describe the PAST and are never rewritten by a relocation.
 typeset -a HISTORICAL_PREFIXES=(
     docs/changelogs/ docs/releases/ docs/plans/plans/ docs/archive/
-    bin/archive/ .gemini/PLANS/archive/
+    .gemini/PLANS/archive/
 )
 
 tracked() { git -C "${VDE_ROOT_DIR}" ls-files --error-unmatch -- "$1" >/dev/null 2>&1; }

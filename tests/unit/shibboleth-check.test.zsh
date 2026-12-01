@@ -199,10 +199,10 @@ test_case6_uniformity_short_file() {
 }
 
 test_case7_exclusions() {
-    test_start "7: exclusions - only plans/, conductor/ and bin/archive/ are out of scope; docs/, tests/docker/ and .github/ are swept"
+    test_start "7: exclusions - only plans/ and conductor/ are out of scope; docs/, tests/docker/ and .github/ are swept"
     local r f p rc
     r="$(new_repo c7)"
-    for f in plans/p.zsh conductor/c.zsh bin/archive/x/a.zsh; do
+    for f in plans/p.zsh conductor/c.zsh; do
         mk_zsh "${r}/${f}" 5
     done
     stage_all "${r}"
@@ -222,7 +222,7 @@ test_case7_exclusions() {
     local -a got_lines=("${(@f)SWEEP_OUT}") want_lines=("MISSING .github/g.zsh" "MISSING docs/d.zsh" "MISSING tests/docker/t.zsh")
     expect_eq "case7 swept-folder output" "${(j:|:)${(@o)got_lines}}" "${(j:|:)${(@o)want_lines}}"
     expect_eq "case7 swept-folder rc" "$SWEEP_RC" 1
-    for p in bin/archive/x/y.zsh plans/x.zsh conductor/x.zsh; do
+    for p in plans/x.zsh conductor/x.zsh; do
         vde_shib_excluded "$p"; rc=$?
         expect_eq "case7 excluded rc for ${p}" "$rc" 0
     done

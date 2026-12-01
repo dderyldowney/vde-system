@@ -31,7 +31,7 @@ test_fail()  { echo -e "${RED}[FAIL]${RESET} $1: $2"; (( ++TESTS_FAILED )); }
 
 typeset -a HISTORICAL_PREFIXES=(
     docs/changelogs/ docs/releases/ docs/plans/plans/ docs/archive/
-    bin/archive/ .gemini/PLANS/archive/
+    .gemini/PLANS/archive/
 )
 
 # Section 5 only: from its heading up to (not including) the next `## ` heading, so a

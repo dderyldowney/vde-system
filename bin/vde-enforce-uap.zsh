@@ -206,20 +206,10 @@ audit_file_content() {
 check_dir() {
     local dir=$1
     if [[ ! -d "$dir" ]]; then return; fi
-    
-    # Skip archive directory
-    if [[ "${dir}" == *"bin/archive" ]]; then
-        return
-    fi
 
     [[ $quiet -eq 0 ]] && echo -e "${GREEN}[UAP-CHECK]${NC} Auditing directory: ${dir#${VDE_ROOT_DIR}/}"
     # Use recursive glob (**) to audit all files in subdirectories
     for file in "${dir}"/**/*(N.); do
-        # Skip files in archive subdirectories
-        if [[ "$file" == *"bin/archive/"* ]]; then
-            continue
-        fi
-
         # Audit all files in these directories
         if [[ -f "$file" ]]; then
             audit_file_content "$file"
@@ -392,8 +382,8 @@ if [[ -f "${VDE_ROOT_DIR}/bin/vde-security-audit.zsh" ]]; then
 fi
 
 # 3c. Ownership-tag coverage (Mandate 24, Signet #802): every TRACKED file in every directory is judged (the git
-# index is the only file list; ignored or generated untracked files are never judged). Retired code under
-# bin/archive/ is the one exemption. Ownership comes from two sources:
+# index is the only file list; ignored or generated untracked files are never judged). There is no path exemption:
+# every tracked file is judged. Ownership comes from two sources:
 #   (1) docs/governance/ownership-manifest.txt (lines "<owner> <path>", owner @armor, @forge or @shared-law). A
 #       missing manifest is an error (judging continues with an empty one). Each entry must name a tracked file,
 #       carry a valid owner, and must not duplicate a tag the file already carries (stale). A valid entry owns its path.
@@ -505,10 +495,6 @@ if [[ $tag_cov_listing -eq 1 ]]; then
             # Source 2: the tag inside the file, for every tracked path the manifest does not own.
             for rel in "${_vde_shib_tracked_list[@]}"; do
                 [[ -n "${rel}" ]] || continue
-                # bin/archive/ is retired code.
-                if [[ "${rel}" == bin/archive/* ]]; then
-                    continue
-                fi
                 # A manifest-owned path is judged through its manifest entry.
                 if [[ -n "${tag_cov_owned[$rel]-}" ]]; then
                     continue
