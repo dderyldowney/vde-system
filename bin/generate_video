@@ -21,8 +21,9 @@ OUTPUT_PATH=${1}
 shift
 TAPE_COMMANDS="${*}"
 
-# Create a temporary tape file
+# Create a temporary tape file and always remove it, whether VHS succeeds or fails
 TEMP_TAPE=$(mktemp /tmp/vhs_XXXXXX.tape)
+trap 'rm -f "${TEMP_TAPE}"' EXIT
 
 # Write VHS configuration (you can customize these defaults)
 # Font: DejaVu Sans Mono ships with most Linux systems; set VDE_VIDEO_FONT to use another installed font.
@@ -53,11 +54,9 @@ echo "--- Tape Contents ---"
 cat "${TEMP_TAPE}"
 echo "---------------------"
 
-vhs < "${TEMP_TAPE}"
-VHS_STATUS=${?}
-
-# Clean up
-rm "${TEMP_TAPE}"
+# set -e would stop the script at a failing vhs before the message below, so capture the status here
+VHS_STATUS=0
+vhs < "${TEMP_TAPE}" || VHS_STATUS=${?}
 
 if [[ ${VHS_STATUS} -eq 0 ]] ; then
     echo "Success! Video saved to ${OUTPUT_PATH}"
