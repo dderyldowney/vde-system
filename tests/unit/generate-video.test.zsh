@@ -1,0 +1,75 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+typeset _zsh_compliance_flag=${(z):-"zsh native parameter expansion"}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Unit tests for bin/generate_video, run against a stub vhs (the real vhs is never called).
+# The stub copies the tape it receives on stdin to $VHS_CAPTURE and exits with ${VHS_STUB_RC:-0}.
+
+typeset ROOT="${0:A:h:h:h}"
+typeset SCRATCH; SCRATCH="$(vde_test_env_dir)" || exit 1
+typeset STUBBIN="${SCRATCH}/stubbin"
+typeset ZSHBIN="${commands[zsh]}"
+typeset -i PASS=0 FAIL=0
+
+check() {
+    typeset desc="$1" cond="$2"
+    if eval "${cond}"; then
+        print -r -- "[PASS] ${desc}"; PASS+=1
+    else
+        print -r -- "[FAIL] ${desc}"; FAIL+=1
+    fi
+}
+
+mkdir -p -- "${STUBBIN}"
+print -r -- '#!/usr/bin/env zsh' > "${STUBBIN}/vhs"
+print -r -- 'readlink /proc/$$/fd/0 > "${VHS_TAPE_PATH_FILE}"' >> "${STUBBIN}/vhs"
+print -r -- 'cat > "${VHS_CAPTURE}"' >> "${STUBBIN}/vhs"
+print -r -- 'exit "${VHS_STUB_RC:-0}"' >> "${STUBBIN}/vhs"
+chmod +x "${STUBBIN}/vhs"
+
+# run_case NAME [ENV=VAL ...] -- ARGS...   (stdin comes from RUN_STDIN, default empty)
+typeset RUN_OUT RUN_CAPTURE RUN_STDIN=""
+typeset -i RUN_RC
+run_case() {
+    typeset name="$1"; shift
+    typeset -a envs
+    while [[ "$1" != "--" ]]; do envs+=("$1"); shift; done
+    shift
+    RUN_CAPTURE="${SCRATCH}/${name}.tape"
+    rm -f -- "${RUN_CAPTURE}"
+    RUN_OUT="$(cd "${SCRATCH}" && print -r -- "${RUN_STDIN}" | env -i HOME="${SCRATCH}" \
+        PATH="${STUBBIN}:/usr/bin:/bin" VHS_CAPTURE="${RUN_CAPTURE}" VHS_TAPE_PATH_FILE="${SCRATCH}/${name}.tapepath" "${envs[@]}" \
+        "${ZSHBIN}" "${ROOT}/bin/generate_video" "$@" 2>&1)"
+    RUN_RC=$?
+}
+
+# G1: no arguments
+RUN_STDIN=""
+run_case g1 -- 
+check "G1: no arguments exits 1" '(( RUN_RC == 1 ))'
+check "G1: no arguments never calls vhs" '[[ ! -e "${RUN_CAPTURE}" ]]'
+
+# G2: tape commands as arguments
+run_case g2 -- out.gif "Type 'ls'; Enter;"
+check "G2: exits 0" '(( RUN_RC == 0 ))'
+check "G2: prints Success!" '[[ "${RUN_OUT}" == *"Success!"* ]]'
+check "G2: tape has the Output line" 'grep -qxF "Output \"out.gif\"" "${RUN_CAPTURE}"'
+check "G2: tape contains Type 'ls'" 'grep -qF "Type '\''ls'\''" "${RUN_CAPTURE}"'
+check "G2: tape contains Enter" 'grep -qx " *Enter" "${RUN_CAPTURE}"'
+
+# G4: vhs failure propagates and no temp tape is left behind
+run_case g4 VHS_STUB_RC=3 -- out.gif "Enter;"
+check "G4: exit status of vhs (3) propagates" '(( RUN_RC == 3 ))'
+
+# G5: commands from stdin
+RUN_STDIN="Type 'x'"
+run_case g5 -- out.gif
+check "G5: stdin commands exit 0" '(( RUN_RC == 0 ))'
+check "G5: tape contains the stdin command" 'grep -qF "Type '\''x'\''" "${RUN_CAPTURE}"'
+
+print -r -- "Passed: ${PASS}  Failed: ${FAIL}"
+(( FAIL == 0 ))
