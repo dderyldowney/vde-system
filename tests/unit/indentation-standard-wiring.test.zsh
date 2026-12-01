@@ -26,11 +26,11 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #       to have changed the text, so a control cannot pass vacuously). The YAML section's 2 spaces is not flagged, and
 #       the in-memory line `Indentation: 2 spaces for shell (YAML too)` is flagged while `YAML and JSON use 2 spaces`
 #       is not.
-#   D5  sample: over the tracked *.zsh files under bin/, lib/, githooks/ and scripts/ that have an indented first line,
-#       at least 90 percent have a first indent of exactly 4 spaces. Buckets: 4, 2, other widths and tab (a first indent
+#   D5  over every tracked shell script (a *.zsh file, or a regular file whose first line is a zsh, sh or bash shebang)
+#       that has an indented first line, 100 percent have a first indent of exactly 4 spaces. Buckets: 4, 2, other widths and tab (a first indent
 #       whose leading whitespace contains any tab is a tab-led violation and is in the denominator). Negative control:
-#       the in-memory first indent `    <tab>code` lands in the tab bucket. This is a tolerance, not the standard:
-#       until #777 step 2 conforms the rest, the 90 percent threshold is what the sample must reach.
+#       the in-memory first indent `    <tab>code` lands in the tab bucket. This is the standard itself (#777 step 2
+#       conformed the last two-space scripts).
 #   D6  .shfmt.json (JSON with a leading # comment) sets `"indent": 4`, with or without a trailing comma and any amount
 #       of whitespace; negative controls: an in-memory `"indent": 2` (with or without a comma) is flagged.
 #   D7  no tracked file under .gemini/ states `2-space indent` or `2 spaces` (lines that name YAML or JSON are the
@@ -64,7 +64,7 @@ typeset -r STYLE_HEADING='### Indentation and Formatting'
 typeset -r SHELL_SECTION='[*.{sh,zsh}]'
 typeset -r YAML_SECTION='[*.{yml,yaml}]'
 typeset -r JSON_SECTION='[*.json]'
-typeset -r D5_MIN_PERCENT=90
+typeset -r D5_MIN_PERCENT=100
 
 # two_space_bad LINE: returns 0 when a clause of LINE states 2 spaces and is a problem. Clauses are split on ; and ,.
 # A 2-space clause is the YAML or JSON exception only when it names YAML or JSON and does not also name shell, zsh or
@@ -410,7 +410,7 @@ test_d4() {
 }
 
 test_d5() {
-    test_start "D5 at least 90 percent of the tracked space-indented zsh scripts in bin/, lib/, githooks/ and scripts/ have a 4-space first indent; until #777 step 2 conforms the rest this is a tolerance, not the standard"
+    test_start "D5 every tracked space-indented shell script has a 4-space first indent"
     local sample ctl
     for sample in $'    \tcode' $'\t    code'; do
         ctl="$(indent_first_indent <(print -r -- "${sample}"))"
@@ -425,16 +425,21 @@ test_d5() {
         return
     fi
     local listing
-    if ! listing="$(git -C "${ROOT}" ls-files -- bin lib githooks scripts 2>/dev/null)"; then
+    if ! listing="$(git -C "${ROOT}" ls-files 2>/dev/null)"; then
         test_fail "D5" "git ls-files failed for ${ROOT}"
         return
     fi
     local -a tracked
     tracked=("${(@f)listing}")
-    local f kind
+    local f kind first
     local -i four=0 two=0 other=0 tab=0 scanned=0 percent=0 total=0
     for f in "${tracked[@]}"; do
-        [[ "${f}" == *.zsh ]] || continue
+        [[ -f "${ROOT}/${f}" && ! -L "${ROOT}/${f}" ]] || continue
+        if [[ "${f}" != *.zsh ]]; then
+            first=''
+            IFS= read -r first < "${ROOT}/${f}" 2>/dev/null
+            [[ "${first}" =~ '^#![[:space:]]*(/[^[:space:]]*/)?(env[[:space:]]+)?(zsh|sh|bash)([[:space:]]|$)' ]] || continue
+        fi
         kind="$(indent_first_indent "${ROOT}/${f}")"
         case "${kind}" in
             spaces:4) four=$(( four + 1 )) ;;
@@ -451,9 +456,9 @@ test_d5() {
     fi
     percent=$(( four * 100 / total ))
     if (( four * 100 >= D5_MIN_PERCENT * total )); then
-        test_pass "D5 ${four} of ${total} space-indented zsh scripts use a 4-space first indent (${percent} percent; counts: 4=${four}, 2=${two}, other=${other}, tab=${tab}; ${scanned} zsh files scanned)"
+        test_pass "D5 ${four} of ${total} space-indented shell scripts use a 4-space first indent (${percent} percent; counts: 4=${four}, 2=${two}, other=${other}, tab=${tab}; ${scanned} zsh files scanned)"
     else
-        test_fail "D5" "only ${four} of ${total} (${percent} percent) zsh scripts use a 4-space first indent; need at least ${D5_MIN_PERCENT} percent (counts: 4=${four}, 2=${two}, other=${other}, tab=${tab})"
+        test_fail "D5" "only ${four} of ${total} (${percent} percent) shell scripts use a 4-space first indent; need at least ${D5_MIN_PERCENT} percent (counts: 4=${four}, 2=${two}, other=${other}, tab=${tab})"
     fi
 }
 
