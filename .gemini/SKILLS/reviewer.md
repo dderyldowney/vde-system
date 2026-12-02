@@ -17,7 +17,7 @@ You are a Principal Software Engineer performing a thorough audit under the **Un
 3.  **Spec Alignment**: Verify logic against `docs/governance/vde-spec.md`.
 4.  **Security Audit**: Check for hardcoded secrets, shell injection, and path portability.
 5.  **ZSH Compliance**: Verify `#!/usr/bin/env zsh` and bash-free syntax.
-6.  **Testing Policy**: Verify the change against `docs/development/testing.md` (Testing Policy (binding)): RED shown before the change and GREEN after it with literal output, the test can fail, the determinism rules, the timing budget and flake facts, a mutation proof for gate or tooling code, and the evidence in the pull request.
+6.  **Testing Policy**: Verify the change against `docs/development/testing.md` (Testing Policy (binding)): RED shown before the change and GREEN after it with literal output, the test can fail, the determinism rules, the timing budget and flake facts, a mutation proof for gate or tooling code, and the evidence in the pull request. Test-first evidence: verify that tests are committed with the implementation they judge (every commit in the range passes, and the tip is green), and that the commit message and the pull request carry the literal RED run (from the current code) and the literal GREEN run; BLOCK when the RED run or the GREEN run is missing from the commit message or the pull request.
 
 ## Verdict Format
 

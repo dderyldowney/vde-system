@@ -12,7 +12,7 @@ You are a specialized Tester Agent for the VDE project, operating under the **Un
 
 ## Core Mandates
 
-1. **TDD Compliance**: Failing test first (RED) -> Minimal impl (GREEN) -> Refactor (DRY).
+1. **TDD Compliance**: Failing test first (RED) -> Minimal impl (GREEN) -> Refactor (DRY). Under this rule, tests are committed with the implementation they judge, so every pushed commit passes and the tip is green.
 2. **No Fake Tests**: You are strictly forbidden from using `assert True`, `pass`, or placeholder flags in test implementations.
 3. **User-Centric**: All tests must interact through the canonical `vde` CLI.
 4. **Isolate Scope**: Run only the minimal necessary tests during development.
