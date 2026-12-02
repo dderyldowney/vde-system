@@ -79,13 +79,13 @@ typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830')
 # list (CI, a fresh clone) only the shapes below are checked, and the run says so.
 typeset PRIVATE_MARKER_FILE="$(vde_private_markers_path)"
 typeset -a PRIVATE_MARKERS=()
-# Loads the markers of file F (blank lines and # comments skipped) into PRIVATE_MARKERS; fails when F is unreadable or empty.
+# Loads the markers of file F (empty, whitespace-only and # comment lines skipped) into PRIVATE_MARKERS; fails when F is unreadable or empty.
 load_private_markers() {
     local f="$1" line
     PRIVATE_MARKERS=()
     [[ -f "$f" && -r "$f" ]] || return 1
     for line in "${(@f)$(<"$f")}"; do
-        [[ -z "$line" || "$line" == '#'* ]] && continue
+        [[ "$line" =~ '^[[:space:]]*(#|$)' ]] && continue
         PRIVATE_MARKERS+=("$line")
     done
     (( ${#PRIVATE_MARKERS} > 0 ))
@@ -289,6 +289,14 @@ if load_private_markers "$FAKE_LIST" && (( ${#PRIVATE_MARKERS} == 2 )); then
     test_pass "C6: the marker list is loaded, comments and blank lines skipped"
 else
     test_fail "C6: marker list loading" "got ${#PRIVATE_MARKERS} markers: ${(j:|:)PRIVATE_MARKERS}"
+fi
+# A whitespace-only line or an indented comment is not a marker: a blank-looking marker would match every text with spaces.
+typeset WS_LIST="${FAKE_DIR}/markers-whitespace.txt"
+print -r -- $'zz-fake-private-word\n   \n   # indented comment\nAnother Fake Marker' > "$WS_LIST"
+if load_private_markers "$WS_LIST" && (( ${#PRIVATE_MARKERS} == 2 )); then
+    test_pass "C6: the marker list loader ignores whitespace-only lines and indented comments"
+else
+    test_fail "C6: the marker list loader ignores whitespace-only lines and indented comments" "got ${#PRIVATE_MARKERS} markers: ${(j:|:)PRIVATE_MARKERS}"
 fi
 typeset -i entry_idx=0
 for frag in "${PRIVATE_MARKERS[@]}"; do

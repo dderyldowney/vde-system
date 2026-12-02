@@ -50,6 +50,7 @@ vde_private_markers_path() {
 #        stdout. The reason is one of: missing, not a regular file, unreadable, no marker in it.
 #        The reason never names the path or the list content.
 # VDE_REQUIRE_PRIVATE_MARKERS=1 is the maintainer's opt-in to make an absent list a block (11).
+# An explicit VDE_PRIVATE_MARKERS_FILE must be an absolute path (else 11).
 vde_private_markers_resolve() {
     local list reason="" explicit=0
     if [[ -n "${VDE_PRIVATE_MARKERS_FILE}" ]]; then
@@ -57,6 +58,10 @@ vde_private_markers_resolve() {
         explicit=1
     else
         list="$(vde_private_markers_path)"
+    fi
+    if (( explicit )) && [[ "${list}" != /* ]]; then
+        print -u2 -r -- "[SECURITY-DIR] private word list unusable: must be an absolute path"
+        return 11
     fi
     if [[ ! -e "${list}" && ! -L "${list}" ]]; then
         if (( explicit )) || [[ "${VDE_REQUIRE_PRIVATE_MARKERS}" == 1 ]]; then

@@ -27,8 +27,9 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 # The words used here are synthetic. Nothing private is written in this file.
 
 # Hermetic: the push gate exports VDE_PRIVATE_MARKERS_FILE to every suite (that is the point of #834), and a caller may
-# set VDE_SECURITY_DIR. This test builds its own private directories, so it must not inherit either one.
-unset VDE_PRIVATE_MARKERS_FILE VDE_SECURITY_DIR
+# set VDE_SECURITY_DIR or VDE_REQUIRE_PRIVATE_MARKERS (the maintainer's own setting). This test builds its own private
+# directories and sets what it needs inline, so it must not inherit any of them.
+unset VDE_PRIVATE_MARKERS_FILE VDE_SECURITY_DIR VDE_REQUIRE_PRIVATE_MARKERS
 
 if [[ -z "${VDE_ROOT_DIR}" ]]; then
     export VDE_ROOT_DIR="${0:A:h:h:h}"
@@ -102,6 +103,9 @@ else
 fi
 out="$(VDE_PRIVATE_MARKERS_FILE="${BASE}/missing-explicit.txt" VDE_SECURITY_DIR="$(mk_secdir r6 "$GOODLIST")" vde_private_markers_resolve 2>&1)"; rc=$?
 [[ $rc -eq 11 && "$out" == *"unusable: missing"* ]]; verdict "R6 an explicit file that is missing: rc 11, reason missing (an explicit request fails closed)" $? "rc ${rc}, out [${out}]"
+d="$(mk_secdir r9 "$GOODLIST")"
+out="$(cd "$d" && VDE_PRIVATE_MARKERS_FILE=state-private-markers.txt vde_private_markers_resolve 2>&1)"; rc=$?
+[[ $rc -eq 11 && "$out" == *"unusable: must be an absolute path"* ]]; verdict "R9 a relative explicit file is refused even where it exists relative to the cwd: rc 11, reason must be an absolute path" $? "rc ${rc}, out [${out}]"
 d="$(mk_secdir r7 NONE)"; mkdir -p "${d}/state-private-markers.txt"
 out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve 2>&1)"; rc=$?
 [[ $rc -eq 11 && "$out" == *"unusable: not a regular file"* ]]; verdict "R7 a directory in place of the list: rc 11, reason not a regular file" $? "rc ${rc}, out [${out}]"
@@ -190,6 +194,15 @@ gate_run
 probe_has "markers=${list1}"; verdict "G1 the suite sees VDE_PRIVATE_MARKERS_FILE = the real list" $? "probe log: $(<"${GSTATE}/probe.log")"
 probe_has "lines=1"; verdict "G2 the suite can read the list (1 marker)" $? "probe log: $(<"${GSTATE}/probe.log")"
 ! probe_has "home=${CALLERHOME}"; verdict "G2 the suite's HOME is NOT the caller's HOME (the scrub stays)" $? "probe log: $(<"${GSTATE}/probe.log")"
+
+# G9: a list path with glob characters reaches the suites unchanged (a pin; a review claimed it would be expanded).
+test_start "G9: a list path containing glob characters reaches the suites intact"
+typeset globdir="${BASE}/gl[ob]*?dir"
+mkdir -p "$globdir" && print -r -- "$GOODLIST" > "${globdir}/list.txt"
+new_commit probe.test.zsh g9
+gate_run VDE_PRIVATE_MARKERS_FILE="${globdir}/list.txt"
+[[ $GATE_RC -eq 0 ]]; verdict "G9 the gate passes (rc 0)" $? "rc ${GATE_RC}: ${GATE_OUT[1,400]}"
+probe_has "markers=${globdir}/list.txt"; verdict "G9 the suite sees the path with its glob characters unchanged" $? "probe log: $(<"${GSTATE}/probe.log")"
 
 # G3: a MISSING list in an existing private directory (a fork, a fresh machine after the audit created the directory):
 # a loud notice and the push goes on. With VDE_REQUIRE_PRIVATE_MARKERS=1 (the maintainer's setting) it blocks.
