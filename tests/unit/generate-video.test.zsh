@@ -116,5 +116,11 @@ run_case g5 -- out.gif
 check "G5: stdin commands exit 0" '(( RUN_RC == 0 ))'
 check "G5: tape contains the stdin command" 'grep -qF "Type '\''x'\''" "${RUN_CAPTURE}"'
 
+# G6: semicolons inside quotes stay in the command
+run_case g6 -- out.gif "Type 'a; b'; Enter;"
+check "G6: tape has the exact line Type 'a; b'" 'grep -qxF "Type '\''a; b'\''" "${RUN_CAPTURE}"'
+check "G6: tape has an exact Enter line" 'grep -qx '\''Enter'\'' "${RUN_CAPTURE}"'
+check "G6: tape has no split line Type 'a" 'grep -qxF "Type '\''a; b'\''" "${RUN_CAPTURE}" && ! grep -qxF "Type '\''a" "${RUN_CAPTURE}"'
+
 print -r -- "Passed: ${PASS}  Failed: ${FAIL}"
 (( FAIL == 0 ))

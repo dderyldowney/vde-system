@@ -7,7 +7,7 @@ set -e
 # If tape_commands are not provided, it reads from stdin.
 #
 # Renders a console GIF (or video) of typed commands with VHS (https://github.com/charmbracelet/vhs), so a command
-# can be SHOWN, not only described. Commands are VHS tape lines, separated by semicolons, for example:
+# can be SHOWN, not only described. Commands are VHS tape lines, separated by semicolons outside quotes, for example:
 #   generate_video demo.gif "Type 'vde list'; Enter; Sleep 2s;"
 # The recorded shell is zsh. The font is DejaVu Sans Mono unless VDE_VIDEO_FONT names another installed font.
 
@@ -47,8 +47,27 @@ EOF
 
 # Append commands
 if [[ -n "${TAPE_COMMANDS}" ]] ; then
-    # Replace semicolons with newlines for easier single-string scripting
-    echo "${TAPE_COMMANDS}" | tr ';' '\n' >> "${TEMP_TAPE}"
+    # Split on semicolons that are NOT inside quotes, so a typed command may itself contain a semicolon
+    typeset -a tape_words
+    tape_words=( ${(z)TAPE_COMMANDS} )
+    typeset tape_line=""
+    for tape_word in "${tape_words[@]}" ; do
+        if [[ "${tape_word}" == ";" ]] ; then
+            if [[ -n "${tape_line}" ]] ; then
+                print -r -- "${tape_line}" >> "${TEMP_TAPE}"
+                tape_line=""
+            fi
+        else
+            if [[ -n "${tape_line}" ]] ; then
+                tape_line="${tape_line} ${tape_word}"
+            else
+                tape_line="${tape_word}"
+            fi
+        fi
+    done
+    if [[ -n "${tape_line}" ]] ; then
+        print -r -- "${tape_line}" >> "${TEMP_TAPE}"
+    fi
 else
     # Read from stdin
     cat >> "${TEMP_TAPE}"
