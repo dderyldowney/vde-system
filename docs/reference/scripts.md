@@ -96,7 +96,7 @@ These scripts provide specialized maintenance, automation, and development suppo
 | `vde-matrix-audit.zsh` | Logic for exhaustive verification of the Spoke matrix. |
 | `vde-matrix-rebuild.zsh` | Logic for comprehensive re-forging of all Spoke images. |
 | `demo-schema-updates.zsh` | Ritual to demonstrate and verify registry schema evolution. |
-| `generate_video` | Generate procedural video content for Forge documentation. |
+| `generate_video` | Render a console GIF of typed commands with VHS (zsh shell) so a command can be shown, not only described. Usage: `generate_video <output.gif> "Type 'vde list'; Enter; Sleep 2s;"`; commands may also come from stdin; the font is DejaVu Sans Mono unless `VDE_VIDEO_FONT` names another installed font. |
 | `remediate-installation-ambiguity.zsh` | Patch script to resolve installation path drift. |
 | `remediate-phase24-sleep.zsh` | Tactical remediation for forbidden sleep calls. |
 | `migrate-configs-to-categories.zsh` | Migrate Spoke configurations to new categorized structure. |

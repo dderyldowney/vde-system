@@ -5,29 +5,46 @@ set -e
 # bin/generate_video
 # Usage: ./generate_video <output_path> [tape_commands...]
 # If tape_commands are not provided, it reads from stdin.
+#
+# Renders a console GIF (or video) of typed commands with VHS (https://github.com/charmbracelet/vhs), so a command
+# can be SHOWN, not only described. Commands are VHS tape lines, separated by semicolons outside quotes, for example:
+#   generate_video demo.gif "Type 'vde list'; Enter; Sleep 2s;"
+# The recorded shell is zsh. The font is DejaVu Sans Mono unless VDE_VIDEO_FONT names another installed font.
 
 
 # ZSH-native logic demonstration (UAP Mandate 1)
 typeset _zsh_compliance_flag=${(z):-"zsh native parameter expansion"}
 
+# The output path is required: check it BEFORE shifting it off the argument list.
+if (( $# < 1 )) || [[ -z "${1}" ]] ; then
+    echo "Usage: ${0} <output_path> [tape_commands...]"
+    echo "Example: ${0} demo.gif \"Type 'ls -l'; Enter; Sleep 2s;\""
+    exit ${VDE_ERR_GENERAL:-1}
+fi
+
+# A double quote or a newline would break the quoted tape directives below: refuse them
+if [[ "${1}" == *[$'"\n']* || "${VDE_VIDEO_FONT:-}" == *[$'"\n']* ]] ; then
+    print -r -- "Error: the output path and VDE_VIDEO_FONT must not contain a double quote or a newline." >&2
+    exit ${VDE_ERR_GENERAL:-1}
+fi
+
 OUTPUT_PATH=${1}
 shift
 TAPE_COMMANDS="${*}"
 
-if [[ -z "${OUTPUT_PATH}" ]] ; then
-    echo "Usage: ${0} <output_path> [tape_commands...]"
-    echo "Example: ${0} demo.gif \"Type 'ls -l'; Enter; Sleep 2s;\""
-    exit ${VDE_ERR_GENERAL}
-fi
-
-# Create a temporary tape file
-TEMP_TAPE=$(mktemp /tmp/vhs_XXXXXX.tape)
+# Create a temporary tape file and always remove it, whether VHS succeeds or fails
+# macOS mktemp needs the X's at the end of the template, and VHS reads the tape from stdin so no .tape suffix is needed; TMPDIR is honoured
+TEMP_TAPE=$(mktemp "${TMPDIR:-/tmp}/vhs_XXXXXX")
+trap 'rm -f "${TEMP_TAPE}"' EXIT
 
 # Write VHS configuration (you can customize these defaults)
+# Font: DejaVu Sans Mono ships with most Linux systems; set VDE_VIDEO_FONT to use another installed font.
+# The rendered letters are stored in the GIF, so people viewing it need no font.
 cat <<EOF > "${TEMP_TAPE}"
 Output "${OUTPUT_PATH}"
+Set Shell "zsh"
 Set FontSize 16
-Set FontFamily "JetBrains Mono"
+Set FontFamily "${VDE_VIDEO_FONT:-DejaVu Sans Mono}"
 Set Width 1200
 Set Height 800
 Set Padding 50
@@ -37,8 +54,27 @@ EOF
 
 # Append commands
 if [[ -n "${TAPE_COMMANDS}" ]] ; then
-    # Replace semicolons with newlines for easier single-string scripting
-    echo "${TAPE_COMMANDS}" | tr ';' '\n' >> "${TEMP_TAPE}"
+    # Split on semicolons that are NOT inside quotes, so a typed command may itself contain a semicolon
+    typeset -a tape_words
+    tape_words=( ${(z)TAPE_COMMANDS} )
+    typeset tape_line=""
+    for tape_word in "${tape_words[@]}" ; do
+        if [[ "${tape_word}" == ";" ]] ; then
+            if [[ -n "${tape_line}" ]] ; then
+                print -r -- "${tape_line}" >> "${TEMP_TAPE}"
+                tape_line=""
+            fi
+        else
+            if [[ -n "${tape_line}" ]] ; then
+                tape_line="${tape_line} ${tape_word}"
+            else
+                tape_line="${tape_word}"
+            fi
+        fi
+    done
+    if [[ -n "${tape_line}" ]] ; then
+        print -r -- "${tape_line}" >> "${TEMP_TAPE}"
+    fi
 else
     # Read from stdin
     cat >> "${TEMP_TAPE}"
@@ -49,11 +85,9 @@ echo "--- Tape Contents ---"
 cat "${TEMP_TAPE}"
 echo "---------------------"
 
-vhs < "${TEMP_TAPE}"
-VHS_STATUS=${?}
-
-# Clean up
-rm "${TEMP_TAPE}"
+# set -e would stop the script at a failing vhs before the message below, so capture the status here
+VHS_STATUS=0
+vhs < "${TEMP_TAPE}" || VHS_STATUS=${?}
 
 if [[ ${VHS_STATUS} -eq 0 ]] ; then
     echo "Success! Video saved to ${OUTPUT_PATH}"
