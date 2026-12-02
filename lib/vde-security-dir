@@ -26,6 +26,45 @@ vde_security_dir_path() {
     print -r -- "${VDE_SECURITY_DIR:-${HOME}/.vde-security}"
 }
 
+# vde_private_markers_path: prints the path of the private word list (it may not exist yet).
+# VDE_PRIVATE_MARKERS_FILE overrides the default, which lives in the private directory.
+vde_private_markers_path() {
+    local override="${VDE_PRIVATE_MARKERS_FILE}"
+    if [[ -n "${override}" ]]; then
+        print -r -- "${override}"
+    else
+        print -r -- "$(vde_security_dir_path)/state-private-markers.txt"
+    fi
+}
+
+# vde_private_markers_resolve: prints the list path on stdout and returns 0 when the list is usable
+# (a readable regular file holding at least one marker line).
+# Return codes: 0 = usable; 10 = nothing to enforce (no override and the private directory does not
+# exist, as on a fork or in CI); 11 = unusable (one "[SECURITY-DIR] private word list unusable:
+# <reason>" line on stderr, nothing on stdout). The reason never names the path or the list content.
+vde_private_markers_resolve() {
+    local list reason=""
+    list="$(vde_private_markers_path)"
+    if [[ ! -e "${list}" ]]; then
+        reason="missing"
+    elif [[ ! -f "${list}" ]]; then
+        reason="not a regular file"
+    elif [[ ! -r "${list}" ]]; then
+        reason="unreadable"
+    elif ! grep -q -v -E '^[[:space:]]*(#|$)' -- "${list}"; then
+        reason="no marker in it"
+    fi
+    if [[ -z "${reason}" ]]; then
+        print -r -- "${list}"
+        return 0
+    fi
+    if [[ -z "${VDE_PRIVATE_MARKERS_FILE}" && ! -d "$(vde_security_dir_path)" ]]; then
+        return 10
+    fi
+    print -u2 -r -- "[SECURITY-DIR] private word list unusable: ${reason}"
+    return 11
+}
+
 # _vde_security_dir_refuse PATH REASON: one line on stderr, then return 1.
 _vde_security_dir_refuse() {
     print -u2 -r -- "[SECURITY-DIR] refused ${1}: ${2}"

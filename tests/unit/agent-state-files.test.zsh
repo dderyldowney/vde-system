@@ -4,6 +4,7 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+source "${0:A:h:h:h}/lib/vde-security-dir" || exit 1
 
 # Wiring test for the AGENT STATE FILES (issue #829). Any agent (not only Claude) must be able to continue the work from
 # the last completed action, so the state files carry the current state, the standing decisions and the traps. They are
@@ -66,9 +67,11 @@ typeset -a RECORD_FRAGS=('#820' '#828' '#829')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY')
 typeset -a PLAN_FRAGS=('#828' '#823')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
-# publish them. They are read from a list in the private security directory when it exists, one per line. Without the
+# publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
+# from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
+# VDE_PRIVATE_MARKERS_FILE to the suites because they run under a scratch HOME (issue #834). Without the
 # list (CI, a fresh clone) only the shapes below are checked, and the run says so.
-typeset PRIVATE_MARKER_FILE="${VDE_PRIVATE_MARKERS_FILE:-${VDE_SECURITY_DIR:-${HOME}/.vde-security}/state-private-markers.txt}"
+typeset PRIVATE_MARKER_FILE="$(vde_private_markers_path)"
 typeset -a PRIVATE_MARKERS=()
 # Loads the markers of file F (blank lines and # comments skipped) into PRIVATE_MARKERS; fails when F is unreadable or empty.
 load_private_markers() {
