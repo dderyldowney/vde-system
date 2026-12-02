@@ -43,6 +43,9 @@ tape_sets_shell_first() {
     (( shell_ln < type_ln ))
 }
 
+# tape_has_line FILE LINE: succeeds only when FILE has a line exactly equal to LINE.
+tape_has_line() { grep -qxF -- "$2" "$1"; }
+
 # run_case NAME [ENV=VAL ...] -- ARGS...   (stdin comes from RUN_STDIN, default empty)
 typeset RUN_OUT RUN_CAPTURE RUN_STDIN=""
 typeset -i RUN_RC
@@ -80,6 +83,12 @@ check "control: tape_sets_shell_first rejects Set Shell after the first Type" \
 check "control: tape_sets_shell_first accepts Set Shell before Type" \
     'tape_sets_shell_first "${SCRATCH}/late.tape"'
 
+# Controls: tape_has_line is exact-line, not substring.
+print -r -- "Type 'ls'BROKEN" > "${SCRATCH}/broken.tape"
+check "control: tape_has_line rejects Type 'ls'BROKEN" '! tape_has_line "${SCRATCH}/broken.tape" "Type '\''ls'\''"'
+print -r -- "Type 'ls'" > "${SCRATCH}/exact.tape"
+check "control: tape_has_line accepts an exact line" 'tape_has_line "${SCRATCH}/exact.tape" "Type '\''ls'\''"'
+
 # G1: no arguments
 RUN_STDIN=""
 run_case g1 -- 
@@ -94,9 +103,9 @@ check "G2: exits 0" '(( RUN_RC == 0 ))'
 check "G2: prints Success!" '[[ "${RUN_OUT}" == *"Success!"* ]]'
 check "G2: tape has the Output line" 'grep -qxF "Output \"out.gif\"" "${RUN_CAPTURE}"'
 check "G2: tape sets the shell before the first Type" 'tape_sets_shell_first "${RUN_CAPTURE}"'
-check "G2: tape contains Type 'ls'" 'grep -qF "Type '\''ls'\''" "${RUN_CAPTURE}"'
+check "G2: tape has the exact line Type 'ls'" 'tape_has_line "${RUN_CAPTURE}" "Type '\''ls'\''"'
 check "G2: TMPDIR is empty after a successful run" 'dir_empty "${SCRATCH}/tmp"'
-check "G2: tape contains Enter" 'grep -qx " *Enter" "${RUN_CAPTURE}"'
+check "G2: tape has the exact line Enter" 'tape_has_line "${RUN_CAPTURE}" "Enter"'
 
 # G3: the font is always set; the default is DejaVu Sans Mono
 check "G3: the default font is DejaVu Sans Mono" 'grep -qxF '\''Set FontFamily "DejaVu Sans Mono"'\'' "${RUN_CAPTURE}" && (( $(grep -c "^Set FontFamily" "${RUN_CAPTURE}") == 1 ))'
@@ -114,13 +123,13 @@ check "G4: TMPDIR is empty after exit" 'dir_empty "${SCRATCH}/tmp"'
 RUN_STDIN="Type 'x'"
 run_case g5 -- out.gif
 check "G5: stdin commands exit 0" '(( RUN_RC == 0 ))'
-check "G5: tape contains the stdin command" 'grep -qF "Type '\''x'\''" "${RUN_CAPTURE}"'
+check "G5: tape has the stdin command as an exact line" 'tape_has_line "${RUN_CAPTURE}" "Type '\''x'\''"'
 
 # G6: semicolons inside quotes stay in the command
 run_case g6 -- out.gif "Type 'a; b'; Enter;"
-check "G6: tape has the exact line Type 'a; b'" 'grep -qxF "Type '\''a; b'\''" "${RUN_CAPTURE}"'
-check "G6: tape has an exact Enter line" 'grep -qx '\''Enter'\'' "${RUN_CAPTURE}"'
-check "G6: tape has no split line Type 'a" 'grep -qxF "Type '\''a; b'\''" "${RUN_CAPTURE}" && ! grep -qxF "Type '\''a" "${RUN_CAPTURE}"'
+check "G6: tape has the exact line Type 'a; b'" 'tape_has_line "${RUN_CAPTURE}" "Type '\''a; b'\''"'
+check "G6: tape has an exact Enter line" 'tape_has_line "${RUN_CAPTURE}" "Enter"'
+check "G6: tape has no split line Type 'a" 'tape_has_line "${RUN_CAPTURE}" "Type '\''a; b'\''" && ! tape_has_line "${RUN_CAPTURE}" "Type '\''a"'
 
 # G7: values that would break the tape are refused and vhs is never called
 run_case g7a -- 'bad"name.gif' "Enter;"
