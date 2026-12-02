@@ -278,5 +278,35 @@ gate_run
 [[ $GATE_RC -eq 0 ]]; verdict "G8 second push (the directory now exists, still no list): rc 0, not blocked" $? "rc ${GATE_RC}: ${GATE_OUT[1,400]}"
 [[ "$GATE_OUT" == *"only the shapes"* ]]; verdict "G8 second push still says only the shapes are checked" $? "output: ${GATE_OUT[1,400]}"
 
+# G10: the state-files suite itself fails closed when run by hand with an unusable list (the gate is protected by the
+# resolver; a hand run used to print a SKIP and exit 0), and says loudly that only the shapes are checked when there is no list.
+test_start "G10: run by hand, the state-files suite fails when the list it was given is unusable, and notices when there is none"
+out="$(cd "${ROOT}" && VDE_PRIVATE_MARKERS_FILE="${BASE}/no-such-list.txt" zsh tests/unit/agent-state-files.test.zsh 2>&1)"; rc=$?
+[[ $rc -ne 0 && "$out" == *"private word list unusable"* ]]; verdict "G10 an explicit list that is missing: the suite FAILS and says the list is unusable" $? "rc ${rc}: $(print -r -- "$out" | grep -E 'SKIP|unusable' | head -2)"
+out="$(cd "${ROOT}" && env -u VDE_PRIVATE_MARKERS_FILE VDE_SECURITY_DIR="${BASE}/no-such-private-dir" zsh tests/unit/agent-state-files.test.zsh 2>&1)"; rc=$?
+[[ $rc -eq 0 && "$out" == *"only the shapes"* ]]; verdict "G10 no list at all: the suite passes and says only the shapes are checked" $? "rc ${rc}: $(print -r -- "$out" | grep -E 'SKIP|FAIL' | head -2)"
+
+# G11: every unit suite that runs the real gate (a non-comment reference to gate-tree.zsh or proof-of-life-hook.zsh) is
+# hermetic against the private-list variables, through vde_test_env_clear_private_list or an inline unset. Without it,
+# the maintainer's own VDE_REQUIRE_PRIVATE_MARKERS=1 made two gate suites fail (4 and 60 checks).
+needs_hermetic() {   # needs_hermetic <suite text>: prints OFFENDER when it runs the gate and does not clear the variables
+    local text="$1" code
+    code="$(print -r -- "$text" | grep -v -E '^[[:space:]]*#')"
+    if print -r -- "$code" | grep -q -E 'gate-tree\.zsh|proof-of-life-hook\.zsh' && ! print -r -- "$text" | grep -q -E 'vde_test_env_clear_private_list|unset VDE_PRIVATE_MARKERS_FILE'; then
+        print -r -- OFFENDER
+    fi
+}
+test_start "G11: every unit suite that runs the real gate clears the private-list variables"
+typeset -a offenders=()
+typeset suite_file
+for suite_file in "${ROOT}"/tests/unit/*.test.zsh; do
+    [[ -n "$(needs_hermetic "$(<"$suite_file")")" ]] && offenders+=("${suite_file:t}")
+done
+(( ${#offenders} == 0 )); verdict "G11 no gate-running suite is left inheriting the list variables" $? "offenders: ${(j:, :)offenders}"
+[[ "$(needs_hermetic $'zsh githooks/gate-tree.zsh fast\nsource lib/x')" == OFFENDER ]]; verdict "G11 control: a suite that runs the gate and clears nothing is an offender" $? "not flagged"
+[[ -z "$(needs_hermetic $'zsh githooks/gate-tree.zsh fast\nvde_test_env_clear_private_list')" ]]; verdict "G11 control: calling the helper is accepted" $? "flagged"
+[[ -z "$(needs_hermetic $'zsh githooks/gate-tree.zsh fast\nunset VDE_PRIVATE_MARKERS_FILE VDE_SECURITY_DIR')" ]]; verdict "G11 control: an inline unset is accepted" $? "flagged"
+[[ -z "$(needs_hermetic $'# gate-tree.zsh is mentioned only in a comment\necho hi')" ]]; verdict "G11 control: a comment-only mention is not an offender" $? "flagged"
+
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))

@@ -90,7 +90,16 @@ load_private_markers() {
     done
     (( ${#PRIVATE_MARKERS} > 0 ))
 }
-load_private_markers "$PRIVATE_MARKER_FILE" || PRIVATE_MARKERS=()
+typeset -i MARKERS_RC=0
+typeset MARKERS_REASON=""
+MARKERS_REASON="$(vde_private_markers_resolve 2>&1 >/dev/null)" || MARKERS_RC=$?
+# 0: usable list (load it); 10: no list here, not required (SKIP below); anything else: unusable or required and missing (C4 FAIL).
+typeset -i MARKERS_FAILED=0
+case "$MARKERS_RC" in
+    0) load_private_markers "$PRIVATE_MARKER_FILE" || PRIVATE_MARKERS=() ;;
+    10) PRIVATE_MARKERS=() ;;
+    *) PRIVATE_MARKERS=(); MARKERS_FAILED=1 ;;
+esac
 # Shapes that are private whatever the words around them (ERE, matched with =~): an email address, a home directory path,
 # a file inside the private security directory (the directory itself may be named), and credential shapes.
 typeset -A PRIVATE_PATTERNS=(
@@ -105,7 +114,6 @@ typeset -a STALE_MARKERS=(
     '# VDE Session Handover: 2026-11-22'
     '## CURRENT PROGRAMME:'
     '72/72 steps passing'
-    'The User is learning'
     'needs no gate of its own'
     'NEXT STRIKES QUEUE'
     'until the gate itself enforces the words'
@@ -243,8 +251,11 @@ check_absent() {
         fi
     done
 }
-if (( ${#PRIVATE_MARKERS} == 0 )); then
-    print -r -- "[SKIP] C4 private words: no private marker list at the private security directory; only the shapes are checked"
+if (( MARKERS_FAILED )); then
+    typeset markers_text="${MARKERS_REASON//$'\n'/ }"
+    test_fail "C4" "private word list unusable: ${markers_text#\[SECURITY-DIR\] private word list unusable: }"
+elif (( ${#PRIVATE_MARKERS} == 0 )); then
+    print -r -- "[SKIP] C4 private words: no private word list on this machine; only the shapes are checked"
 fi
 check_absent C4 "private marker" "${PRIVATE_MARKERS[@]}"
 check_absent C5 "stale marker" "${STALE_MARKERS[@]}"

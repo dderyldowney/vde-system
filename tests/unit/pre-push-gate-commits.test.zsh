@@ -4,6 +4,8 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# Hermetic: the gate exports the private word list path and the maintainer may set the require flag; this suite runs the real gate in fixtures.
+vde_test_env_clear_private_list
 
 # Unit Tests: per-commit gate certification (Signet #770, revision 2026-11-26: two tiers).
 #

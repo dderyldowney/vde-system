@@ -64,6 +64,8 @@ mkdir -p -- "${HOME}" "${TMPDIR}"
 # Suite prelude: source the helper and enter the scratch Projects base.
 typeset _ISO_HELPER="${REPO}/lib/vde-test-env"
 [[ -f "${_ISO_HELPER}" ]] && source "${_ISO_HELPER}" && vde_test_env_enter
+# Hermetic: the gate exports the private word list path and the maintainer may set the require flag; this suite copies the real gate into a fixture.
+vde_test_env_clear_private_list
 
 typeset SENT="${SCRATCH}/sentinel"
 typeset DOTENV_VAL="${SCRATCH}/dotenv-value"

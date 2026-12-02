@@ -75,6 +75,12 @@ vde_test_env_enter() {
     return 0
 }
 
+# vde_test_env_clear_private_list: unsets the private word list variables. The push gate exports the
+# private word list path to every suite, and a caller may set the other two. A suite that runs the real
+# gate in a fixture must not inherit them, so it calls this right after vde_test_env_enter. This function
+# is the one place that keeps the list of these variables.
+vde_test_env_clear_private_list() { unset VDE_PRIVATE_MARKERS_FILE VDE_SECURITY_DIR VDE_REQUIRE_PRIVATE_MARKERS; }
+
 # vde_test_env_leave: no-op unless active. Restores VDE_PROJECTS_DIR, then removes only the scratch
 # directory recorded at enter time (basename vde-test-projects.*, a real directory, not a symlink).
 # Always returns 0.
