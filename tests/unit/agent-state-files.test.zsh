@@ -52,6 +52,8 @@ typeset -a HANDOFF_FRAGS=(
     'sanitize'
     'merge commits only'
     'before regenerating'
+    'runs every suite under a scratch HOME'
+    'before every push of a state or documentation change'
     'Use them every session'
     'last pull request of the session'
     'Working practice in detail'
