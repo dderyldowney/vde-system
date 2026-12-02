@@ -38,7 +38,6 @@ test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
 test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; (( ++TESTS_FAILED )); }
 
 typeset -a HANDOFF_FRAGS=(
-    '2026-12-02'
     'standard team practice'
     'tests are committed with the implementation they judge'
     'full literal RED and GREEN'
@@ -51,6 +50,8 @@ typeset -a HANDOFF_FRAGS=(
     '#823'
     'Keeping this file in sync'
     'sanitize'
+    'merge commits only'
+    'before regenerating'
     'Use them every session'
     'last pull request of the session'
     'Working practice in detail'
@@ -59,7 +60,8 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829')
+typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY')
 typeset -a PLAN_FRAGS=('#828' '#823')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. Without the
@@ -90,6 +92,9 @@ typeset -A PRIVATE_PATTERNS=(
 typeset -a STALE_MARKERS=(
     'Written 2026-11-21 and refreshed 2026-11-22'
     '# VDE Session Handover: 2026-11-22'
+    '## CURRENT PROGRAMME:'
+    '72/72 steps passing'
+    'PR 2 (tag position by format'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
@@ -150,8 +155,54 @@ check_frags() {
 }
 check_frags C1 .gemini/STATE/handoff.md "${HANDOFF_FRAGS[@]}"
 check_frags C2 .gemini/STATE/MEMORY.md "${RECORD_FRAGS[@]}"
-check_frags C2 .gemini/STATE/session_handover.md "${RECORD_FRAGS[@]}"
+check_frags C2 .gemini/STATE/session_handover.md "${RECORD_FRAGS[@]}" "${HANDOVER_FRAGS[@]}"
 check_frags C3 plans/session_handover_remediation.md "${PLAN_FRAGS[@]}"
+
+# C7: every state file carries one `State snapshot: YYYY-MM-DD` line and all four carry the same date, so a refresh that
+# touched only some of the files is caught. (No offline test can know what is true today; the rule that the files are read
+# and refreshed every session, and the reviewer, cover that.)
+# Prints the snapshot date of TEXT, or a PROBLEM line when there is not exactly one well-formed line.
+snapshot_of() {
+    local text="$1" line
+    local -a found=()
+    for line in "${(@f)text}"; do
+        [[ "$line" =~ '^State snapshot: ([0-9]{4}-[0-9]{2}-[0-9]{2})$' ]] && found+=("${match[1]}")
+    done
+    if (( ${#found} == 1 )); then
+        print -r -- "${found[1]}"
+    else
+        print -r -- "PROBLEM: expected exactly one 'State snapshot: YYYY-MM-DD' line, found ${#found}"
+    fi
+}
+# Given lines of "file<TAB>snapshot", prints a PROBLEM when any is malformed or the dates differ.
+snapshot_problems() {
+    local entry value
+    local -a dates=()
+    for entry in "$@"; do
+        value="${entry#*$'\t'}"
+        if [[ "$value" == PROBLEM:* ]]; then
+            print -r -- "PROBLEM: ${entry%%$'\t'*}: ${value#PROBLEM: }"
+        else
+            dates+=("$value")
+        fi
+    done
+    local -a uniq=("${(@u)dates}")
+    (( ${#uniq} <= 1 )) || print -r -- "PROBLEM: the state files carry different snapshot dates: ${(j:, :)uniq}"
+}
+test_start "C7: the four state files carry the same snapshot date"
+typeset -a SNAP_ENTRIES=()
+typeset snap_rel
+for snap_rel in "${STATE_FILES[@]}"; do
+    read_doc "$snap_rel" C7 || continue
+    SNAP_ENTRIES+=("${snap_rel}"$'\t'"$(snapshot_of "$REPLY")")
+done
+typeset snap_out
+snap_out="$(snapshot_problems "${SNAP_ENTRIES[@]}")"
+if [[ -z "$snap_out" ]]; then
+    test_pass "C7: all four state files carry the same snapshot date"
+else
+    test_fail "C7" "${snap_out//$'\n'/ | }"
+fi
 
 # C4, C5: markers that must be absent from every state file.
 check_absent() {
@@ -205,7 +256,10 @@ done
 # The private-word mechanism is shown with SYNTHETIC markers in a throwaway list; the real list is never echoed.
 typeset -a REAL_MARKERS=("${PRIVATE_MARKERS[@]}")
 typeset FAKE_LIST
-FAKE_LIST="$(mktemp "${VDE_PROJECTS_DIR:-.}/markers.XXXXXX")"
+mkdir -p "${ROOT}/.scratch"
+typeset FAKE_DIR
+FAKE_DIR="$(mktemp -d "${ROOT}/.scratch/agent-state-files.XXXXXX")"
+FAKE_LIST="${FAKE_DIR}/markers.txt"
 print -r -- $'# a comment\n\nzz-fake-private-word\nAnother Fake Marker' > "$FAKE_LIST"
 if load_private_markers "$FAKE_LIST" && (( ${#PRIVATE_MARKERS} == 2 )); then
     test_pass "C6: the marker list is loaded, comments and blank lines skipped"
@@ -226,6 +280,7 @@ else
     test_pass "C6: a missing marker list is reported, not accepted"
 fi
 command rm -f "$FAKE_LIST"
+rmdir "$FAKE_DIR"
 PRIVATE_MARKERS=("${REAL_MARKERS[@]}")
 
 for frag in "${STALE_MARKERS[@]}"; do
@@ -250,6 +305,18 @@ mutated="${GOOD} the private directory ~/.vde-security/ (or VDE_SECURITY_DIR) ho
 expect_changed "private-directory-name sample" "$GOOD" "$mutated" && \
     [[ -z "$(present_patterns "$mutated")" ]] && test_pass "C6: naming the private directory itself is allowed" || \
     test_fail "C6: naming the private directory" "flagged: $(present_patterns "$mutated")"
+
+# C7 controls: a missing, malformed, duplicated or differing snapshot line is flagged; equal dates are not.
+typeset snap_ok="State snapshot: 2026-01-02"
+expect_flag "a snapshot line is read" "2026-01-02" "$(snapshot_of "text
+${snap_ok}")"
+expect_flag "no snapshot line is flagged" "found 0" "$(snapshot_of "no marker here")"
+expect_flag "two snapshot lines are flagged" "found 2" "$(snapshot_of "${snap_ok}
+${snap_ok}")"
+expect_flag "a malformed date is flagged" "found 0" "$(snapshot_of "State snapshot: 2026-1-2")"
+expect_flag "differing dates are flagged" "different snapshot dates" "$(snapshot_problems $'a\t2026-01-02' $'b\t2026-01-03')"
+expect_flag "a bad file is named" "PROBLEM: b:" "$(snapshot_problems $'a\t2026-01-02' $'b\tPROBLEM: expected exactly one x')"
+[[ -z "$(snapshot_problems $'a\t2026-01-02' $'b\t2026-01-02')" ]] && test_pass "C6: equal snapshot dates are not flagged" || test_fail "C6: equal snapshot dates" "flagged"
 
 typeset ok_all
 ok_all="$(missing_frags "$GOOD" "${HANDOFF_FRAGS[@]}")$(present_markers "$GOOD" "private marker" "${PRIVATE_MARKERS[@]}")"

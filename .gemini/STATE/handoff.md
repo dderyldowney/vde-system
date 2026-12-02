@@ -3,6 +3,8 @@
 
 Written 2026-11-21 and refreshed 2026-12-02 (Signet #829) at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
 
+State snapshot: 2026-12-02
+
 ## 1. Start here
 
 1. Read, in order: `CLAUDE.md`, `.gemini/instructions.md`, `AGENTS.md`, `.gemini/RULES/security.md`, `.gemini/STATE/MEMORY.md`, `.gemini/STATE/session_handover.md`, then this file.
@@ -101,6 +103,7 @@ Each is a binding rule, not a suggestion. The reason is given so you can apply i
 - The unit of work is **one problem per pull request**, with as many commits as the problem needs. You must never stack pull requests: GitHub closes a pull request whose base branch `--delete-branch` removed (this closed #819); open the follow-up against `develop` after the first merge.
 - There is **no force-push**: a fix is a new commit.
 - An **approval is bound to** one pull request and one head sha. A push moves the head and voids the approval: ask again naming the new sha. Before merging, re-read the live state (head, checks, bot review) and hold while any check is pending; merge with `--match-head-commit <sha>`.
+- Pull requests merge with **merge commits only**: `gh pr merge N --merge --delete-branch --match-head-commit <sha> --subject "$SUBJECT" --body "$BODY"`. Squash and rebase are disabled in the repository settings because squash drops a branch's own commits from `develop`; every commit made during the work stays individually in `develop`. A promotion pull request (its head is `develop` or `stable`) omits `--delete-branch`: permanent branches are never deleted.
 - **The pre-push gate** certifies the full suite and the Proof of Life on the pushed tip (about 18 minutes) and every commit at a fast tier. Never shorten, cache, mock, rerun or parallelize the Proof of Life. Never stop a healthy gate; a dead or hung one may be killed, then clean up (stop Spokes, remove locks and scratch, `docker builder prune --all -f`).
 - **Rule K** (at most 3 Spokes) is this machine's tested limit: never propose raising it. **Free mixing** on `vde-net` is a design principle (`docs/governance/vde-spec.md` section 6.1): never add inter-Spoke authentication as a fix.
 - **Mandate E in practice:** write the test yourself, then one `worker` sub-agent per document (the prompt begins with the security preamble, then the testing preamble, and names the exact phrases the test requires), then verify with the test and `git diff`; the reviewer checks before every commit; sub-agents never commit.
@@ -133,7 +136,7 @@ Read this as if the agent who wrote it will never run again: nothing here depend
 - A problem that affects the feature under work is fixed in that work, whatever issue it came from.
 - An open issue that other merged work provably resolved is closed with a comment holding a per-item proof table (file and line, commit or pull request, test run), verified against the current `develop` by execution or search, never from memory. Close it through the REST API (`gh api -X PATCH repos/<owner>/<repo>/issues/N -f state=closed -f state_reason=completed`), because `gh issue edit` can fail on a Projects-classic warning.
 - Installer changes (`scripts/setup/*-init.zsh` and the shared installer helpers): run the real `bin/vde rebuild --no-cache <spoke>` for each touched Spoke, check the tools inside the image as `devuser`, and get a code review before the commit. Stubbed tests cannot prove an installer works. Never run `docker image prune -a` before those rebuilds; prune only the build cache.
-- After a green run, regenerate the baseline configs (`bin/generate-all-configs --force`) once the Proof of Life has finished (it regenerates and uninstalls fixtures itself), check `git diff`, and commit them.
+- After a green run, regenerate the baseline configs (`bin/generate-all-configs --force`) once the Proof of Life has finished (it regenerates and uninstalls fixtures itself), check `git diff`, and commit them. Check `git status` for local edits to the generated configs before regenerating (the generator with `--force` rewrites them): commit or stash your own edits first.
 - Convert `echo -e` to `print -P` in every file you touch (`print -r --` for content that may hold `%`); a sibling doing it wrong is no reason to copy it.
 - Tag a new test `@forge` unless the Proof of Life needs it; reviewers keep suggesting `@armor` and the repository rule stands. The end state is two repositories with the Armor as a submodule of the Forge; do not restructure for it yet.
 - Every test and scratch environment installs `locales` and a comma-decimal locale (for example `de_DE.UTF-8`), because locale-dependent code can only be proven where such a locale exists.

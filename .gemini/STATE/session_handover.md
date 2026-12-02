@@ -3,6 +3,8 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
+State snapshot: 2026-12-02
+
 ## Paired Update Policy
 This file is one half of a pair with [plans/session_handover_remediation.md](../../plans/session_handover_remediation.md). A change that touches either file MUST touch the other in the same PR, so accomplishments (here) and outstanding debt (there) cannot drift apart. `bin/paired_update_enforcer` (CI workflow "Paired Update Check") compares the files a PR changed against its base and fails when only one of the two changed.
 
@@ -18,7 +20,7 @@ This file is one half of a pair with [plans/session_handover_remediation.md](../
 
 ## NEXT STRIKE
 Done as of 2026-11-21: 1.5.7 released; `vde upgrade` (#679), the 1.5.7 record (#678), the state files (#681, #686), the `vde upgrade` review fixes (#684, Signet #683) and two develop -> stable rolls without a release (#682, #687). Since then (2026-11-22): the fail-closed audit and check scripts (#724, Signet #719), the security process (#738, Signet #736) and the private security directory (#739, Signet #737: the Forge creates `~/.vde-security/`, or the path in `VDE_SECURITY_DIR`, with mode 0700 through `lib/vde-security-dir`, called from the Sovereign Audit; nothing on the student install or upgrade path calls it), and the coverage job that fails when a test fails (#725, PR #743). This state refresh is Signet #740. VERIFY with `gh pr list --state merged --limit 10` before relying on this line.
-Also done since: #817 (Signet #777 step 2, 4-space indentation), #820 (Signet #818, `bin/generate_video`) and #828 (Signet #821, the test-first evidence rule, pinned by `tests/unit/test-first-commit-order.test.zsh`). No pull request is open.
+Also done since: #817 (Signet #777 step 2, 4-space indentation), #820 (Signet #818, `bin/generate_video`) and #828 (Signet #821, the test-first evidence rule, pinned by `tests/unit/test-first-commit-order.test.zsh`). No pull request is open. Signet #829 (this refresh of the agent state files, PR #831) adds the standing decisions, the working practice and the sync procedure to `.gemini/STATE/handoff.md`.
 **NEXT ACTION: #823, the standards map** (own Strike: each practice area, its industry standard, where it is wired here, any deviation). Ask the User before starting. The full order of work, the standing decisions and how these files are kept in sync with an agent's private memory are in `.gemini/STATE/handoff.md` (sections 5, 9 and 10).
 Queue, in the User's order:
 1. #823 the standards map.
@@ -40,7 +42,9 @@ Queue, in the User's order:
 - **Priority split (refinement, 2026-11-21).** FIRST the docs a new student or onboarding developer reads (README, quick start, install, getting started, commands, upgrade and rebuild guidance, inside/outside the container). SECOND the VDE-developer docs. The mythos stays COMPLETELY for the AIs and is never the voice of a human-facing doc; but the developer docs MUST explain it in plain language: why it exists, how and why it is applied, which files carry it (`.gemini/`, `CLAUDE.md`, `AGENTS.md`, the rules, skills and state), which hooks and tests pin it, and how to maintain it. Verify every path, hook, test and command named there.
 - **THE MANTRA: "Well documented, empirically tested."** It includes correct commands AND correct orderings: every command, flag, path and the order of steps is run (or traced through the code that parses it) before it is written down, and a page is done only when its steps were executed in the order printed and produced what the page says. Put the evidence in the PR (what was run, what appeared), as code PRs show RED then GREEN. A step that was never run does not go in a doc.
 
-## CURRENT PROGRAMME: USB hardware access for embedded work
+Everything below this line is HISTORY (2026-11 and earlier), kept for the record only. It is not a work queue: the current state and the order of work are in the sections above and in `.gemini/STATE/handoff.md`.
+
+## HISTORY: USB hardware access for embedded work (done)
 
 Students plug development boards into the Hub and use them from inside a Spoke.
 
