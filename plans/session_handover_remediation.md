@@ -28,6 +28,12 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 - Ownership tags (#802): PRs 3 and 4 (tag syntax per file format, then expected-owner rules).
 - Indentation (#777): step 3, the enforcement check; the last pull request on it says `Closes`.
 - Agent state files (Signet #829): refreshed to 2026-12-02; the pair is refreshed together with `.gemini/STATE/handoff.md` and `.gemini/STATE/MEMORY.md`, and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
+- Push gate and the private-word check (#834): built and in review; the gate resolves the private word list from the real home before it scrubs HOME. A fork or a fresh machine gets a loud "only the shapes" notice and is not blocked; an unusable list blocks.
+- Mantra as a binding principle (#832): "Well documented, empirically tested", stated concretely (prove the issue and the remedy, document everything, a remedy is something that works), in every file agents load, with a wiring test.
+- Stale-state report (#833): the snapshot date against the merges on `develop`, loud at session start, not a blocking gate.
+- Policing suites (#830): one loud command that runs the suites that police the tree; two standards (name no removed path anywhere; run the suites that police the files you touched).
+- A general private-information scan (its own Strike): every commit of a push range, message and diff, not only the tip.
+- A change of evidence format (its own Strike): commits and pull requests carry the behaviour story per check; the full literal output sits in the pull request in a collapsed block; the Test-first evidence wording is updated.
 
 ## Sovereign Baseline: 1.5.7 (full-suite figures below measured 2026-09-30 at commit `6308fe33`, the 1.5.6 baseline)
 - Version: 1.5.7 (The Sovereign Baseline); Proof of Life re-certified 2026-11-21, 6 of 6 scenarios, 73 of 73 steps; released as tag 1.5.7 on `main` (daffb810; code baseline `c4560371`); `stable` (read its tip with `git ls-remote origin stable`; it follows `main` after a release and may run ahead of it between releases)

@@ -4,6 +4,8 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# Hermetic: the gate exports the private word list path and the maintainer may set the require flag; this suite runs the real gate.
+vde_test_env_clear_private_list
 
 # Unit Tests: per-suite timing in the Sovereign runner (Signet #774, step 1). Timing is ALWAYS ON: no variable enables it.
 #

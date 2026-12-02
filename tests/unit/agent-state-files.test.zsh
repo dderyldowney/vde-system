@@ -4,6 +4,7 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+source "${0:A:h:h:h}/lib/vde-security-dir" || exit 1
 
 # Wiring test for the AGENT STATE FILES (issue #829). Any agent (not only Claude) must be able to continue the work from
 # the last completed action, so the state files carry the current state, the standing decisions and the traps. They are
@@ -52,8 +53,14 @@ typeset -a HANDOFF_FRAGS=(
     'sanitize'
     'merge commits only'
     'before regenerating'
-    'runs every suite under a scratch HOME'
-    'before every push of a state or documentation change'
+    'hands its path to the suites'
+    'VDE_REQUIRE_PRIVATE_MARKERS=1'
+    'classroom'
+    'VDE2'
+    '#834'
+    '#832'
+    '#833'
+    '#830'
     'Use them every session'
     'last pull request of the session'
     'Working practice in detail'
@@ -63,25 +70,36 @@ typeset -a HANDOFF_FRAGS=(
     'Read .gemini/STATE/handoff.md and start #823'
 )
 typeset -a RECORD_FRAGS=('#820' '#828' '#829')
-typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY')
-typeset -a PLAN_FRAGS=('#828' '#823')
+typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
-# publish them. They are read from a list in the private security directory when it exists, one per line. Without the
+# publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
+# from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
+# VDE_PRIVATE_MARKERS_FILE to the suites because they run under a scratch HOME (issue #834). Without the
 # list (CI, a fresh clone) only the shapes below are checked, and the run says so.
-typeset PRIVATE_MARKER_FILE="${VDE_PRIVATE_MARKERS_FILE:-${VDE_SECURITY_DIR:-${HOME}/.vde-security}/state-private-markers.txt}"
+typeset PRIVATE_MARKER_FILE="$(vde_private_markers_path)"
 typeset -a PRIVATE_MARKERS=()
-# Loads the markers of file F (blank lines and # comments skipped) into PRIVATE_MARKERS; fails when F is unreadable or empty.
+# Loads the markers of file F (empty, whitespace-only and # comment lines skipped) into PRIVATE_MARKERS; fails when F is unreadable or empty.
 load_private_markers() {
     local f="$1" line
     PRIVATE_MARKERS=()
     [[ -f "$f" && -r "$f" ]] || return 1
     for line in "${(@f)$(<"$f")}"; do
-        [[ -z "$line" || "$line" == '#'* ]] && continue
+        [[ "$line" =~ '^[[:space:]]*(#|$)' ]] && continue
         PRIVATE_MARKERS+=("$line")
     done
     (( ${#PRIVATE_MARKERS} > 0 ))
 }
-load_private_markers "$PRIVATE_MARKER_FILE" || PRIVATE_MARKERS=()
+typeset -i MARKERS_RC=0
+typeset MARKERS_REASON=""
+MARKERS_REASON="$(vde_private_markers_resolve 2>&1 >/dev/null)" || MARKERS_RC=$?
+# 0: usable list (load it); 10: no list here, not required (SKIP below); anything else: unusable or required and missing (C4 FAIL).
+typeset -i MARKERS_FAILED=0
+case "$MARKERS_RC" in
+    0) load_private_markers "$PRIVATE_MARKER_FILE" || PRIVATE_MARKERS=() ;;
+    10) PRIVATE_MARKERS=() ;;
+    *) PRIVATE_MARKERS=(); MARKERS_FAILED=1 ;;
+esac
 # Shapes that are private whatever the words around them (ERE, matched with =~): an email address, a home directory path,
 # a file inside the private security directory (the directory itself may be named), and credential shapes.
 typeset -A PRIVATE_PATTERNS=(
@@ -96,6 +114,10 @@ typeset -a STALE_MARKERS=(
     '# VDE Session Handover: 2026-11-22'
     '## CURRENT PROGRAMME:'
     '72/72 steps passing'
+    'needs no gate of its own'
+    'NEXT STRIKES QUEUE'
+    'until the gate itself enforces the words'
+    'runs every suite under a scratch HOME'
     'PR 2 (tag position by format'
 )
 
@@ -108,12 +130,20 @@ missing_frags() {
     done
 }
 
-# Prints one PROBLEM line per marker of the list that TEXT holds (case-insensitive).
+# Prints one PROBLEM line per marker of the list that TEXT holds (case-insensitive). A private marker is never echoed: its
+# line names only its 1-based position in the list (the word itself stays out of test and gate output).
 present_markers() {
     local text="${(L)1}" kind="$2" marker
+    local -i n=0
     shift 2
     for marker in "$@"; do
-        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: ${kind} present: $marker"
+        (( ++n ))
+        [[ "$text" == *"${(L)marker}"* ]] || continue
+        if [[ "$kind" == "private marker" ]]; then
+            print -r -- "PROBLEM: ${kind} present (list entry ${n})"
+        else
+            print -r -- "PROBLEM: ${kind} present: $marker"
+        fi
     done
 }
 
@@ -221,8 +251,11 @@ check_absent() {
         fi
     done
 }
-if (( ${#PRIVATE_MARKERS} == 0 )); then
-    print -r -- "[SKIP] C4 private words: no private marker list at the private security directory; only the shapes are checked"
+if (( MARKERS_FAILED )); then
+    typeset markers_text="${MARKERS_REASON//$'\n'/ }"
+    test_fail "C4" "private word list unusable: ${markers_text#\[SECURITY-DIR\] private word list unusable: }"
+elif (( ${#PRIVATE_MARKERS} == 0 )); then
+    print -r -- "[SKIP] C4 private words: no private word list on this machine; only the shapes are checked"
 fi
 check_absent C4 "private marker" "${PRIVATE_MARKERS[@]}"
 check_absent C5 "stale marker" "${STALE_MARKERS[@]}"
@@ -268,14 +301,32 @@ if load_private_markers "$FAKE_LIST" && (( ${#PRIVATE_MARKERS} == 2 )); then
 else
     test_fail "C6: marker list loading" "got ${#PRIVATE_MARKERS} markers: ${(j:|:)PRIVATE_MARKERS}"
 fi
+# A whitespace-only line or an indented comment is not a marker: a blank-looking marker would match every text with spaces.
+typeset WS_LIST="${FAKE_DIR}/markers-whitespace.txt"
+print -r -- $'zz-fake-private-word\n   \n   # indented comment\nAnother Fake Marker' > "$WS_LIST"
+if load_private_markers "$WS_LIST" && (( ${#PRIVATE_MARKERS} == 2 )); then
+    test_pass "C6: the marker list loader ignores whitespace-only lines and indented comments"
+else
+    test_fail "C6: the marker list loader ignores whitespace-only lines and indented comments" "got ${#PRIVATE_MARKERS} markers: ${(j:|:)PRIVATE_MARKERS}"
+fi
+typeset -i entry_idx=0
 for frag in "${PRIVATE_MARKERS[@]}"; do
+    (( ++entry_idx ))
     mutated="${GOOD} contact ${frag} here"
     expect_changed "private-marker '${frag}' sample" "$GOOD" "$mutated" && \
-        expect_flag "text holding a listed marker is flagged" "private marker present: ${frag}" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+        expect_flag "text holding listed marker ${entry_idx} is flagged by position" "private marker present (list entry ${entry_idx})" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
 done
 mutated="${GOOD} ZZ-FAKE-PRIVATE-WORD"
 expect_changed "upper-case private-marker sample" "$GOOD" "$mutated" && \
-    expect_flag "a private marker is found whatever its case" "private marker present: zz-fake-private-word" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+    expect_flag "a private marker is found whatever its case (entry 1)" "private marker present (list entry 1)" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+# A hit on a private marker must not echo the word: the synthetic word is entry 1, and its text must be absent from the output.
+typeset hit_out
+hit_out="$(present_markers "${GOOD} zz-fake-private-word" "private marker" "${PRIVATE_MARKERS[@]}")"
+if [[ -n "$hit_out" && "${(L)hit_out}" != *"zz-fake-private-word"* ]]; then
+    test_pass "C6: a private-marker hit does not echo the private word"
+else
+    test_fail "C6: private word not echoed" "a hit printed: ${hit_out:-<nothing>}"
+fi
 if load_private_markers "${FAKE_LIST}.missing"; then
     test_fail "C6: missing marker list" "a missing list was accepted"
 else

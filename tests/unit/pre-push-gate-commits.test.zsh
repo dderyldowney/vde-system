@@ -4,6 +4,8 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# Hermetic: the gate exports the private word list path and the maintainer may set the require flag; this suite runs the real gate in fixtures.
+vde_test_env_clear_private_list
 
 # Unit Tests: per-commit gate certification (Signet #770, revision 2026-11-26: two tiers).
 #
@@ -713,6 +715,7 @@ mkdir -p "${GT}/githooks" "${GT}/lib" "${GT}/bin" "${GT}/tests/unit" \
 [[ -f "${VDE_ROOT_DIR}/lib/vde-test-env" ]] && cp "${VDE_ROOT_DIR}/lib/vde-test-env" "${GT}/lib/"
 [[ -f "${VDE_ROOT_DIR}/lib/vde-gate-commits" ]] && cp "${VDE_ROOT_DIR}/lib/vde-gate-commits" "${GT}/lib/"
 [[ -f "${VDE_ROOT_DIR}/lib/vde-junit-timing" ]] && cp "${VDE_ROOT_DIR}/lib/vde-junit-timing" "${GT}/lib/"
+[[ -f "${VDE_ROOT_DIR}/lib/vde-security-dir" ]] && cp "${VDE_ROOT_DIR}/lib/vde-security-dir" "${GT}/lib/"
 put_stub "${GT}/bin/vde-enforce-uap.zsh" "${STEP_STUB}" audit
 put_stub "${GT}/bin/vde-gospel-audit.zsh" "${STEP_STUB}" gospel
 put_stub "${GT}/tests/run-sovereign-tests.zsh" "${SUITE_RUNNER_STUB}"
@@ -1118,7 +1121,7 @@ typeset EG_STUBS="${EG_BASE}/stubs"
 mkdir -p "${EG}/githooks" "${EG}/lib" "${EG_STUBS}" "${EG_BASE}/callerhome" \
     "${ET}/lib" "${ET}/bin" "${ET}/tests"
 cp "${VDE_ROOT_DIR}/githooks/gate-tree.zsh" "${EG}/githooks/"
-cp "${VDE_ROOT_DIR}/lib/vde-test-env" "${VDE_ROOT_DIR}/lib/vde-gate-commits" "${VDE_ROOT_DIR}/lib/vde-junit-timing" "${EG}/lib/"
+cp "${VDE_ROOT_DIR}/lib/vde-test-env" "${VDE_ROOT_DIR}/lib/vde-gate-commits" "${VDE_ROOT_DIR}/lib/vde-junit-timing" "${VDE_ROOT_DIR}/lib/vde-security-dir" "${EG}/lib/"
 put_stub "${EG_STUBS}/python3" "${PYTHON_STUB}"
 chmod +x "${EG_STUBS}/python3"
 print -rl -- '#!/usr/bin/env zsh' 'exit 0' > "${ET}/lib/vde-test-env"

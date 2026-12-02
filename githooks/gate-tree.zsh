@@ -65,6 +65,7 @@ source "${0:A:h:h}/lib/vde-gate-commits" || { echo "[ERROR] cannot load lib/vde-
 # The gate runs against its own scratch Projects base, never the caller's.
 source "${0:A:h:h}/lib/vde-test-env" || { echo "[ERROR] cannot load lib/vde-test-env"; exit 4; }
 source "${0:A:h:h}/lib/vde-junit-timing" || { echo "[ERROR] cannot load lib/vde-junit-timing"; exit 4; }
+source "${0:A:h:h}/lib/vde-security-dir" || { echo "[ERROR] cannot load lib/vde-security-dir"; exit 4; }
 vde_test_env_enter || { echo "[ERROR] cannot create a scratch Projects base"; exit 4; }
 
 # The suites run under a throwaway HOME inside the gate's scratch directory, never the caller's HOME.
@@ -81,12 +82,37 @@ mkdir -p "${_GATE_HOME}" || {
     exit 4
 }
 
+# The private word list lives under the real home, which the scrubbed suites cannot see. Resolve it here,
+# while HOME is still the caller's, and pass its path on through _gate_scrubbed. Exit codes of the resolver:
+# 0 usable (path on stdout), 10 no list on this machine (a fork or fresh machine; shapes only), 11 the list is unusable or is required and missing (reason on stderr).
+typeset _GATE_MARKERS_FILE=""
+typeset _GATE_MARKERS_ERR=""
+typeset -i _GATE_MARKERS_RC=0
+_GATE_MARKERS_FILE="$(vde_private_markers_resolve 2>"${_GATE_SCRATCH}/markers.err")" || _GATE_MARKERS_RC=$?
+_GATE_MARKERS_ERR="$(<"${_GATE_SCRATCH}/markers.err" 2>/dev/null)"
+rm -f -- "${_GATE_SCRATCH}/markers.err"
+case ${_GATE_MARKERS_RC} in
+    0) ;;
+    10)
+        print -r -- "[${_SENTINEL}] NOTICE: no private word list on this machine: the private-word check runs on only the shapes (email addresses, home paths, files in the private directory, credentials, advisory ids). Set VDE_REQUIRE_PRIVATE_MARKERS=1 on a machine that must have the list, so a missing list blocks the push."
+        ;;
+    *)
+        _GATE_MARKERS_ERR="${${(f)_GATE_MARKERS_ERR}[1]}"
+        _GATE_MARKERS_ERR="${_GATE_MARKERS_ERR#\[SECURITY-DIR\] }"
+        print -n -P "${RED}[ERROR]${RESET} "
+        print -r -- "the private word list cannot be used (${_GATE_MARKERS_ERR}). The gate could not run. Push blocked."
+        vde_test_env_leave
+        exit 4
+        ;;
+esac
+
 # _gate_scrubbed <command...>: runs a command under the scratch HOME. Git exports GIT_DIR and other
 # repository-selecting variables into a hook; the suites build their own throwaway repositories, so with
 # those variables set their git commands land in the REAL repository (Signet #656). The variables removed
-# are the single list _VDE_GATE_SCRUB, defined in lib/vde-gate-commits.
+# are the single list _VDE_GATE_SCRUB, defined in lib/vde-gate-commits. The resolved private word list path
+# is passed too, because the suites cannot see the real home; HOME itself stays the scratch HOME.
 _gate_scrubbed() {
-    env "${_VDE_GATE_SCRUB[@]}" HOME="${_GATE_HOME}" "$@"
+    env "${_VDE_GATE_SCRUB[@]}" HOME="${_GATE_HOME}" ${_GATE_MARKERS_FILE:+"VDE_PRIVATE_MARKERS_FILE=${_GATE_MARKERS_FILE}"} "$@"
 }
 
 # _gate_audit: the Sovereign Audit (Rule A). 1 = failed, 4 = could not run.
