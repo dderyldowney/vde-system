@@ -33,7 +33,8 @@ shift
 TAPE_COMMANDS="${*}"
 
 # Create a temporary tape file and always remove it, whether VHS succeeds or fails
-TEMP_TAPE=$(mktemp /tmp/vhs_XXXXXX.tape)
+# macOS mktemp needs the X's at the end of the template, and VHS reads the tape from stdin so no .tape suffix is needed; TMPDIR is honoured
+TEMP_TAPE=$(mktemp "${TMPDIR:-/tmp}/vhs_XXXXXX")
 trap 'rm -f "${TEMP_TAPE}"' EXIT
 
 # Write VHS configuration (you can customize these defaults)

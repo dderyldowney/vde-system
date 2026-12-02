@@ -26,7 +26,7 @@ check() {
 
 mkdir -p -- "${STUBBIN}"
 print -r -- '#!/usr/bin/env zsh' > "${STUBBIN}/vhs"
-print -r -- 'readlink /proc/$$/fd/0 > "${VHS_TAPE_PATH_FILE}"' >> "${STUBBIN}/vhs"
+print -r -- 'ls -A "${TMPDIR}" > "${VHS_TMP_LISTING}"' >> "${STUBBIN}/vhs"
 print -r -- 'cat > "${VHS_CAPTURE}"' >> "${STUBBIN}/vhs"
 print -r -- 'exit "${VHS_STUB_RC:-0}"' >> "${STUBBIN}/vhs"
 chmod +x "${STUBBIN}/vhs"
@@ -53,16 +53,17 @@ run_case() {
     shift
     RUN_CAPTURE="${SCRATCH}/${name}.tape"
     rm -f -- "${RUN_CAPTURE}"
+    rm -rf -- "${SCRATCH}/tmp"; mkdir -p -- "${SCRATCH}/tmp"
     RUN_OUT="$(cd "${SCRATCH}" && print -r -- "${RUN_STDIN}" | env -i HOME="${SCRATCH}" \
-        PATH="${STUBBIN}:/usr/bin:/bin" VHS_CAPTURE="${RUN_CAPTURE}" VHS_TAPE_PATH_FILE="${SCRATCH}/${name}.tapepath" "${envs[@]}" \
+        PATH="${STUBBIN}:/usr/bin:/bin" VHS_CAPTURE="${RUN_CAPTURE}" TMPDIR="${SCRATCH}/tmp" VHS_TMP_LISTING="${SCRATCH}/${name}.tmplist" "${envs[@]}" \
         "${ZSHBIN}" "${ROOT}/bin/generate_video" "$@" 2>&1)"
     RUN_RC=$?
 }
 
-# file_gone PATH: succeeds only when PATH does not exist.
-file_gone() { [[ ! -e "$1" ]]; }
-typeset SELF="${0:A}"
-check "control: file_gone fails for a file that exists" '! file_gone "${SELF}"'
+# dir_empty DIR: succeeds only when DIR exists and has no entries.
+dir_empty() { [[ -d "$1" && -z "$(ls -A "$1")" ]]; }
+mkdir -p -- "${SCRATCH}/nonempty"; print -r -- x > "${SCRATCH}/nonempty/f"
+check "control: dir_empty fails on a directory with a file" '! dir_empty "${SCRATCH}/nonempty"'
 
 # Negative control: a tape without the shell setting must make the helper fail.
 print -r -- 'Output "x.gif"' > "${SCRATCH}/bad.tape"
@@ -94,6 +95,7 @@ check "G2: prints Success!" '[[ "${RUN_OUT}" == *"Success!"* ]]'
 check "G2: tape has the Output line" 'grep -qxF "Output \"out.gif\"" "${RUN_CAPTURE}"'
 check "G2: tape sets the shell before the first Type" 'tape_sets_shell_first "${RUN_CAPTURE}"'
 check "G2: tape contains Type 'ls'" 'grep -qF "Type '\''ls'\''" "${RUN_CAPTURE}"'
+check "G2: TMPDIR is empty after a successful run" 'dir_empty "${SCRATCH}/tmp"'
 check "G2: tape contains Enter" 'grep -qx " *Enter" "${RUN_CAPTURE}"'
 
 # G3: the font is always set; the default is DejaVu Sans Mono
@@ -103,12 +105,10 @@ check "G3: VDE_VIDEO_FONT overrides the font" 'grep -qxF '\''Set FontFamily "Lib
 
 # G4: vhs failure propagates and no temp tape is left behind
 run_case g4 VHS_STUB_RC=3 -- out.gif "Enter;"
-typeset G4_TAPE=""
-[[ -r "${SCRATCH}/g4.tapepath" ]] && G4_TAPE="$(<"${SCRATCH}/g4.tapepath")"
 check "G4: exit status of vhs (3) propagates" '(( RUN_RC == 3 ))'
 check "G4: prints Failed to generate video" '[[ "${RUN_OUT}" == *"Failed to generate video"* ]]'
-check "G4: the stub recorded a /tmp/vhs_ tape path" '[[ -n "${G4_TAPE}" && "${G4_TAPE}" == /tmp/vhs_* ]]'
-check "G4: that exact temp tape is gone after exit" '[[ "${G4_TAPE}" == /tmp/vhs_* ]] && file_gone "${G4_TAPE}"'
+check "G4: while vhs ran, the tape was a vhs_ file in TMPDIR" '[[ -r "${SCRATCH}/g4.tmplist" ]] && grep -q "^vhs_" "${SCRATCH}/g4.tmplist"'
+check "G4: TMPDIR is empty after exit" 'dir_empty "${SCRATCH}/tmp"'
 
 # G5: commands from stdin
 RUN_STDIN="Type 'x'"
