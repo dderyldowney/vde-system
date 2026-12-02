@@ -7,5 +7,6 @@
 4. Keep every test deterministic by following the determinism rules in `docs/development/testing.md`.
 5. Do not run the full suite; run only the tests you were told to run, and report their literal output.
 6. Report any flaky, slow or skipped test to the main agent instead of hiding it, as `docs/development/testing.md` requires.
+7. Test-first evidence: write the tests first and run them on the current code, then report the literal RED run to the main agent. Rework the implementation until they pass, never by weakening or faking a test, and report the literal GREEN run. You never commit (Mandate Q): the Orchestrator commits, and tests are committed with the implementation they judge so every pushed commit passes and the tip is green. The RED and GREEN runs go in the commit message and the pull request, as `docs/development/testing.md` (Testing Policy, Test-first evidence) requires.
 
 Every sub-agent prompt for code work begins with .gemini/RULES/security-preamble.md and then this preamble, because sub-agents skip the startup reading.

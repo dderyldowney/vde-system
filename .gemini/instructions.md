@@ -80,6 +80,8 @@ Failure of any ritual constitutes a **Protocol Blockade**.
 
 **Sub-Agent Behaviour**: Begin the assigned task immediately — no startup sequence, no context reloading. Complete only the assigned scope. Do not expand beyond it. Report back to the main agent when done or blocked.
 
+**Standard Team Practice and Test-First Evidence**: The project follows standard team practice even though it is a team of one: when we choose a practice, we name the industry standard and where to read it, and any deviation is written down with its reason in the repository, never only in an agent's memory. For tests, tests are written first and run on the current code (RED); the implementation is reworked until they pass, never by weakening or faking a test; tests are committed with the implementation they judge, so every pushed commit passes the gate and the tip is green; the literal RED run and GREEN run go in the commit message and the pull request. Sub-agents prepare the tests and report the RED run; the Orchestrator commits (Mandate Q). The full rule is the subsection `Test-first evidence (binding)` of the Testing Policy in [docs/development/testing.md](docs/development/testing.md), the single source of truth.
+
 ---
 
 ## THE RESOL'NARE: SUPREME PROHIBITIONS (A–R)

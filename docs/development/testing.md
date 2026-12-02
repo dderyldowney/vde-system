@@ -95,6 +95,23 @@ The full suite and the Proof of Life run at the push are the certification. Do n
 
 An independent review must pass before a commit. The review checklist is Implemented as the Testing Policy step in the reviewer skill (`.gemini/SKILLS/reviewer.md`). A reviewer applies that step; no tool checks that the review took place.
 
+### Test-first evidence (binding)
+
+This is standard test-driven development (Kent Beck, *Test-Driven Development: By Example*). The tests are written first and run on the current code, and that run must fail (RED). The implementation is then reworked until the same tests pass (GREEN). A test is never weakened or faked to reach GREEN.
+
+The commit history follows what `git bisect` needs:
+
+- The rule: tests are committed with the implementation they judge, so every pushed commit passes the gate and stays bisectable, and the tip is green.
+- The literal RED run (from the current code) and the literal GREEN run (on the committed implementation) are recorded in the commit message and in the pull request.
+
+Why the history matters: the tests are the specification, stating what is wanted and how the code is judged, including that it works. The history is the provenance: a diagnostic trace or a security audit can follow code back to the commits and tests that introduced it.
+
+The unit of work is one problem, one problem domain per pull request. A problem may take as many commits as it takes. Merges use a merge commit, so every commit made during the work stays individually in `develop`.
+
+The project follows standard team practice even as a small team. When it chooses an industry standard, it names that standard. Every deviation from standard practice is written down with its reason.
+
+The reviewer skill blocks a change whose commit message or pull request lacks the RED run or the GREEN run. No tool checks commit contents yet, so today this is enforced by review only.
+
 ### Which layer enforces which rule
 
 | Rule | Enforced by | Status |
@@ -119,6 +136,7 @@ An independent review must pass before a commit. The review checklist is Impleme
 | Style (4-space indentation) conformance | Not yet in the tooling | Planned (#777) |
 | Coverage minimum ratchet | Not yet in the tooling | Planned (#782) |
 | Reviewer checklist (Testing Policy step in the reviewer skill) | `.gemini/SKILLS/reviewer.md` | Implemented |
+| Test-first evidence in commits and pull requests (rule wording in every document agents load) | `docs/development/testing.md`, `.gemini/instructions.md`, `AGENTS.md`, `.gemini/RULES/testing.md`, `.gemini/RULES/testing-preamble.md`, the reviewer, coder and tester skills, and `tests/unit/test-first-commit-order.test.zsh` | Implemented |
 | Pull request evidence check (RED and GREEN output in the body) | `bin/vde-check-pr-evidence.zsh` and `.github/workflows/pr-evidence.yml` (the workflow's check is a job that runs on every pull request; making it a required check is a repository setting outside the code) | Implemented |
 
 ### Policy numbers
