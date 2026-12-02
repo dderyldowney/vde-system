@@ -38,15 +38,32 @@ vde_private_markers_path() {
 }
 
 # vde_private_markers_resolve: prints the list path on stdout and returns 0 when the list is usable
-# (a readable regular file holding at least one marker line).
-# Return codes: 0 = usable; 10 = nothing to enforce (no override and the private directory does not
-# exist, as on a fork or in CI); 11 = unusable (one "[SECURITY-DIR] private word list unusable:
-# <reason>" line on stderr, nothing on stdout). The reason never names the path or the list content.
+# (a regular file, readable, holding at least one marker line). The list is VDE_PRIVATE_MARKERS_FILE
+# when that is set, else the default list in the private directory.
+# Return codes:
+#   0  = usable: the path is printed on stdout.
+#   10 = absent and not required (nothing there, not even a dangling link; no override and
+#        VDE_REQUIRE_PRIVATE_MARKERS is not 1): nothing is printed, nothing is enforced (a fork or a
+#        fresh machine checks the shapes only). The private directory's existence does not matter.
+#   11 = unusable, or absent while required (an explicit override, or VDE_REQUIRE_PRIVATE_MARKERS=1).
+#        One "[SECURITY-DIR] private word list unusable: <reason>" line goes to stderr, nothing to
+#        stdout. The reason is one of: missing, not a regular file, unreadable, no marker in it.
+#        The reason never names the path or the list content.
+# VDE_REQUIRE_PRIVATE_MARKERS=1 is the maintainer's opt-in to make an absent list a block (11).
 vde_private_markers_resolve() {
-    local list reason=""
-    list="$(vde_private_markers_path)"
-    if [[ ! -e "${list}" ]]; then
-        reason="missing"
+    local list reason="" explicit=0
+    if [[ -n "${VDE_PRIVATE_MARKERS_FILE}" ]]; then
+        list="${VDE_PRIVATE_MARKERS_FILE}"
+        explicit=1
+    else
+        list="$(vde_private_markers_path)"
+    fi
+    if [[ ! -e "${list}" && ! -L "${list}" ]]; then
+        if (( explicit )) || [[ "${VDE_REQUIRE_PRIVATE_MARKERS}" == 1 ]]; then
+            reason="missing"
+        else
+            return 10
+        fi
     elif [[ ! -f "${list}" ]]; then
         reason="not a regular file"
     elif [[ ! -r "${list}" ]]; then
@@ -57,9 +74,6 @@ vde_private_markers_resolve() {
     if [[ -z "${reason}" ]]; then
         print -r -- "${list}"
         return 0
-    fi
-    if [[ -z "${VDE_PRIVATE_MARKERS_FILE}" && ! -d "$(vde_security_dir_path)" ]]; then
-        return 10
     fi
     print -u2 -r -- "[SECURITY-DIR] private word list unusable: ${reason}"
     return 11

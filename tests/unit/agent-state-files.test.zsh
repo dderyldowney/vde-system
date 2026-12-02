@@ -111,12 +111,20 @@ missing_frags() {
     done
 }
 
-# Prints one PROBLEM line per marker of the list that TEXT holds (case-insensitive).
+# Prints one PROBLEM line per marker of the list that TEXT holds (case-insensitive). A private marker is never echoed: its
+# line names only its 1-based position in the list (the word itself stays out of test and gate output).
 present_markers() {
     local text="${(L)1}" kind="$2" marker
+    local -i n=0
     shift 2
     for marker in "$@"; do
-        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: ${kind} present: $marker"
+        (( ++n ))
+        [[ "$text" == *"${(L)marker}"* ]] || continue
+        if [[ "$kind" == "private marker" ]]; then
+            print -r -- "PROBLEM: ${kind} present (list entry ${n})"
+        else
+            print -r -- "PROBLEM: ${kind} present: $marker"
+        fi
     done
 }
 
@@ -271,14 +279,24 @@ if load_private_markers "$FAKE_LIST" && (( ${#PRIVATE_MARKERS} == 2 )); then
 else
     test_fail "C6: marker list loading" "got ${#PRIVATE_MARKERS} markers: ${(j:|:)PRIVATE_MARKERS}"
 fi
+typeset -i entry_idx=0
 for frag in "${PRIVATE_MARKERS[@]}"; do
+    (( ++entry_idx ))
     mutated="${GOOD} contact ${frag} here"
     expect_changed "private-marker '${frag}' sample" "$GOOD" "$mutated" && \
-        expect_flag "text holding a listed marker is flagged" "private marker present: ${frag}" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+        expect_flag "text holding listed marker ${entry_idx} is flagged by position" "private marker present (list entry ${entry_idx})" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
 done
 mutated="${GOOD} ZZ-FAKE-PRIVATE-WORD"
 expect_changed "upper-case private-marker sample" "$GOOD" "$mutated" && \
-    expect_flag "a private marker is found whatever its case" "private marker present: zz-fake-private-word" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+    expect_flag "a private marker is found whatever its case (entry 1)" "private marker present (list entry 1)" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+# A hit on a private marker must not echo the word: the synthetic word is entry 1, and its text must be absent from the output.
+typeset hit_out
+hit_out="$(present_markers "${GOOD} zz-fake-private-word" "private marker" "${PRIVATE_MARKERS[@]}")"
+if [[ -n "$hit_out" && "${(L)hit_out}" != *"zz-fake-private-word"* ]]; then
+    test_pass "C6: a private-marker hit does not echo the private word"
+else
+    test_fail "C6: private word not echoed" "a hit printed: ${hit_out:-<nothing>}"
+fi
 if load_private_markers "${FAKE_LIST}.missing"; then
     test_fail "C6: missing marker list" "a missing list was accepted"
 else

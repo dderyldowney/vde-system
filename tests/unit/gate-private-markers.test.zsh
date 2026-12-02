@@ -11,12 +11,14 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 # hands its path to the suites; the scrub itself stays.
 #
 # Cases:
-#   R1-R6  lib/vde-security-dir: vde_private_markers_resolve prints the list path and returns 0 when the list is usable;
+#   R1-R8  lib/vde-security-dir: vde_private_markers_resolve prints the list path and returns 0 when the list is usable;
 #          10 when the private directory does not exist (a fork, CI: shapes only); 11 when the directory exists but the
 #          list is missing, empty (comments only) or unreadable; an explicit VDE_PRIVATE_MARKERS_FILE that is unusable is
 #          also 11 (an explicit request fails closed).
 #   G1-G2  the real gate-tree hands the suites VDE_PRIVATE_MARKERS_FILE while their HOME stays the scratch HOME.
-#   G3-G5  a missing, empty or unreadable list in an existing private directory blocks the push (rc 4), loudly, and no
+#   G3     a MISSING list is a loud notice (shapes only), never a block: a fork or fresh machine must keep working; with
+#          VDE_REQUIRE_PRIVATE_MARKERS=1 (the maintainer's setting) a missing list blocks.
+#   G4-G5  an empty or unreadable list blocks the push (rc 4), loudly, and no
 #          suite runs.
 #   G6     no private directory: the gate goes on, says loudly that only the shapes are checked, and the suite sees no list.
 #   G7     end to end: the real agent-state-files suite under the real gate FAILS (rc 3) when a state file holds a word
@@ -74,31 +76,37 @@ mk_secdir() {
 }
 typeset GOODLIST=$'# synthetic list\nzz-planted-private-word'
 
-if (( have_resolver )); then
-    typeset d out rc
-    d="$(mk_secdir r1 "$GOODLIST")"
-    out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve)"; rc=$?
-    [[ $rc -eq 0 && "$out" == "${d}/state-private-markers.txt" ]]; verdict "R1 a usable list: rc 0 and its path" $? "rc ${rc}, out [${out}]"
-    out="$(VDE_SECURITY_DIR="${BASE}/no-such-dir" vde_private_markers_resolve 2>&1)"; rc=$?
-    [[ $rc -eq 10 ]]; verdict "R2 no private directory: rc 10" $? "rc ${rc}, out [${out}]"
-    d="$(mk_secdir r3 NONE)"
+# No "if the resolver exists" guard: with the resolver missing these cases must FAIL (rc 127), so each is shown failing first.
+typeset d out rc
+d="$(mk_secdir r1 "$GOODLIST")"
+out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve)"; rc=$?
+[[ $rc -eq 0 && "$out" == "${d}/state-private-markers.txt" ]]; verdict "R1 a usable list: rc 0 and its path" $? "rc ${rc}, out [${out}]"
+out="$(VDE_SECURITY_DIR="${BASE}/no-such-dir" vde_private_markers_resolve 2>&1)"; rc=$?
+[[ $rc -eq 10 ]]; verdict "R2 no private directory: rc 10" $? "rc ${rc}, out [${out}]"
+d="$(mk_secdir r3 NONE)"
+out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve 2>&1)"; rc=$?
+[[ $rc -eq 10 ]]; verdict "R3 directory without a list: rc 10 (a fork or fresh machine, shapes only)" $? "rc ${rc}, out [${out}]"
+out="$(VDE_REQUIRE_PRIVATE_MARKERS=1 VDE_SECURITY_DIR="$d" vde_private_markers_resolve 2>&1)"; rc=$?
+[[ $rc -eq 11 && "$out" == *"unusable: missing"* ]]; verdict "R3b the same, with VDE_REQUIRE_PRIVATE_MARKERS=1: rc 11, reason missing (the maintainer's setting fails closed)" $? "rc ${rc}, out [${out}]"
+d="$(mk_secdir r4 $'# only a comment\n\n')"
+out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve 2>&1)"; rc=$?
+[[ $rc -eq 11 && "$out" == *"unusable: no marker in it"* ]]; verdict "R4 a list with no marker: rc 11, reason no marker in it" $? "rc ${rc}, out [${out}]"
+if (( EUID == 0 )); then
+    test_skip "R5 an unreadable list cannot be shown as root"
+else
+    d="$(mk_secdir r5 "$GOODLIST")"
+    chmod 000 "${d}/state-private-markers.txt"
     out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve 2>&1)"; rc=$?
-    [[ $rc -eq 11 ]]; verdict "R3 directory without a list: rc 11" $? "rc ${rc}, out [${out}]"
-    d="$(mk_secdir r4 $'# only a comment\n\n')"
-    out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve 2>&1)"; rc=$?
-    [[ $rc -eq 11 ]]; verdict "R4 a list with no marker: rc 11" $? "rc ${rc}, out [${out}]"
-    if (( EUID == 0 )); then
-        test_skip "R5 an unreadable list cannot be shown as root"
-    else
-        d="$(mk_secdir r5 "$GOODLIST")"
-        chmod 000 "${d}/state-private-markers.txt"
-        out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve 2>&1)"; rc=$?
-        chmod 600 "${d}/state-private-markers.txt"
-        [[ $rc -eq 11 ]]; verdict "R5 an unreadable list: rc 11" $? "rc ${rc}, out [${out}]"
-    fi
-    out="$(VDE_PRIVATE_MARKERS_FILE="${BASE}/missing-explicit.txt" VDE_SECURITY_DIR="$(mk_secdir r6 "$GOODLIST")" vde_private_markers_resolve 2>&1)"; rc=$?
-    [[ $rc -eq 11 ]]; verdict "R6 an explicit file that is unusable: rc 11 (fails closed)" $? "rc ${rc}, out [${out}]"
+    chmod 600 "${d}/state-private-markers.txt"
+    [[ $rc -eq 11 && "$out" == *"unusable: unreadable"* ]]; verdict "R5 an unreadable list: rc 11, reason unreadable" $? "rc ${rc}, out [${out}]"
 fi
+out="$(VDE_PRIVATE_MARKERS_FILE="${BASE}/missing-explicit.txt" VDE_SECURITY_DIR="$(mk_secdir r6 "$GOODLIST")" vde_private_markers_resolve 2>&1)"; rc=$?
+[[ $rc -eq 11 && "$out" == *"unusable: missing"* ]]; verdict "R6 an explicit file that is missing: rc 11, reason missing (an explicit request fails closed)" $? "rc ${rc}, out [${out}]"
+d="$(mk_secdir r7 NONE)"; mkdir -p "${d}/state-private-markers.txt"
+out="$(VDE_SECURITY_DIR="$d" vde_private_markers_resolve 2>&1)"; rc=$?
+[[ $rc -eq 11 && "$out" == *"unusable: not a regular file"* ]]; verdict "R7 a directory in place of the list: rc 11, reason not a regular file" $? "rc ${rc}, out [${out}]"
+out="$(VDE_SECURITY_DIR="$(mk_secdir r8 "$GOODLIST")" vde_private_markers_resolve 2>&1 >/dev/null)"
+[[ "$out" != *zz-planted-private-word* ]]; verdict "R8 the resolver never prints the list content" $? "stderr: [${out}]"
 
 # ---------------------------------------------------------------------------------------------------- the real gate
 typeset GT="${BASE}/repo" GSTATE="${BASE}/state" CALLERHOME="${BASE}/callerhome" GT_STUBS="${BASE}/stubs"
@@ -183,16 +191,24 @@ probe_has "markers=${list1}"; verdict "G1 the suite sees VDE_PRIVATE_MARKERS_FIL
 probe_has "lines=1"; verdict "G2 the suite can read the list (1 marker)" $? "probe log: $(<"${GSTATE}/probe.log")"
 ! probe_has "home=${CALLERHOME}"; verdict "G2 the suite's HOME is NOT the caller's HOME (the scrub stays)" $? "probe log: $(<"${GSTATE}/probe.log")"
 
-# G3-G5: the directory exists but the list is not usable: block, loudly, run nothing.
-test_start "G3: the private directory exists but has no list: the push is blocked"
+# G3: a MISSING list in an existing private directory (a fork, a fresh machine after the audit created the directory):
+# a loud notice and the push goes on. With VDE_REQUIRE_PRIVATE_MARKERS=1 (the maintainer's setting) it blocks.
+test_start "G3: the private directory exists but has no list: loud notice, the push goes on"
 caller_private NONE >/dev/null
 new_commit probe.test.zsh g3
 gate_run
-[[ $GATE_RC -eq 4 ]]; verdict "G3 rc 4 (the gate could not run)" $? "rc ${GATE_RC}: ${GATE_OUT[1,400]}"
-[[ "$GATE_OUT" == *"private word list"* ]]; verdict "G3 the message names the private word list" $? "output: ${GATE_OUT[1,400]}"
-[[ ! -s "${GSTATE}/probe.log" ]]; verdict "G3 no suite ran" $? "probe log: $(<"${GSTATE}/probe.log")"
+[[ $GATE_RC -eq 0 ]]; verdict "G3 rc 0 (a fork or fresh machine is not blocked)" $? "rc ${GATE_RC}: ${GATE_OUT[1,400]}"
+[[ "$GATE_OUT" == *"only the shapes"* ]]; verdict "G3 the output says only the shapes are checked" $? "output: ${GATE_OUT[1,500]}"
+probe_has "markers=unset"; verdict "G3 the suite sees no list" $? "probe log: $(<"${GSTATE}/probe.log")"
 
-test_start "G4: the list holds no marker (comments only): the push is blocked"
+test_start "G3b: the same machine with VDE_REQUIRE_PRIVATE_MARKERS=1: the push is blocked"
+new_commit probe.test.zsh g3b
+gate_run VDE_REQUIRE_PRIVATE_MARKERS=1
+[[ $GATE_RC -eq 4 ]]; verdict "G3b rc 4 (the gate could not run)" $? "rc ${GATE_RC}: ${GATE_OUT[1,400]}"
+[[ "$GATE_OUT" == *"private word list"* ]]; verdict "G3b the message names the private word list" $? "output: ${GATE_OUT[1,400]}"
+[[ ! -s "${GSTATE}/probe.log" ]]; verdict "G3b no suite ran" $? "probe log: $(<"${GSTATE}/probe.log")"
+
+test_start "G4: the list holds no marker (comments only): the push is blocked (no variable needed)"
 caller_private $'# only a comment\n' >/dev/null
 new_commit probe.test.zsh g4
 gate_run
@@ -232,7 +248,22 @@ new_commit agent-state-files.test.zsh g7-planted
 gate_run
 [[ $GATE_RC -eq 3 ]]; verdict "G7 a planted listed word: the gate fails (rc 3)" $? "rc ${GATE_RC}: ${GATE_OUT[1,600]}"
 [[ "$GATE_OUT" == *"agent-state-files.test.zsh"* && "$GATE_OUT" == *"private marker present"* ]]; verdict "G7 the output names the suite and the private marker" $? "output: ${GATE_OUT[1,800]}"
+[[ "$GATE_OUT" != *"zz-planted-private-word"* ]]; verdict "G7 the failing output does NOT echo the private word (it names the list position)" $? "output: ${GATE_OUT[1,600]}"
 [[ "$GATE_OUT" != *"[SKIP] C4 private words"* ]]; verdict "G7 the word check was NOT skipped" $? "output: ${GATE_OUT[1,500]}"
+
+# G8: the fork-blocking regression found by the fresh-eyes review: the real audit creates the private directory, so on a
+# machine without the list the SECOND push used to be blocked. The audit stub here does what the real one does.
+test_start "G8: a fresh machine: the audit creates the private directory, and the next pushes are still not blocked"
+caller_private ABSENT >/dev/null
+print -r -- $'#!/usr/bin/env zsh\nmkdir -p "${HOME}/.vde-security" && chmod 700 "${HOME}/.vde-security"\nexit 0' > "${GT}/bin/vde-enforce-uap.zsh"
+( cd "${GT}" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git commit -q -am "g8 audit that creates the directory" )
+new_commit probe.test.zsh g8-first
+gate_run
+[[ $GATE_RC -eq 0 && -d "${CALLERHOME}/.vde-security" ]]; verdict "G8 first push: rc 0 and the audit created the directory" $? "rc ${GATE_RC}, dir: $([[ -d ${CALLERHOME}/.vde-security ]] && print yes || print no): ${GATE_OUT[1,300]}"
+new_commit probe.test.zsh g8-second
+gate_run
+[[ $GATE_RC -eq 0 ]]; verdict "G8 second push (the directory now exists, still no list): rc 0, not blocked" $? "rc ${GATE_RC}: ${GATE_OUT[1,400]}"
+[[ "$GATE_OUT" == *"only the shapes"* ]]; verdict "G8 second push still says only the shapes are checked" $? "output: ${GATE_OUT[1,400]}"
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))

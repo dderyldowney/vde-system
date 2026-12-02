@@ -84,7 +84,7 @@ mkdir -p "${_GATE_HOME}" || {
 
 # The private word list lives under the real home, which the scrubbed suites cannot see. Resolve it here,
 # while HOME is still the caller's, and pass its path on through _gate_scrubbed. Exit codes of the resolver:
-# 0 usable (path on stdout), 10 no private directory, 11 present but unusable (reason on stderr).
+# 0 usable (path on stdout), 10 no list on this machine (a fork or fresh machine; shapes only), 11 the list is unusable or is required and missing (reason on stderr).
 typeset _GATE_MARKERS_FILE=""
 typeset _GATE_MARKERS_ERR=""
 typeset -i _GATE_MARKERS_RC=0
@@ -94,13 +94,13 @@ rm -f -- "${_GATE_SCRATCH}/markers.err"
 case ${_GATE_MARKERS_RC} in
     0) ;;
     10)
-        print -r -- "[${_SENTINEL}] NOTICE: no private security directory on this machine: the private-word check runs on only the shapes (email addresses, home paths, files in the private directory, credentials, advisory ids)."
+        print -r -- "[${_SENTINEL}] NOTICE: no private word list on this machine: the private-word check runs on only the shapes (email addresses, home paths, files in the private directory, credentials, advisory ids). Set VDE_REQUIRE_PRIVATE_MARKERS=1 on a machine that must have the list, so a missing list blocks the push."
         ;;
     *)
         _GATE_MARKERS_ERR="${${(f)_GATE_MARKERS_ERR}[1]}"
         _GATE_MARKERS_ERR="${_GATE_MARKERS_ERR#\[SECURITY-DIR\] }"
         print -n -P "${RED}[ERROR]${RESET} "
-        print -r -- "the private word list exists but cannot be used (${_GATE_MARKERS_ERR}). The gate could not run. Push blocked."
+        print -r -- "the private word list cannot be used (${_GATE_MARKERS_ERR}). The gate could not run. Push blocked."
         vde_test_env_leave
         exit 4
         ;;
