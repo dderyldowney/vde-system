@@ -1,7 +1,9 @@
-# VDE Session Handover: 2026-11-22
+# VDE Session Handover: 2026-12-02
 # @shared-law (Forge Component)
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
+
+State snapshot: 2026-12-02
 
 ## Paired Update Policy
 This file is one half of a pair with [plans/session_handover_remediation.md](../../plans/session_handover_remediation.md). A change that touches either file MUST touch the other in the same PR, so accomplishments (here) and outstanding debt (there) cannot drift apart. `bin/paired_update_enforcer` (CI workflow "Paired Update Check") compares the files a PR changed against its base and fails when only one of the two changed.
@@ -18,12 +20,13 @@ This file is one half of a pair with [plans/session_handover_remediation.md](../
 
 ## NEXT STRIKE
 Done as of 2026-11-21: 1.5.7 released; `vde upgrade` (#679), the 1.5.7 record (#678), the state files (#681, #686), the `vde upgrade` review fixes (#684, Signet #683) and two develop -> stable rolls without a release (#682, #687). Since then (2026-11-22): the fail-closed audit and check scripts (#724, Signet #719), the security process (#738, Signet #736) and the private security directory (#739, Signet #737: the Forge creates `~/.vde-security/`, or the path in `VDE_SECURITY_DIR`, with mode 0700 through `lib/vde-security-dir`, called from the Sovereign Audit; nothing on the student install or upgrade path calls it), and the coverage job that fails when a test fails (#725, PR #743). This state refresh is Signet #740. VERIFY with `gh pr list --state merged --limit 10` before relying on this line.
-**NEXT ACTION: the 1.5.8 security items** (#707-#718, #722, #723, #726, #727-#735 and #742), in the severity order the User approves. Ask the User before starting.
+Also done since: #817 (Signet #777 step 2, 4-space indentation), #820 (Signet #818, `bin/generate_video`) and #828 (Signet #821, the test-first evidence rule, pinned by `tests/unit/test-first-commit-order.test.zsh`). No pull request is open. Signet #829 (this refresh of the agent state files, PR #831) adds the standing decisions, the working practice and the sync procedure to `.gemini/STATE/handoff.md`.
+**NEXT ACTION: #823, the standards map** (own Strike: each practice area, its industry standard, where it is wired here, any deviation). Ask the User before starting. The full order of work, the standing decisions and how these files are kept in sync with an agent's private memory are in `.gemini/STATE/handoff.md` (sections 5, 9 and 10).
 Queue, in the User's order:
-1. **1.5.8, the SECURITY release** (#726, which replaced #668, plus the security-related items parked earlier, and ONLY security-related work): its own Signet, PR and release chain, with the User's approval at each outward step. Security comes BEFORE docs, even if session time is mixed. All security work follows the project security process (`docs/governance/security-process.md`, binding agent rules in `.gemini/RULES/security.md`; Signet #736). The 1.5.8 items are tracked as neutral issues (#707-#718, #722, #723, #726, #742 and the sub-issues #727-#735 of #720 and #721) with private draft advisories; #725 is done (PR #743), so the fixes have tests that can fail.
-2. **1.5.9, the docs release** (approved scope below): starts only after 1.5.8 ships; Signet first, each part its own Strike.
-3. **#671** — alias uniqueness inside the lock and stale SSH port locks (#538 items 1, 6, 7; Signet open, investigation done, no code).
-4. Then ask about #621 and #629.
+1. #823 the standards map.
+2. One pull request that conforms the community files to where the community looks for them: #824 CONTRIBUTING, #825 CODE_OF_CONDUCT.md, #826 CODEOWNERS, #827 a root CHANGELOG.md (one commit per item).
+3. #815 the threat model and #801 the scanner standard, each in its own new session (private documents; neutral issues and pull requests).
+4. #802 PRs 3 and 4, #777 step 3, #814, then the #804 umbrella. The 1.5.8 security release (strictly security-related work, details private until shipped) resumes after the security preflight passes; 1.5.9 is the docs release.
 
 ### Version plan (the User, 2026-11-21)
 **1.5.7 is the CURRENT RELEASE** (tag on `main` at daffb810). **1.5.8 = the security release** (#726, which replaced #668, plus the security-related items parked earlier; only security-related work enters it; the details stay in the issues, not here). **1.5.9 = the docs release** (the programme below; it was first planned as 1.5.8). Versions are MAJOR.MINOR.STEP, so there is no 1.5.7.x. Order: security (1.5.8) FIRST, then docs (1.5.9); the User confirmed security before docs even if session time is mixed. What is already merged stays; the 1.5.8 notes name it plainly (the `vde upgrade` command and its hardening) and headline the security items. Expect major changes to the docs in 1.5.9.
@@ -39,7 +42,9 @@ Queue, in the User's order:
 - **Priority split (refinement, 2026-11-21).** FIRST the docs a new student or onboarding developer reads (README, quick start, install, getting started, commands, upgrade and rebuild guidance, inside/outside the container). SECOND the VDE-developer docs. The mythos stays COMPLETELY for the AIs and is never the voice of a human-facing doc; but the developer docs MUST explain it in plain language: why it exists, how and why it is applied, which files carry it (`.gemini/`, `CLAUDE.md`, `AGENTS.md`, the rules, skills and state), which hooks and tests pin it, and how to maintain it. Verify every path, hook, test and command named there.
 - **THE MANTRA: "Well documented, empirically tested."** It includes correct commands AND correct orderings: every command, flag, path and the order of steps is run (or traced through the code that parses it) before it is written down, and a page is done only when its steps were executed in the order printed and produced what the page says. Put the evidence in the PR (what was run, what appeared), as code PRs show RED then GREEN. A step that was never run does not go in a doc.
 
-## CURRENT PROGRAMME: USB hardware access for embedded work
+Everything below this line is HISTORY (2026-11 and earlier), kept for the record only. It is not a work queue: the current state and the order of work are in the sections above and in `.gemini/STATE/handoff.md`.
+
+## HISTORY: USB hardware access for embedded work (done)
 
 Students plug development boards into the Hub and use them from inside a Spoke.
 

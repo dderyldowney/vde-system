@@ -1,7 +1,9 @@
 # Agent Handoff
 <!-- @shared-law (Forge Component) -->
 
-Written 2026-11-21 and refreshed 2026-11-22 (Signet #740) at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
+Written 2026-11-21 and refreshed 2026-12-02 (Signet #829) at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
+
+State snapshot: 2026-12-02
 
 ## 1. Start here
 
@@ -41,21 +43,23 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 - `.github/workflows/update-stable-alias.yml` updates `stable` to `main` on pushes to `main`. So after a release `stable` equals `main`; a roll without a release leaves `stable` ahead of `main` until the next release. (A parked workflow hardening item is queued for 1.5.8; details stay out of public state files until shipped.)
 - The Release body is built from the approved format in section 6.
 
-## 4. What happened (as of the end of this session)
+## 4. What happened (as of 2026-12-02)
 
-- **1.5.7 is released** (tag `1.5.7` on `main`, GitHub Release live), the baseline of record.
-- Merged since: `vde upgrade` (#679, Signet #676), the 1.5.7 release record (#678), the state files (#681, #686), the `vde upgrade` review fixes (#684, Signet #683), and two `develop` -> `stable` rolls without a release (#682, #687). Verify current state with `gh pr list` and `git log`.
-- `vde upgrade [--dry-run]`: finds the install from where the script lives, fetches the branch you are on, fast-forwards, refuses (changing nothing) on unsafe states, and says which image to rebuild (the base image first when something baked into `vde-base` changed). Exit statuses: 0 done, 2 bad option, 3 cannot be updated, 9 a rebuild or start is running, 13 your copy and origin disagree. Documented in `docs/reference/commands.md` and `docs/reference/scripts.md`; tests in `tests/unit/vde-upgrade.test.zsh`.
-- 2026-11-22: the fail-closed audit and check scripts (#724, Signet #719), the security process (#738, Signet #736) and the private security directory (#739, Signet #737) merged. `develop` moved past them; read the tip with `git log -1 origin/develop`.
+- **1.5.7 is released** (tag `1.5.7` on `main`, GitHub Release live), the baseline of record. `develop` has moved on; read its tip with `git log -1 origin/develop`.
+- Test infrastructure (umbrella #782, still open) is largely in place: parallel unit suites, flake rerun and history, JUnit and CI job summary, delivery-health report, and a two-tier pre-push gate. What is still planned (coverage format, SARIF output, a pinned test environment, mutation checks, the coverage ratchet) is listed with its status in the layer table of `docs/development/testing.md`.
+- The security infrastructure program (umbrella #804) is under way: the pinned security-tool installer, ownership tags on every tracked file (#802 PRs 1 and 2), and the removal of the retired-code archive directory. Its findings and plans are private by design; public text stays neutral.
+- 2026-12-01 and 2026-12-02: #817 re-indented 17 shell scripts to the 4-space standard and widened the indentation check to every tracked shell script (#777 step 2; #777 stays open for step 3); #820 fixed `bin/generate_video` (#818: records zsh, handles its arguments, cleans up); #828 stated the test-first rule in the Testing Policy and every agent instruction file and pinned it with `tests/unit/test-first-commit-order.test.zsh` (#821).
+- `vde upgrade [--dry-run]` (#679) and the earlier items are unchanged. Verify current state with `gh pr list` and `git log`.
 
-## 5. What comes next, in order
+## 5. What comes next, in order (as of 2026-12-02)
 
-**#725 is DONE in PR #743** (the Code Coverage job now fails when a test fails; `tests/ci-coverage-exclusions.txt` lists the three tests it does not run: two Docker-only integration tests and the slow git-fixture-isolation suite, which still runs in Sovereign Tests). **NEXT ACTION: the 1.5.8 security items** (#707-#718, #722, #723, #726, #727-#735, #742), in the severity order the User approves; ask the User before starting.
+No pull request is open. The order of work, which the User sets (ask before changing it):
 
-1. **1.5.8 is the SECURITY release.** Strictly security-related work only. It contains #726 (which replaced #668), the neutral issues #707-#718, #722, #723, the sub-issues #727-#735 of #720 and #721, and #725 (DONE in PR #743, so the fixes have tests that can fail). All of it follows the project security process: `docs/governance/security-process.md` and the binding agent rules in `.gemini/RULES/security.md` (Signet #736). What is already merged stays; the 1.5.8 notes name it plainly and headline the security items. Do not describe an unpatched weakness in public text, state files, PR text or the changelog until the fix has shipped; refer to it by issue number. Its own Signet, PR and release chain, with the User's approval at every outward step.
-2. **1.5.9 is the DOCS release**, and security comes first. Scope the User approved: rewrite the docs for students and for VDE developers in a plain, direct, 1970s helper-manual voice (second person, payoff first, short sentences, a verification line in every step, dry wit sparingly); remove ALL mythos from human-facing docs (it stays only in agent-facing files: `CLAUDE.md`, `AGENTS.md`, `.gemini/`); new-student and onboarding docs FIRST, VDE-developer docs SECOND, including a developer doc that explains the agent layer in plain language (why it exists, how and why it is applied, how to maintain it); every command shown must have been run, in the order printed; explain what lives inside and outside the container and how to change the Projects location at install and after (`--projects-dir`, `vde set-projects-dir`); link each doc to the code it describes; take a census of docs versus code before moving or deleting anything (the vendored zsh manual is large, and the retired-code archive was removed in #812); Hub and Spoke and the command `path-of-the-foundling` stay.
-   - **The mantra: "Well documented, empirically tested."**
-3. Later: #671 and the other open code Issues (`gh issue list`), and the parked items that are not security-related.
+1. **#823 the standards map** (its own Strike): for each practice area, the industry standard and where to read it, where it is wired here, and any deviation with its reason. First pass: commits, branching, pull requests and review, test-first evidence, versions, tags and releases. Carry into it: the planner, supervisor and rule-enforcer skills describe TDD without the commit-evidence rule.
+2. **One pull request, "conform community files to where the community looks for them"**, one commit per item: #824 CONTRIBUTING, #825 CODE_OF_CONDUCT.md, #826 CODEOWNERS, #827 a root CHANGELOG.md. "Require review from Code Owners" is a repository setting (outward): confirm with the User first.
+3. **#815 the threat model** and **#801 the scanner and vulnerability scanning standard**: each in its OWN new session. Their documents and output are private; issues and pull requests stay neutral.
+4. **#802** PRs 3 and 4 (tag syntax per file format, then expected-owner rules), **#777** step 3 (the check; the last pull request on it says `Closes`), **#814**, then the **#804** umbrella.
+5. **Roadmap:** 1.5.8 is the SECURITY release (its fixes resume only after the security preflight passes; nothing about them goes in public text before they ship), 1.5.9 the DOCS release (scope in `.gemini/STATE/session_handover.md`), 1.6.0 a major refactor, 1.6.x the rest, then VDE2, a complete rewrite in Rust with VDE1 as the reference and test oracle. Conforming to industry standards is a primary goal.
 
 ## 6. Release notes format (approved, standing)
 
@@ -80,8 +84,84 @@ Marketing-style hero and headline; "What's new" as short benefit blocks in secon
 - A sub-agent's output is not a commit: review every diff yourself.
 - Running an integration test by hand (tests/integration/jupyterlab-spoke, tech-stack-empirical) ignites real Spokes and the latter runs `vde stop all -f`: stop any Spoke you started afterwards, or the next Proof of Life fails Rule K (3 Spokes max).
 
+- A test that resets its own failure counter to keep a control quiet swallows the failure (the run printed a `[FAIL]` and still exited 0): run the inner call in `$(...)` and check its status instead. `${var## #}` does not trim whitespace in a script without `extendedglob`: use `${var//[[:space:]]/}`. `typeset -A` arrays do not keep order: do not depend on it.
+- Editing a pull request body re-triggers `pr-evidence` and cancels the older run: before a merge, read the LATEST `pr-evidence` run (`gh run list --workflow pr-evidence.yml --branch <branch>`); a CANCELLED row can be a superseded run. `gh pr edit` can fail on a Projects-classic warning: use `gh api -X PATCH repos/<owner>/<repo>/pulls/N -F body=@file`. Split compound `gh api ... --jq` commands into simple `gh pr view --json ... --jq` calls if the permission layer denies them.
+- `git commit -F <file>` carries a long message; the pre-commit hook runs the Universal Script Parity check. A pushed commit message cannot be rewritten (no force-push), so write the RED and GREEN output into it in full the first time.
+- A path that was removed from the repository must not be named in ANY tracked file, including these state files (a unit test fails the push): describe the removal in words ("the retired-code archive directory") without writing the path. Before a push, run the unit suites that police the files you touched, not only the ones you think relate: the full gate found this one, and a failed gate costs about 18 minutes.
+- A worker's "blocker" can be timing (it checked a file another worker had not finished). Verify every worker claim with the test and `git diff`.
+
 ## 8. Parked, not yet Issues
 
 Needs the User's approval to file. Security-related parked items (queued for 1.5.8 alongside `#726`) are kept out of public state files until fixed; refer to them by issue number once filed. Non-security parked items include minor CLI and script follow-ups (`vde upgrade` retry rebuild guidance, `bin/add-vm-type` quiet-flag forwarding, `bin/cleanup-ports` counter arithmetic under `set -e`, and other non-security backlog items deferred past 1.5.8/1.5.9).
+
+## 9. Standing decisions (the User's rulings, 2026-11 to 2026-12)
+
+Each is a binding rule, not a suggestion. The reason is given so you can apply it to a case this file does not name.
+
+- **Follow standard team practice**, even as a team of one. When we choose a practice, name the industry standard and where to read it; write every deviation down with its reason, in the repository (the rules must be readable by students and new developers, not only in an agent's memory). The standards map (#823) collects them.
+- **Test-first evidence.** Tests are written first and run on the current code (RED); the implementation is reworked until they pass, never by weakening or faking a test; tests are committed with the implementation they judge, so every pushed commit passes the gate (bisectable) and the tip is green; the full literal RED and GREEN runs go in the commit message AND the pull request. Why: the tests are the specification, and the history is the provenance for tracing and security audits. Source of truth: the subsection `Test-first evidence (binding)` in `docs/development/testing.md`.
+- The unit of work is **one problem per pull request**, with as many commits as the problem needs. You must never stack pull requests: GitHub closes a pull request whose base branch `--delete-branch` removed (this closed #819); open the follow-up against `develop` after the first merge.
+- There is **no force-push**: a fix is a new commit.
+- An **approval is bound to** one pull request and one head sha. A push moves the head and voids the approval: ask again naming the new sha. Before merging, re-read the live state (head, checks, bot review) and hold while any check is pending; merge with `--match-head-commit <sha>`.
+- Pull requests merge with **merge commits only**: `gh pr merge N --merge --delete-branch --match-head-commit <sha> --subject "$SUBJECT" --body "$BODY"`. Squash and rebase are disabled in the repository settings because squash drops a branch's own commits from `develop`; every commit made during the work stays individually in `develop`. A promotion pull request (its head is `develop` or `stable`) omits `--delete-branch`: permanent branches are never deleted.
+- **The pre-push gate** certifies the full suite and the Proof of Life on the pushed tip (about 18 minutes) and every commit at a fast tier. Never shorten, cache, mock, rerun or parallelize the Proof of Life. Never stop a healthy gate; a dead or hung one may be killed, then clean up (stop Spokes, remove locks and scratch, `docker builder prune --all -f`).
+- **Rule K** (at most 3 Spokes) is this machine's tested limit: never propose raising it. **Free mixing** on `vde-net` is a design principle (`docs/governance/vde-spec.md` section 6.1): never add inter-Spoke authentication as a fix.
+- **Mandate E in practice:** write the test yourself, then one `worker` sub-agent per document (the prompt begins with the security preamble, then the testing preamble, and names the exact phrases the test requires), then verify with the test and `git diff`; the reviewer checks before every commit; sub-agents never commit.
+- **Style:** zsh only, 4-space indentation, `print -P` / `print -r --` (never `echo -e`), no `sleep` (use `zselect`), scratch under `<root>/.scratch/` (untracked, never `/tmp`). In human-facing docs at 1.5.9 say "Toolset" for the Armor.
+- **Security is a Forge-only, private program** (umbrella #804): tools, scans, models and findings live in the private directory; public text stays neutral (NO AID TO THE ENEMY). The preflight must pass before the 1.5.8 fixes resume.
+- **Working with the User:** plain words, no jargon (explain a term the first time); start each reply with one line saying what, if anything, waits on the User; end a turn with a short recap (done, waiting on you, next); ask one question at a time with a recommendation; park side findings instead of filing issues unasked.
+- **Review bots (Sourcery):** read the review for disclosure first, then fix each finding with a named commit or decline it with evidence, reply on every thread. A reasoned decline is accepted and remembered by the bot.
+
+## 10. Keeping this file in sync with an agent's private memory (sanitized)
+
+Some agents keep a private memory outside the repository. This repository is public, so the flow into these files is one-way and filtered:
+
+1. **Classify** every memory item. Public-safe (the current state, a standing rule or decision, a trap, the order of work) belongs in the state files. Private (anything personal about a person, contact details, credentials, paths into a person's home directory, the file names or contents of the private security directory, advisory ids, any detail of an unfixed weakness) is never copied. When unsure, it stays private.
+2. **Sanitize by rewriting**, not by pasting: state the rule or fact in neutral words, refer to issues and pull requests by number, and name the private directory only as a directory.
+3. **Refresh through a normal Strike** (issue, branch, pull request, review) at the end of a work session or when a standing decision changes. The four state files change together: this file, `.gemini/STATE/MEMORY.md`, `.gemini/STATE/session_handover.md` and `plans/session_handover_remediation.md` (the pair rule).
+4. **A mechanism checks it**, not vigilance: `tests/unit/agent-state-files.test.zsh` fails when required content is missing, when a private word appears, and when a private shape appears (an email address, a home path, a file inside the private directory, a credential). A new kind of private detail adds its pattern to that test first, shown failing, before any file is changed. The private WORDS themselves (personal details, names of private files) are never written in the repository, not even in that test: they sit in a list inside the private security directory, which the test reads when it exists (without it only the shapes are checked and the run says so). The push gate runs every suite under a scratch HOME, so it does not see that list either: until the gate itself enforces the words (issue #834), the word check runs only when you run the test by hand with the list present. Add a new private word to that list, never to a public file, and never quote the list in a commit message or a pull request. Therefore, before every push of a state or documentation change, run `zsh tests/unit/agent-state-files.test.zsh` by hand with the list present (it must print no SKIP line), and scan the commit message and the staged diff against the list and the private shapes, printing counts only: the expected result is 0 word hits.
+5. **Never the other way automatically.** Nothing from the repository is imported into a private memory without being read; the memory keeps pointers to these files instead of copies, so the two cannot drift apart.
+6. **Use them every session.** Read these files at the start of every session: they are the source of truth for the state and the standing decisions. An agent's private next-session prompt only points to them and must not hold anything public-safe that is missing here. Refresh them at the end of a session, and after any Strike that changes the order of work or a standing decision; bundle the refresh into the last pull request of the session so it needs no gate of its own. A fact found wrong is corrected in the pull request that found it. A refresh that was skipped is a defect to report, not a thing to leave for later.
+
+## 11. Working practice in detail (what experience taught, so you need not relearn it)
+
+Read this as if the agent who wrote it will never run again: nothing here depends on anyone's private memory.
+
+**Before a merge**
+- Read the pull request's Files Changed (`gh pr diff`, `gh pr view --json files`) and confirm every hunk is intended. Never port a document by whole-file checkout from an old branch (it silently reverted newer work once); apply targeted edits.
+- Multi-pull-request items: every pull request except the one that merges LAST says `Refs #N`; the last says `Closes dderyldowney/vde-system#N` (full cross-repo reference). After the merge, verify the issue really closed.
+- Verify, never assume: before saying a mandate is enforced, read the actual check and show it failing on a violating fixture. Report any gap between a written rule and its mechanism at once and prominently.
+
+**While working**
+- A problem that affects the feature under work is fixed in that work, whatever issue it came from.
+- An open issue that other merged work provably resolved is closed with a comment holding a per-item proof table (file and line, commit or pull request, test run), verified against the current `develop` by execution or search, never from memory. Close it through the REST API (`gh api -X PATCH repos/<owner>/<repo>/issues/N -f state=closed -f state_reason=completed`), because `gh issue edit` can fail on a Projects-classic warning.
+- Installer changes (`scripts/setup/*-init.zsh` and the shared installer helpers): run the real `bin/vde rebuild --no-cache <spoke>` for each touched Spoke, check the tools inside the image as `devuser`, and get a code review before the commit. Stubbed tests cannot prove an installer works. Never run `docker image prune -a` before those rebuilds; prune only the build cache.
+- After a green run, regenerate the baseline configs (`bin/generate-all-configs --force`) once the Proof of Life has finished (it regenerates and uninstalls fixtures itself), check `git diff`, and commit them. Check `git status` for local edits to the generated configs before regenerating (the generator with `--force` rewrites them): commit or stash your own edits first.
+- Convert `echo -e` to `print -P` in every file you touch (`print -r --` for content that may hold `%`); a sibling doing it wrong is no reason to copy it.
+- Tag a new test `@forge` unless the Proof of Life needs it; reviewers keep suggesting `@armor` and the repository rule stands. The end state is two repositories with the Armor as a submodule of the Forge; do not restructure for it yet.
+- Every test and scratch environment installs `locales` and a comma-decimal locale (for example `de_DE.UTF-8`), because locale-dependent code can only be proven where such a locale exists.
+- Teach as you go: say briefly what a code path does and why, tied to the file you touch. The User is learning zsh, Rust and systems architecture.
+
+**Before and after a push**
+- Commit locally as often as needed and push only when a Strike or pull request is ready to close: the push runs the full gate.
+- Run `docker ps` first and stop (not remove) any Spoke you started, so at most 2 run and the gate's `vde-python` has a slot (Rule K).
+- `.git/hooks/pre-push` and `pre-commit` are symlinks to `githooks/`; a linked worktree runs the pushing worktree's own `githooks/proof-of-life-hook.zsh`, so a branch's gate logic applies without a reinstall.
+- Judge a push by the remote sha (`git ls-remote origin <branch>`), then `docker builder prune --all -f`.
+
+**Releases**
+- Chain: bump the version, `develop` to `stable` (promotion pull request, merge commit), `stable` to `main` (promotion pull request, merge commit), then `gh release create <tag> --target main`, with the User's written approval at each outward step. Verify the tag points at the tip of `main` before creating the Release.
+- After the push to `main`, `git ls-remote origin main stable` must show the same sha; if `stable` did not move, start with `.github/workflows/update-stable-alias.yml`.
+- No early release: never ship a partial release, or release to escape a failed gate or red CI. Stop, tell the User, fix on `develop`, and wait.
+
+**Tools you may need**
+- `bin/generate_video` makes GIFs of terminal sessions with VHS (installed from the Charm apt repository, with `ttyd` and `ffmpeg`; the User runs the apt steps). Check a GIF by extracting several frames (`ffmpeg -i x.gif -vsync 0 f_%03d.png`), never only the first.
+- The role skills in `.gemini/SKILLS/` (reviewer, coder, tester, planner, scout and the rest) are procedures; run the reviewer before every commit.
+
+## 12. Starting the next session
+
+Begin with sections 1 and 5 of this file, then run the startup ritual (main agent only). One-line starters the User can paste into a fresh session:
+- `Read .gemini/STATE/handoff.md and start #823, the standards map.`
+- `Read .gemini/STATE/handoff.md and start #815, the threat model.` (its own new session; the document is private)
+- `Read .gemini/STATE/handoff.md and start #801, the security and vulnerability scanning work.` (its own new session; output is private)
 
 **This is the Way.**

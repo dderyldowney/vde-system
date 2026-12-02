@@ -3,6 +3,8 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
+State snapshot: 2026-12-02
+
 ## Paired Update Policy
 This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gemini/STATE/session_handover.md). A change that touches either file MUST touch the other in the same PR, so accomplishments (there) and outstanding debt (here) cannot drift apart. `bin/paired_update_enforcer` (CI workflow "Paired Update Check") compares the files a PR changed against its base and fails when only one of the two changed.
 
@@ -13,13 +15,19 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 
 ## Remediation Goals
 - **Zero Broken Links**: Verify all markdown cross-references resolve to existing files across the entire docs/ tree.
-- **Proof of Life Certified**: 6/6 scenarios, 72/72 steps passing (100% GREEN).
+- **Proof of Life Certified**: every scenario passes (6/6 at the 1.5.7 baseline, 73/73 steps; read the current figure from the last certified run).
 - **UAP Compliance**: Enforcer returns PASS (CLEAN) — 0 violations, 0 warnings.
 - **Startup Integrity**: All AGENTS.md and .gemini/instructions.md startup file references verified and resolved.
 
 ## Open Items
 - **plans/session_handover_remediation.md**: Restored from git history (was missing pre-migration).
-- Ownership tags (Signet #802): PR 2 (tag position by format, the charter table extended to data formats, and a manifest that owns files with no comment syntax, starting with kilo.json) and PR 3 (the expected-owner rules, report-only with a shrink-only baseline, then enforced) are still to do.
+- Ownership tags (Signet #802): PRs 1 (#811) and 2 (#813) are merged; PRs 3 and 4 remain (see the bullet below).
+- Standards map (#823): for each practice area, the industry standard, where it is wired here, and every deviation with its reason. First pass: commits, branching, pull requests and review, test-first evidence, versions, tags and releases. Not started; the User says when to start.
+- Community files (#824 CONTRIBUTING, #825 CODE_OF_CONDUCT.md, #826 CODEOWNERS, #827 root CHANGELOG.md): one pull request, one commit per item. "Require review from Code Owners" is a repository setting: confirm with the User first.
+- Agent skills that describe TDD without the commit-evidence rule (planner, supervisor, rule-enforcer): to be brought in line when the standards map is written (the test-first rule landed in #828).
+- Ownership tags (#802): PRs 3 and 4 (tag syntax per file format, then expected-owner rules).
+- Indentation (#777): step 3, the enforcement check; the last pull request on it says `Closes`.
+- Agent state files (Signet #829): refreshed to 2026-12-02; the pair is refreshed together with `.gemini/STATE/handoff.md` and `.gemini/STATE/MEMORY.md`, and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
 
 ## Sovereign Baseline: 1.5.7 (full-suite figures below measured 2026-09-30 at commit `6308fe33`, the 1.5.6 baseline)
 - Version: 1.5.7 (The Sovereign Baseline); Proof of Life re-certified 2026-11-21, 6 of 6 scenarios, 73 of 73 steps; released as tag 1.5.7 on `main` (daffb810; code baseline `c4560371`); `stable` (read its tip with `git ls-remote origin stable`; it follows `main` after a release and may run ahead of it between releases)
