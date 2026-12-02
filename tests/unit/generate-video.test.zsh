@@ -122,5 +122,22 @@ check "G6: tape has the exact line Type 'a; b'" 'grep -qxF "Type '\''a; b'\''" "
 check "G6: tape has an exact Enter line" 'grep -qx '\''Enter'\'' "${RUN_CAPTURE}"'
 check "G6: tape has no split line Type 'a" 'grep -qxF "Type '\''a; b'\''" "${RUN_CAPTURE}" && ! grep -qxF "Type '\''a" "${RUN_CAPTURE}"'
 
+# G7: values that would break the tape are refused and vhs is never called
+run_case g7a -- 'bad"name.gif' "Enter;"
+check "G7a: double quote in the output name exits 1" '(( RUN_RC == 1 ))'
+check "G7a: names the rule" '[[ "${RUN_OUT}" == *"must not contain a double quote or a newline"* ]]'
+check "G7a: vhs was not called" '[[ ! -e "${RUN_CAPTURE}" ]]'
+run_case g7b VDE_VIDEO_FONT='Bad"Font' -- out.gif "Enter;"
+check "G7b: double quote in the font exits 1" '(( RUN_RC == 1 ))'
+check "G7b: names the rule" '[[ "${RUN_OUT}" == *"must not contain a double quote or a newline"* ]]'
+check "G7b: vhs was not called" '[[ ! -e "${RUN_CAPTURE}" ]]'
+run_case g7c -- $'new\nline.gif' "Enter;"
+check "G7c: newline in the output name exits 1" '(( RUN_RC == 1 ))'
+check "G7c: names the rule" '[[ "${RUN_OUT}" == *"must not contain a double quote or a newline"* ]]'
+check "G7c: vhs was not called" '[[ ! -e "${RUN_CAPTURE}" ]]'
+run_case g7d -- "my demo.gif" "Enter;"
+check "G7d: control: a path with a space still exits 0" '(( RUN_RC == 0 ))'
+check "G7d: control: vhs was called for it" '[[ -e "${RUN_CAPTURE}" ]]'
+
 print -r -- "Passed: ${PASS}  Failed: ${FAIL}"
 (( FAIL == 0 ))

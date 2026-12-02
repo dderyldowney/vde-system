@@ -22,6 +22,12 @@ if (( $# < 1 )) || [[ -z "${1}" ]] ; then
     exit ${VDE_ERR_GENERAL:-1}
 fi
 
+# A double quote or a newline would break the quoted tape directives below: refuse them
+if [[ "${1}" == *[$'"\n']* || "${VDE_VIDEO_FONT:-}" == *[$'"\n']* ]] ; then
+    print -r -- "Error: the output path and VDE_VIDEO_FONT must not contain a double quote or a newline." >&2
+    exit ${VDE_ERR_GENERAL:-1}
+fi
+
 OUTPUT_PATH=${1}
 shift
 TAPE_COMMANDS="${*}"
