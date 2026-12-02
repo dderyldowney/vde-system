@@ -55,6 +55,9 @@ typeset -a SUBSECTION_FRAGS=(
     'provenance'
     'standard team practice'
     'deviation'
+    'run on the current code'
+    'never weakened or faked'
+    'commit message and in the pull request'
 )
 
 # True when TEXT holds WORD as a whole word.
@@ -134,12 +137,12 @@ problems_agents_line() {
 
 problems_instructions() { missing_frags "$1" "$ANCHOR" 'standard team practice' 'deviation'; }
 problems_preamble()     { problems_doc "$1" 'the Orchestrator commits'; }
-problems_reviewer()     { missing_frags "$1" "$ANCHOR" 'RED run or the GREEN run is missing'; }
+problems_reviewer()     { missing_frags "$1" "$ANCHOR" 'BLOCK when the RED run or the GREEN run is missing'; }
 
 # Reads a file into REPLY; a missing or unreadable file is a FAIL naming it.
 read_doc() {
     local rel="$1" case_id="$2"
-    if [[ ! -r "${ROOT}/${rel}" ]]; then
+    if [[ ! -f "${ROOT}/${rel}" || ! -r "${ROOT}/${rel}" ]]; then
         test_fail "$case_id" "cannot read ${rel}"
         return 1
     fi
@@ -193,7 +196,8 @@ GOOD_TESTING="## Testing Policy (binding)
 
 ${HEADING} (binding)
 
-The RED run and the GREEN run; ${ANCHOR}. Every pushed commit passes: every pushed commit passes the gate and stays
+The RED run and the GREEN run; ${ANCHOR}. Tests run on the current code and are never weakened or faked; the runs go
+in the commit message and in the pull request. Every pushed commit passes: every pushed commit passes the gate and stays
 bisectable (bisect). The tip is green: the tip is green. The unit is one problem and takes as many commits as it takes.
 The tests are the specification and the history is the provenance. The project follows standard team practice and
 writes down each deviation.
@@ -265,7 +269,22 @@ expect_changed "no-orchestrator preamble sample" "$GOOD_PREAMBLE" "$mutated" && 
 
 mutated="${GOOD_REVIEWER/RED run or the GREEN run is missing/a run is missing}"
 expect_changed "no-BLOCK-condition reviewer sample" "$GOOD_REVIEWER" "$mutated" && \
-    expect_flag "reviewer without the BLOCK condition is flagged" "fragment missing: RED run or the GREEN run is missing" "$(problems_reviewer "$mutated")"
+    expect_flag "reviewer without the BLOCK condition is flagged" "fragment missing: BLOCK when the RED run or the GREEN run is missing" "$(problems_reviewer "$mutated")"
+
+mutated="${GOOD_REVIEWER/BLOCK when/do not block when}"
+expect_changed "contradictory reviewer sample" "$GOOD_REVIEWER" "$mutated" && \
+    expect_flag "reviewer text that reverses the BLOCK rule is flagged" "fragment missing: BLOCK when the RED run or the GREEN run is missing" "$(problems_reviewer "$mutated")"
+
+# A required document path that is a directory (readable, but not a file) must be a FAIL, never a silent skip.
+typeset dir_out
+typeset -i dir_rc
+dir_out="$(read_doc tests C10-dir 2>&1)"
+dir_rc=$?
+if [[ "$dir_out" == *'cannot read tests'* ]] && (( dir_rc != 0 )); then
+    test_pass "C10: a directory in place of a document is reported unreadable"
+else
+    test_fail "C10: directory in place of a document" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
+fi
 
 typeset ok_all
 ok_all="$(problems_doc "$GOOD_DOC")$(problems_testing_md "$GOOD_TESTING")$(problems_layer_row "$GOOD_ROW")"
