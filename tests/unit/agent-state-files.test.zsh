@@ -1,0 +1,275 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Wiring test for the AGENT STATE FILES (issue #829). Any agent (not only Claude) must be able to continue the work from
+# the last completed action, so the state files carry the current state, the standing decisions and the traps. They are
+# public text, so they must also stay free of private details.
+#
+# Cases (each reads files; a missing file is a FAIL naming it):
+#   C1  .gemini/STATE/handoff.md holds every fragment in HANDOFF_FRAGS (standing decisions and current state).
+#   C2  .gemini/STATE/MEMORY.md and .gemini/STATE/session_handover.md hold the fragments in RECORD_FRAGS (the recent
+#       Strikes are recorded).
+#   C3  plans/session_handover_remediation.md holds the fragments in PLAN_FRAGS (the pair is refreshed together).
+#   C4  none of the four files holds a private marker from PRIVATE_MARKERS (personal details, private ledger files) or a
+#       private shape from PRIVATE_PATTERNS (email address, home path, file in the private directory, credential).
+#   C5  none of the four files still holds a STALE_MARKERS line (the 2026-11-22 snapshot wording).
+#   C6  negative controls on in-memory texts: each defect has its own diagnostic, each substitution is checked to have
+#       changed the text (no vacuous pass), and fully correct samples are not flagged.
+#
+# Read-only: it reads the listed files and never writes.
+
+if [[ -z "${VDE_ROOT_DIR}" ]]; then
+    export VDE_ROOT_DIR="${0:A:h:h:h}"
+fi
+typeset ROOT="${VDE_ROOT_DIR}"
+
+typeset -i TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; (( ++TESTS_FAILED )); }
+
+typeset -a HANDOFF_FRAGS=(
+    '2026-12-02'
+    'standard team practice'
+    'tests are committed with the implementation they judge'
+    'full literal RED and GREEN'
+    'one problem per pull request'
+    'never stack'
+    'no force-push'
+    '--match-head-commit'
+    'approval is bound to'
+    'Mandate E'
+    '#823'
+    'Keeping this file in sync'
+    'sanitize'
+    'Use them every session'
+    'last pull request of the session'
+    'Working practice in detail'
+    'bin/vde rebuild --no-cache'
+    'gh release create <tag> --target main'
+    'Starting the next session'
+    'Read .gemini/STATE/handoff.md and start #823'
+)
+typeset -a RECORD_FRAGS=('#820' '#828')
+typeset -a PLAN_FRAGS=('#828' '#823')
+# Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
+# publish them. They are read from a list in the private security directory when it exists, one per line. Without the
+# list (CI, a fresh clone) only the shapes below are checked, and the run says so.
+typeset PRIVATE_MARKER_FILE="${VDE_PRIVATE_MARKERS_FILE:-${VDE_SECURITY_DIR:-${HOME}/.vde-security}/state-private-markers.txt}"
+typeset -a PRIVATE_MARKERS=()
+# Loads the markers of file F (blank lines and # comments skipped) into PRIVATE_MARKERS; fails when F is unreadable or empty.
+load_private_markers() {
+    local f="$1" line
+    PRIVATE_MARKERS=()
+    [[ -f "$f" && -r "$f" ]] || return 1
+    for line in "${(@f)$(<"$f")}"; do
+        [[ -z "$line" || "$line" == '#'* ]] && continue
+        PRIVATE_MARKERS+=("$line")
+    done
+    (( ${#PRIVATE_MARKERS} > 0 ))
+}
+load_private_markers "$PRIVATE_MARKER_FILE" || PRIVATE_MARKERS=()
+# Shapes that are private whatever the words around them (ERE, matched with =~): an email address, a home directory path,
+# a file inside the private security directory (the directory itself may be named), and credential shapes.
+typeset -A PRIVATE_PATTERNS=(
+    email '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}'
+    home-path '/(home|Users)/[[:alnum:]_.-]+'
+    private-file '\.vde-security/[[:alnum:]_.-]+'
+    credential 'gh[pousr]_[[:alnum:]]{20,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
+    advisory-id 'GHSA-[[:alnum:]]{4}-[[:alnum:]]{4}-[[:alnum:]]{4}'
+)
+typeset -a STALE_MARKERS=(
+    'Written 2026-11-21 and refreshed 2026-11-22'
+    '# VDE Session Handover: 2026-11-22'
+)
+
+# Prints one PROBLEM line per fragment of the list that TEXT does not hold.
+missing_frags() {
+    local text="$1" frag
+    shift
+    for frag in "$@"; do
+        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: fragment missing: $frag"
+    done
+}
+
+# Prints one PROBLEM line per marker of the list that TEXT holds (case-insensitive).
+present_markers() {
+    local text="${(L)1}" kind="$2" marker
+    shift 2
+    for marker in "$@"; do
+        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: ${kind} present: $marker"
+    done
+}
+
+# Prints one PROBLEM line per private shape (PRIVATE_PATTERNS) that TEXT holds.
+present_patterns() {
+    local text="$1" name
+    for name in "${(@k)PRIVATE_PATTERNS}"; do
+        [[ "$text" =~ ${PRIVATE_PATTERNS[$name]} ]] && print -r -- "PROBLEM: private shape present: ${name}"
+    done
+}
+
+# Reads a file into REPLY; a missing or unreadable file is a FAIL naming it.
+read_doc() {
+    local rel="$1" case_id="$2"
+    if [[ ! -f "${ROOT}/${rel}" || ! -r "${ROOT}/${rel}" ]]; then
+        test_fail "$case_id" "cannot read ${rel}"
+        return 1
+    fi
+    REPLY="$(<"${ROOT}/${rel}")"
+}
+
+typeset -a STATE_FILES=(
+    .gemini/STATE/handoff.md
+    .gemini/STATE/MEMORY.md
+    .gemini/STATE/session_handover.md
+    plans/session_handover_remediation.md
+)
+
+# C1-C3: required fragments per file.
+check_frags() {
+    local case_id="$1" rel="$2" out
+    shift 2
+    test_start "${case_id}: ${rel}"
+    read_doc "$rel" "$case_id" || return 0
+    out="$(missing_frags "$REPLY" "$@")"
+    if [[ -z "$out" ]]; then
+        test_pass "${case_id}: ${rel} holds the required state"
+    else
+        test_fail "$case_id" "${rel}: ${out//$'\n'/ | }"
+    fi
+}
+check_frags C1 .gemini/STATE/handoff.md "${HANDOFF_FRAGS[@]}"
+check_frags C2 .gemini/STATE/MEMORY.md "${RECORD_FRAGS[@]}"
+check_frags C2 .gemini/STATE/session_handover.md "${RECORD_FRAGS[@]}"
+check_frags C3 plans/session_handover_remediation.md "${PLAN_FRAGS[@]}"
+
+# C4, C5: markers that must be absent from every state file.
+check_absent() {
+    local case_id="$1" kind="$2" rel out
+    shift 2
+    for rel in "${STATE_FILES[@]}"; do
+        test_start "${case_id}: ${rel}"
+        read_doc "$rel" "$case_id" || continue
+        out="$(present_markers "$REPLY" "$kind" "$@")$(present_patterns "$REPLY")"
+        if [[ -z "$out" ]]; then
+            test_pass "${case_id}: ${rel} has no ${kind}"
+        else
+            test_fail "$case_id" "${rel}: ${out//$'\n'/ | }"
+        fi
+    done
+}
+if (( ${#PRIVATE_MARKERS} == 0 )); then
+    print -r -- "[SKIP] C4 private words: no private marker list at the private security directory; only the shapes are checked"
+fi
+check_absent C4 "private marker" "${PRIVATE_MARKERS[@]}"
+check_absent C5 "stale marker" "${STALE_MARKERS[@]}"
+
+# C6: negative controls on in-memory texts.
+expect_flag() {
+    local label="$1" needle="$2" out="$3"
+    if [[ "$out" == *"$needle"* ]]; then
+        test_pass "C6: ${label}"
+    else
+        test_fail "C6: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"
+    fi
+}
+# Succeeds only when the substitution really changed the text; a vacuous control is a FAIL.
+expect_changed() {
+    local label="$1" before="$2" after="$3"
+    if [[ "$before" == "$after" ]]; then
+        test_fail "C6: ${label}" "substitution did not change the text (vacuous control)"
+        return 1
+    fi
+}
+
+test_start "C6: negative controls"
+typeset GOOD="${(j: :)HANDOFF_FRAGS}"
+typeset mutated frag
+
+for frag in "${HANDOFF_FRAGS[@]}"; do
+    mutated="${GOOD//$frag/XXXX}"
+    expect_changed "no-'${frag}' sample" "$GOOD" "$mutated" && \
+        expect_flag "text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${HANDOFF_FRAGS[@]}")"
+done
+
+# The private-word mechanism is shown with SYNTHETIC markers in a throwaway list; the real list is never echoed.
+typeset -a REAL_MARKERS=("${PRIVATE_MARKERS[@]}")
+typeset FAKE_LIST
+FAKE_LIST="$(mktemp "${VDE_PROJECTS_DIR:-.}/markers.XXXXXX")"
+print -r -- $'# a comment\n\nzz-fake-private-word\nAnother Fake Marker' > "$FAKE_LIST"
+if load_private_markers "$FAKE_LIST" && (( ${#PRIVATE_MARKERS} == 2 )); then
+    test_pass "C6: the marker list is loaded, comments and blank lines skipped"
+else
+    test_fail "C6: marker list loading" "got ${#PRIVATE_MARKERS} markers: ${(j:|:)PRIVATE_MARKERS}"
+fi
+for frag in "${PRIVATE_MARKERS[@]}"; do
+    mutated="${GOOD} contact ${frag} here"
+    expect_changed "private-marker '${frag}' sample" "$GOOD" "$mutated" && \
+        expect_flag "text holding a listed marker is flagged" "private marker present: ${frag}" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+done
+mutated="${GOOD} ZZ-FAKE-PRIVATE-WORD"
+expect_changed "upper-case private-marker sample" "$GOOD" "$mutated" && \
+    expect_flag "a private marker is found whatever its case" "private marker present: zz-fake-private-word" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+if load_private_markers "${FAKE_LIST}.missing"; then
+    test_fail "C6: missing marker list" "a missing list was accepted"
+else
+    test_pass "C6: a missing marker list is reported, not accepted"
+fi
+command rm -f "$FAKE_LIST"
+PRIVATE_MARKERS=("${REAL_MARKERS[@]}")
+
+for frag in "${STALE_MARKERS[@]}"; do
+    mutated="${GOOD} ${frag}"
+    expect_changed "stale-marker '${frag}' sample" "$GOOD" "$mutated" && \
+        expect_flag "text holding '${frag}' is flagged" "stale marker present: $frag" "$(present_markers "$mutated" "stale marker" "${STALE_MARKERS[@]}")"
+done
+
+typeset -A SHAPE_SAMPLES=(
+    email 'write to someone@example.org now'
+    home-path 'see /home/someone/project for it'
+    private-file 'read ~/.vde-security/secret-notes.md first'
+    credential "token gh""p_${(l:36::a:)}"" here"
+    advisory-id "see GH""SA-abcd-efgh-ijkl now"
+)
+for frag in "${(@k)SHAPE_SAMPLES}"; do
+    mutated="${GOOD} ${SHAPE_SAMPLES[$frag]}"
+    expect_changed "private-shape '${frag}' sample" "$GOOD" "$mutated" && \
+        expect_flag "text holding a ${frag} is flagged" "private shape present: ${frag}" "$(present_patterns "$mutated")"
+done
+mutated="${GOOD} the private directory ~/.vde-security/ (or VDE_SECURITY_DIR) holds it"
+expect_changed "private-directory-name sample" "$GOOD" "$mutated" && \
+    [[ -z "$(present_patterns "$mutated")" ]] && test_pass "C6: naming the private directory itself is allowed" || \
+    test_fail "C6: naming the private directory" "flagged: $(present_patterns "$mutated")"
+
+typeset ok_all
+ok_all="$(missing_frags "$GOOD" "${HANDOFF_FRAGS[@]}")$(present_markers "$GOOD" "private marker" "${PRIVATE_MARKERS[@]}")"
+ok_all+="$(present_markers "$GOOD" "stale marker" "${STALE_MARKERS[@]}")$(present_patterns "$GOOD")"
+if [[ -z "$ok_all" ]]; then
+    test_pass "C6: a fully correct sample is not flagged"
+else
+    test_fail "C6: fully correct sample" "flagged: ${ok_all//$'\n'/ | }"
+fi
+
+# A required path that is a directory must be a FAIL, never a silent skip.
+typeset dir_out
+typeset -i dir_rc
+dir_out="$(read_doc tests C6-dir 2>&1)"
+dir_rc=$?
+if [[ "$dir_out" == *'cannot read tests'* ]] && (( dir_rc != 0 )); then
+    test_pass "C6: a directory in place of a state file is reported unreadable"
+else
+    test_fail "C6: directory in place of a state file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
+fi
+
+print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+(( TESTS_FAILED == 0 ))

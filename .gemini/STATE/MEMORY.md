@@ -11,6 +11,15 @@
 - **develop HEAD**: read the tip with `git log -1 origin/develop` (advances past the 1.5.7 roll as code and doc PRs merge)
 - **stable HEAD**: read it with `git ls-remote origin stable`. It equalled `main` after the 1.5.7 release because `.github/workflows/update-stable-alias.yml` updates `stable` to `main` on pushes to `main` (it moved stable from 66a04308 to daffb810, 13 s after PR #675). `stable` is for release plus updates, so a develop -> stable roll without a release is normal and leaves it ahead of `main` until the next release.
 
+## RECENT STRIKES (2026-11-29 to 2026-12-02)
+- #811 and #813 (Signet #802, PRs 1 and 2): every tracked file is owned by an ownership tag or by the ownership manifest; the audit judges coverage. #802 stays open for PRs 3 and 4.
+- #816 (Signet #812): the retired-code archive directory and every rule that skipped it were removed.
+- #817 (Signet #777, step 2): 17 shell scripts re-indented to the 4-space standard and the indentation check widened to every tracked shell script. #777 stays open for step 3.
+- #820 (Signet #818): `bin/generate_video` records zsh, handles its arguments and cleans up.
+- #828 (Signet #821): the test-first evidence rule is stated in the Testing Policy and every agent instruction file, and pinned by `tests/unit/test-first-commit-order.test.zsh`.
+- Signet #829 (this refresh): the agent state files were brought to the 2026-12-02 state and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
+- Where to continue: `.gemini/STATE/handoff.md` (section 5, the order of work; section 9, the standing decisions; section 10, how these files are kept in sync with an agent's private memory without copying anything private).
+
 ## 2026-05-06
 ## Security Audit: Postgres Dev Secret Build Arg Exposure
 **Date:** 2026-05-06
