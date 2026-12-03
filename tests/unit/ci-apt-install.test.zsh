@@ -4,24 +4,51 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+zmodload zsh/zselect || exit 1
 
 # Tests for issue #842: CI apt installs run through one script, .github/scripts/ci-apt-install.py, called from a
-# `shell: python3 {0}` step. The script retries apt-get update and install with a timeout per step, kills a stalled
-# step with its process group, and rejects a bad package name before anything runs.
+# `shell: python3 {0}` step. Each attempt runs `sudo timeout -k 15 <seconds> apt-get update <options>` and then
+# `sudo timeout -k 15 <seconds> apt-get install -y <options> <packages>`. After a timed-out attempt it runs
+# `sudo timeout -k 15 120 dpkg --configure -a` once. The script never deletes anything.
+#
+# CONTRACT CHANGES (RED first, from the #842 review). Each changed case is rewritten to the new contract, or retired:
+#   D1  NO CLEANUP, EVER: the script never runs find, rm, apt-get clean or anything that deletes (a throwaway CI runner
+#       gains nothing from it, and it was the incident vector). RETIRED: A6 (failing cleanup is a warning) and G5, G6,
+#       G8, G8c (VDE_CI_APT_LISTS_DIR cases). No N case referenced cleanup, so no N case is retired. Pinned by D1
+#       (static: the AST of the script names no find/rm/clean/-delete argv element and no delete call), D1-control (the
+#       same checker flags a violating fixture), D1b (VDE_CI_APT_LISTS_DIR has NO effect) and D1c (every shim log of
+#       every case holds only the wrapped update, install and dpkg calls).
+#   D2  PRIVILEGED TIMEOUT: each step runs as `sudo timeout -k 15 <N> apt-get ...` (argv: sudo, timeout, -k, 15, the whole
+#       number of seconds, apt-get, then the options and arguments). A1 pins the exact update and install argv. A4: the
+#       hang is killed by the real timeout with its process group. D2d pins the defaults: update 60 s, install 300 s, total
+#       budget 480 s (the workflow budget; the timeout-minutes lint R5 uses it).
+#   D3  AFTER A TIMEOUT: `sudo timeout -k 15 120 dpkg --configure -a` runs exactly once per timed-out attempt, before the
+#       next attempt, and never after an ordinary failure or a success. Its failure warns and never fails the run (D3a-c).
+#   D4  SIGNALS: SIGTERM or SIGINT to the script stops its running step (its children too), exits 143 or 130 within 5 s,
+#       and leaves nothing running.
+#   D5  NUMBERS: an integer env value with more than 9 digits (10 digits and 5000 digits) is a usage error: exit 2, a
+#       message, no traceback, nothing run.
+#   D6  SUMMARY: every attempt prints `ci-apt-install: attempt N/M: ok|failed in X.Xs` (the whole attempt, update and
+#       install together); the TIMEOUT step line carries its elapsed seconds (D6a, D6b).
+#   D7  LINT: a bootstrap Install step's run body is EXACTLY two lines (the import line, then ONE exit line that calls the
+#       script); the raw package-tool rule R1 covers the script line too; one subprocess call only (N19-N21). R5: the
+#       budget default is 480 s, so a step needs at least 10 minutes (570 s with the 90 s tail), and a job needs at least
+#       5 minutes of headroom over each of its steps (N18); the lint job therefore rises from 10 to 15 minutes.
 #
 # Cases:
-#   A1  success on the first try: update and install -y (four -o options, then the packages), clean, lists cleanup, in order.
+#   A1  success on the first try: update and install -y, each wrapped as sudo timeout -k 15 2 apt-get with the four -o
+#       options (install then the packages); only those two calls; exit 0; ok lines and the attempt summary line.
 #   A2  install fails twice, then succeeds: exit 0, three attempts, update re-run each attempt.
 #   A3  every attempt fails: exit 1, VDE_CI_APT_ATTEMPTS (default 3) attempts, a loud stderr, nothing after the install.
-#   A4  a hang: the whole process group killed at its timeout (TIMEOUT line), the next attempt succeeds, no fake apt-get
-#       (leader or its child) left running, the whole run under 10 s, and a hard 40 s ceiling on the run.
+#   A4  a hang: the wrapped step is killed at its timeout (TIMEOUT line, not FAILED (exit 124)), the next attempt
+#       succeeds, no fake apt-get (leader or its child) is left running, the whole run under 10 s, a hard 40 s ceiling.
 #   A5  usage: no packages, or a name outside ^[a-z0-9][a-z0-9+.:-]*$, exits 2 and nothing runs.
-#   A6  a failing cleanup prints a warning and does not fail the job.
 #   A7  packages go to apt-get as separate argv elements, in order (g++, libc6:amd64).
-#   A8a-e workflow lint (read as text): R1 no raw package-tool token outside the script call; R2 no bash/sh/dash/ksh
-#       shell; R3 the Install dependencies / Install zsh contract (python3 shell, timeout, exactly one exit line that
-#       returns the script status); R4 every other Install step starts its run body with `setopt errexit pipefail`;
-#       R5 every Install step's timeout-minutes covers the script budget and fits inside its job's timeout-minutes.
+#   A8a-e workflow lint (read as text): R1 no raw package-tool token on any line (the script call included); R2 no
+#       bash/sh/dash/ksh shell; R3 the Install dependencies / Install zsh contract (python3 shell, one subprocess call,
+#       the run body exactly two lines, the exit line returns the script status); R4 every other Install step starts its
+#       run body with `setopt errexit pipefail`; R5 every Install step's timeout-minutes covers the budget (10 minutes)
+#       and fits inside its job, with 5 minutes of headroom.
 #   A9  docs: bash-exceptions.md has no workflow table row and no paragraph allowing bash in a workflow step.
 #   A10 total budget: VDE_CI_APT_TOTAL_BUDGET=3 stops a hanging retry loop with exit 1 within about 6 s, and says so.
 #   A11 a bad total budget (0, -1, nan, inf, 1e9, 99999) exits 2 before anything runs.
@@ -29,30 +56,37 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   A13 VDE_CI_APT_ATTEMPTS with a non-ASCII digit (Arabic-Indic three) exits 2.
 #   A14 apt-get update carries the same -o options as install (Acquire::Retries, both Timeouts, DPkg::Lock::Timeout).
 #   A15 a PATH without sudo exits 1 loudly and says sudo was not found (not "update failed (exit 127)").
-#   N0-N17 negative controls: the lint rules flag each violating in-memory workflow text (each mutation must change the
+#   N0-N21 negative controls: the lint rules flag each violating in-memory workflow text (each mutation must change the
 #       text), and the good text is not flagged.
 #   G1  outside CI (neither GITHUB_ACTIONS=true nor VDE_CI_APT_ALLOW_LOCAL=1, a clean env) the script exits 2 before
 #       running anything: the shim log is empty, stderr says it refuses to run outside CI and names both ways to allow it.
-#   G2  GITHUB_ACTIONS=true runs normally (existing behaviour).
+#   G2  GITHUB_ACTIONS=true runs normally: update, install; exit 0.
 #   G3  VDE_CI_APT_ALLOW_LOCAL=1 runs normally (the harness sets it for every case above).
 #   G4  the values are exact: GITHUB_ACTIONS must be exactly true, VDE_CI_APT_ALLOW_LOCAL exactly 1; false, TRUE, yes, 0,
 #       empty (and true for the allow var) are refused (exit 2, nothing ran).
-#   G5  the cleanup directory is /var/lib/apt/lists by default; VDE_CI_APT_LISTS_DIR overrides it only with the allow var;
-#       in CI (GITHUB_ACTIONS=true, no allow var) the override is ignored.
-#   G6  an unsafe override with the allow var is a usage error (exit 2, nothing ran): empty, relative, /, /home, /home/<u>,
-#       /root, /etc, /usr, /var, /var/lib, a path under two components, a path with .., the HOME itself, and a path directly
-#       under HOME that is not below a .scratch directory.
-#   G7  negative controls for the G1/G4/G6 checker: it flags an accepted run, a run that ran something, and a bad message,
-#       and it passes a clean refusal.
-#   G8  VDE_CI_APT_LISTS_DIR is an ALLOWLIST (with the allow var): it must be absolute, free of '..', and have a path
-#       component named exactly .scratch. Refused (exit 2, nothing ran): /usr/share/x, /opt/data, /srv/x, /mnt/disk/x,
-#       /tmp/lists, /var/log/x, /media/u/disk, /home/someone/.scratchy/x, /home/someone/scratch/x, /.scratch. Accepted: a
-#       scratch path below .scratch, with the find call targeting exactly that path. G8c: negative controls for the
-#       accepted-run checker (it flags a refusal, a run with no find, and a find on the wrong path; it passes a clean run).
+#   G7  negative controls for the G1/G4 refusal checker: it flags an accepted run, a run that ran something, and a bad
+#       message, and it passes a clean refusal.
+#   D1  static: the script's AST has no argv element find, rm, clean or -delete, and no remove, unlink, rmtree, rmdir,
+#       removedirs, system or popen call.
+#   D1-control  the same checker flags a violating fixture and passes a clean one.
+#   D1b VDE_CI_APT_LISTS_DIR has NO effect: an unsafe value and a .scratch value both run update and install only, exit 0.
+#   D1c every shim log of every case holds only the wrapped update, install and dpkg calls (checked last).
+#   D2d defaults: update wrapped at 60 s, install at 300 s; the budget default constant is 480 s (no budget env set).
+#   D2e the total budget clips each step: with a 20 s budget and 60 s / 300 s step timeouts, the update and install are
+#       wrapped at 15 <= N <= 20; after an update that takes about 3 s, the install's N is strictly smaller.
+#   D3a after a timed-out attempt: sudo timeout -k 15 120 dpkg --configure -a exactly once, before the next attempt.
+#   D3b no dpkg after ordinary failures (exit 100).
+#   D3c a failing dpkg warns on stderr and the run still succeeds.
+#   D3d the dpkg repair counts against the total budget: skipped under 20 s left, else timeout -k 15 n with n <= the budget
+#       left; with the budget spent it is not run and the log says it was skipped for lack of budget.
+#   D4  SIGTERM and SIGINT while a step hangs: exit 143 and 130 within 5 s, nothing left running.
+#   D5  an integer env value with 10 digits or 5000 digits: exit 2, nothing run, no traceback.
+#   D6a failing attempts print a per-attempt failed summary; the ok attempt's summary covers update plus install.
+#   D6b the TIMEOUT step line carries its elapsed seconds; the attempt summary says failed.
 #
-# A1-A7 and A10-A15 run the script with PATH shims in a scratch directory: a fake sudo that logs its argv and execs it,
-# and a fake apt-get and find that never run the real tools. Timeouts are tiny so the file stays fast. No sleep: the hung
-# fakes wait with zselect.
+# A1-A15 and D-cases run the script with PATH shims in a scratch directory: a fake sudo that logs its argv as one line
+# and execs it (so the real timeout runs the fake apt-get), and a fake apt-get, dpkg and find that never run the real
+# tools. Timeouts are tiny so the file stays fast. No sleep: the hung fakes wait with zselect.
 
 
 typeset ROOT="${0:A:h:h:h}"
@@ -65,9 +99,9 @@ test_fail()  { print -r -- "[FAIL] $1: $2"; (( ++TESTS_FAILED )); }
 # report LABEL DETAIL: passes when DETAIL is empty, otherwise fails with DETAIL.
 report() { if [[ -n "$2" ]]; then test_fail "$1" "$2"; else test_pass "$1"; fi; }
 
-# The documented total budget default (seconds) and the tail the script needs beyond it (cleanup and slack). Pinned here
-# until the script documents its default constant; a step's timeout-minutes * 60 must reach their sum.
-typeset -i APT_BUDGET_DEFAULT=420
+# The documented total budget default (seconds) and the tail the script needs beyond it (slack for the last attempt
+# and its summary). A step's timeout-minutes * 60 must reach their sum (570 s, so 10 minutes).
+typeset -i APT_BUDGET_DEFAULT=480
 typeset -i APT_TAIL_SECONDS=90
 typeset -i APT_MIN_STEP_SECONDS=$(( APT_TAIL_SECONDS + APT_BUDGET_DEFAULT ))
 
@@ -77,12 +111,17 @@ SCRATCH="$(vde_test_env_dir)" || exit 1
 typeset SHIM="${SCRATCH}/shim"
 typeset SCRIPT="${ROOT}/.github/scripts/ci-apt-install.py"
 typeset TAB=$'\t'
+typeset APT_OPTS_TXT="-o${TAB}Acquire::Retries=3${TAB}-o${TAB}Acquire::http::Timeout=30${TAB}-o${TAB}Acquire::https::Timeout=30${TAB}-o${TAB}DPkg::Lock::Timeout=60"
+# One shim-log line is allowed only as a wrapped update, install or dpkg call (D1, D2, D3).
+typeset LOG_RE="^timeout${TAB}-k${TAB}15${TAB}[0-9]+${TAB}(apt-get${TAB}(update|install)(${TAB}.*)?|dpkg${TAB}--configure${TAB}-a)\$"
+typeset -a LOG_BAD=()
 mkdir -p "${SHIM}"
 
 # ---------------------------------------------------------------------------------------------- the PATH shims
 cat > "${SHIM}/sudo" <<'EOF'
 #!/usr/bin/env zsh
-# Fake sudo: log the argv as one tab-separated line, then run it (the shim directory is first on PATH).
+# Fake sudo: log the argv as one tab-separated line, then exec it (the shim directory is first on PATH, so an exec of
+# timeout runs the real timeout, which then runs the fake apt-get or dpkg).
 IFS=$'\t'
 print -r -- "$*" >> "${FAKE_APT_LOG}"
 exec "$@"
@@ -90,6 +129,7 @@ EOF
 cat > "${SHIM}/apt-get" <<'EOF'
 #!/usr/bin/env zsh
 # Fake apt-get: never the real one. install behaves per FAKE_INSTALL_MODE (ok | failN | always | hang-once | hang-always).
+# update waits FAKE_UPDATE_SECS seconds first when that is set (D2e); unset, it returns at once.
 typeset n=0
 if [[ "$1" == install ]]; then
     [[ -f "${FAKE_COUNTER}" ]] && n="$(<"${FAKE_COUNTER}")"
@@ -97,12 +137,20 @@ if [[ "$1" == install ]]; then
     print -r -- "${n}" > "${FAKE_COUNTER}"
 fi
 case "$1" in
-    update|clean) exit 0 ;;
+    update)
+        if [[ -n "${FAKE_UPDATE_SECS:-}" ]]; then
+            zmodload zsh/zselect && zselect -t "$(( FAKE_UPDATE_SECS * 100 ))"
+        fi
+        exit 0 ;;
     install)
         case "${FAKE_INSTALL_MODE}" in
             failN) (( n <= FAKE_INSTALL_FAILS )) && exit 100; exit 0 ;;
             always) exit 100 ;;
-            hang-always) zmodload zsh/zselect && zselect -t 6000; exit 0 ;;
+            hang-always)
+                # The leader records its pid, then waits 60 s; only a kill of its process group stops it.
+                print -r -- "$$" >> "${FAKE_PIDS}"
+                zmodload zsh/zselect && zselect -t 6000
+                exit 0 ;;
             hang-once)
                 if (( n == 1 )); then
                     # The leader records its own pid, then runs a long-waiting child (60 s) in the same process group
@@ -117,10 +165,16 @@ exit 0
 EOF
 cat > "${SHIM}/find" <<'EOF'
 #!/usr/bin/env zsh
-# Fake find: never the real one. Exits with FAKE_FIND_RC (the cleanup call itself is logged by the sudo shim).
+# Fake find: never the real one, and never run by the script (D1). It exists so that an accidental call hits this fake
+# and is caught by the D1c log check. Exits with FAKE_FIND_RC.
 exit "${FAKE_FIND_RC:-0}"
 EOF
-chmod 755 "${SHIM}/sudo" "${SHIM}/apt-get" "${SHIM}/find"
+cat > "${SHIM}/dpkg" <<'EOF'
+#!/usr/bin/env zsh
+# Fake dpkg: never the real one. Exits with FAKE_DPKG_RC (default 0); the sudo shim logs the call.
+exit "${FAKE_DPKG_RC:-0}"
+EOF
+chmod 755 "${SHIM}/sudo" "${SHIM}/apt-get" "${SHIM}/find" "${SHIM}/dpkg"
 
 # ---------------------------------------------------------------------------------------------- run and read helpers
 typeset RUN_RC RUN_OUT RUN_ERR RUN_LOG RUN_PIDS RUN_SECS
@@ -142,7 +196,7 @@ run_apt() {
     t0="$(vde_test_now)"
     timeout 40 env -i HOME="${dir}" PATH="${runpath}" \
         FAKE_APT_LOG="${RUN_LOG}" FAKE_COUNTER="${dir}/counter.txt" FAKE_PIDS="${RUN_PIDS}" \
-        FAKE_INSTALL_MODE="${mode}" FAKE_INSTALL_FAILS="${fails}" FAKE_FIND_RC="${findrc}" \
+        FAKE_INSTALL_MODE="${mode}" FAKE_INSTALL_FAILS="${fails}" FAKE_FIND_RC="${findrc}" FAKE_DPKG_RC=0 \
         VDE_CI_APT_UPDATE_TIMEOUT=2 VDE_CI_APT_INSTALL_TIMEOUT=2 VDE_CI_APT_RETRY_DELAY=0 \
         VDE_CI_APT_ALLOW_LOCAL=1 \
         "${RUN_ENV[@]}" \
@@ -150,6 +204,28 @@ run_apt() {
     RUN_RC=$?
     t1="$(vde_test_now)"
     RUN_SECS=$(( t1 - t0 ))
+    check_log "${RUN_LOG}"
+}
+
+# run_guard HOMEV DIR [PACKAGES...]: one run in a CLEAN environment (env -i) holding only the shim variables and the
+# RUN_XENV words (NAME=VALUE). Nothing is inherited, so GITHUB_ACTIONS and VDE_CI_APT_ALLOW_LOCAL are set only when a
+# case puts them in RUN_XENV. HOMEV is the HOME the script sees. Sets RUN_RC, RUN_OUT, RUN_ERR, RUN_LOG, RUN_PIDS.
+typeset -a RUN_XENV=()
+run_guard() {
+    local homev="$1" dir="$2"
+    shift 2
+    mkdir -p "${dir}"
+    rm -f "${dir}/counter.txt" "${dir}/pids.txt" "${dir}/apt.log"
+    : > "${dir}/apt.log"
+    RUN_OUT="${dir}/out.txt"; RUN_ERR="${dir}/err.txt"; RUN_LOG="${dir}/apt.log"; RUN_PIDS="${dir}/pids.txt"
+    timeout 40 env -i HOME="${homev}" PATH="${SHIM}:/usr/local/bin:/usr/bin:/bin" \
+        FAKE_APT_LOG="${RUN_LOG}" FAKE_COUNTER="${dir}/counter.txt" FAKE_PIDS="${RUN_PIDS}" \
+        FAKE_INSTALL_MODE=ok FAKE_INSTALL_FAILS=0 FAKE_FIND_RC=0 FAKE_DPKG_RC=0 \
+        VDE_CI_APT_UPDATE_TIMEOUT=2 VDE_CI_APT_INSTALL_TIMEOUT=2 VDE_CI_APT_RETRY_DELAY=0 \
+        "${RUN_XENV[@]}" \
+        python3 .github/scripts/ci-apt-install.py "$@" > "${RUN_OUT}" 2> "${RUN_ERR}"
+    RUN_RC=$?
+    check_log "${RUN_LOG}"
 }
 
 # count_in FILE PATTERN: how many lines of FILE match PATTERN (a glob, as in [[ == ]]). Zero if FILE is missing.
@@ -162,7 +238,17 @@ count_in() {
     print -r -- "$n"
 }
 
-# first_match FILE PATTERN: prints the first line of FILE that matches PATTERN.
+# count_re FILE REGEX: how many lines of FILE match the extended regular expression REGEX. Zero if FILE is missing.
+count_re() {
+    local l n=0
+    local -a ll
+    [[ -f "$1" ]] || { print -r -- 0; return 0; }
+    ll=("${(@f)$(<"$1")}")
+    for l in "${ll[@]}"; do [[ "$l" =~ $2 ]] && (( ++n )); done
+    print -r -- "$n"
+}
+
+# first_match FILE PATTERN: prints the first line of FILE that matches PATTERN (a glob).
 first_match() {
     local l
     local -a ll
@@ -172,7 +258,13 @@ first_match() {
     return 1
 }
 
-# call_kinds FILE: the kinds of the logged apt-get and find calls, in order, comma-separated.
+# secs_in LINE: the seconds of the line's trailing "in X.Xs" (prints nothing when there is none).
+secs_in() {
+    local re='in ([0-9]+\.[0-9]+)s$'
+    if [[ "$1" =~ $re ]]; then print -r -- "${match[1]}"; fi
+}
+
+# call_kinds FILE: the kinds of the logged calls, in order, comma-separated (update, install, dpkg, other).
 call_kinds() {
     local l k
     local -a ll out
@@ -181,13 +273,25 @@ call_kinds() {
     for l in "${ll[@]}"; do
         [[ -z "$l" ]] && continue
         k=other
-        [[ "$l" == "apt-get${TAB}update"* ]] && k=update
-        [[ "$l" == "apt-get${TAB}install"* ]] && k=install
-        [[ "$l" == "apt-get${TAB}clean"* ]] && k=clean
-        [[ "$l" == "find${TAB}"* ]] && k=find
+        [[ "$l" == *"${TAB}apt-get${TAB}update"* ]] && k=update
+        [[ "$l" == *"${TAB}apt-get${TAB}install"* ]] && k=install
+        [[ "$l" == *"${TAB}dpkg${TAB}--configure"* ]] && k=dpkg
         out+=("$k")
     done
     print -r -- "${(j:,:)out}"
+}
+
+# check_log FILE: records in LOG_BAD every non-empty line that is not a wrapped update, install or dpkg call (D1c).
+check_log() {
+    local l
+    local -a ll
+    [[ -f "$1" ]] || return 0
+    ll=("${(@f)$(<"$1")}")
+    for l in "${ll[@]}"; do
+        [[ -z "$l" ]] && continue
+        [[ "$l" =~ $LOG_RE ]] || LOG_BAD+=("$1: [${l}]")
+    done
+    return 0
 }
 
 # pid_running PID: true when /proc/PID exists and is not a zombie (a reaped-or-not zombie has already exited).
@@ -220,28 +324,25 @@ kill_recorded() {
 }
 
 # ---------------------------------------------------------------------------------------------- A1-A7: the script under shims
-test_start "A1 success on the first try: update and install -y with the four -o options and the packages, clean, lists cleanup, in order; exit 0"
+test_start "A1 success on the first try: update and install -y, each wrapped as sudo timeout -k 15 2 apt-get with the four -o options (install then the packages); only those two calls; exit 0; ok lines; attempt summary"
 typeset -a why=()
 run_apt "${SCRATCH}/A1" ok 0 0 zsh jq
 (( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
-[[ "$(call_kinds "${RUN_LOG}")" == "update,install,clean,find" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
-typeset a1_inst="$(first_match "${RUN_LOG}" "apt-get${TAB}install${TAB}-y${TAB}*")"
-typeset a1_upd="$(first_match "${RUN_LOG}" "apt-get${TAB}update*")"
-typeset o
-for o in "Acquire::Retries=3" "Acquire::http::Timeout=30" "Acquire::https::Timeout=30" "DPkg::Lock::Timeout=60"; do
-    [[ "$a1_inst" == *"-o${TAB}${o}"* ]] || why+=("install lacks -o ${o}")
-    [[ "$a1_upd" == *"-o${TAB}${o}"* ]] || why+=("update lacks -o ${o}")
-done
-[[ "$a1_inst" == *"${TAB}zsh${TAB}jq" ]] || why+=("install does not end with the packages [${a1_inst}]")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
+[[ "$(first_match "${RUN_LOG}" "*apt-get${TAB}update*")" == "timeout${TAB}-k${TAB}15${TAB}2${TAB}apt-get${TAB}update${TAB}${APT_OPTS_TXT}" ]] \
+    || why+=("update argv is not sudo timeout -k 15 2 apt-get update with the four options")
+[[ "$(first_match "${RUN_LOG}" "*apt-get${TAB}install*")" == "timeout${TAB}-k${TAB}15${TAB}2${TAB}apt-get${TAB}install${TAB}-y${TAB}${APT_OPTS_TXT}${TAB}zsh${TAB}jq" ]] \
+    || why+=("install argv is not sudo timeout -k 15 2 apt-get install -y with the four options then the packages")
 (( $(count_in "${RUN_OUT}" "*attempt 1/3: update ok*") == 1 )) || why+=("no single update ok line")
 (( $(count_in "${RUN_OUT}" "*attempt 1/3: install ok*") == 1 )) || why+=("no single install ok line")
-report "A1 success on the first try (calls, options on update and install, packages, order, ok lines)" "${(j:; :)why}"
+(( $(count_re "${RUN_OUT}" '^ci-apt-install: attempt 1/3: ok in [0-9]+\.[0-9]+s$') == 1 )) || why+=("no single attempt 1/3 ok summary line")
+report "A1 success on the first try (exact wrapped argv for update and install, only those calls, ok lines, summary)" "${(j:; :)why}"
 
 test_start "A2 install fails twice then succeeds: exit 0, three attempts, update re-run each attempt"
 why=()
 run_apt "${SCRATCH}/A2" failN 2 0 zsh jq
 (( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
-[[ "$(call_kinds "${RUN_LOG}")" == "update,install,update,install,update,install,clean,find" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install,update,install,update,install" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
 (( $(count_in "${RUN_OUT}" "*FAILED \(exit 100\)*") == 2 )) || why+=("expected two FAILED (exit 100) lines")
 (( $(count_in "${RUN_OUT}" "*attempt 3/3: install ok*") == 1 )) || why+=("no attempt 3/3 install ok line")
 report "A2 install fails twice, then succeeds" "${(j:; :)why}"
@@ -255,13 +356,14 @@ typeset a3_err="$(<"${RUN_ERR}")"
 [[ "${a3_err}" == *install* && "${a3_err}" == *100* ]] || why+=("stderr does not name install and exit 100")
 report "A3 every attempt fails" "${(j:; :)why}"
 
-test_start "A4 a hang: whole group killed at its timeout (TIMEOUT), the next attempt succeeds, no fake apt-get left, under 10 s"
+test_start "A4 a hang: the wrapped step killed at its timeout (TIMEOUT line, not FAILED (exit 124)), the next attempt succeeds, no fake apt-get left, under 10 s"
 why=()
 run_apt "${SCRATCH}/A4" hang-once 0 0 zsh jq
 (( RUN_RC != 124 )) || why+=("hard ceiling hit: the script hung past 40 s (exit 124)")
 (( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
 (( RUN_SECS < 10 )) || why+=("the whole run took ${RUN_SECS} s, not under 10 s")
 (( $(count_in "${RUN_OUT}" "*attempt 1/3: install TIMEOUT*") == 1 )) || why+=("no attempt 1/3 install TIMEOUT line")
+(( $(count_in "${RUN_OUT}" "*FAILED \(exit 124\)*") == 0 )) || why+=("the timed-out step was logged as FAILED (exit 124)")
 (( $(count_in "${RUN_OUT}" "*attempt 2/3: install ok*") == 1 )) || why+=("no attempt 2/3 install ok line")
 (( $(count_in "${RUN_PIDS}" "[0-9]*") >= 2 )) || why+=("leader and child pids not both recorded: the case is vacuous")
 (( $(alive_pids "${RUN_PIDS}") == 0 )) || why+=("a fake apt-get (leader or its child) is still running after the run")
@@ -284,39 +386,30 @@ for bad in "a b" 'x;y' '$(id)' "-oFoo" "UPPER"; do
 done
 report "A5 usage errors exit 2 and run nothing" "${(j:; :)why}"
 
-test_start "A6 a failing cleanup prints a warning and does not fail the job"
-why=()
-run_apt "${SCRATCH}/A6" ok 0 1 zsh jq
-(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
-[[ "$(call_kinds "${RUN_LOG}")" == "update,install,clean,find" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
-typeset a6_all="$(<"${RUN_OUT}")$(<"${RUN_ERR}")"
-[[ "${(L)a6_all}" == *warning* ]] || why+=("no warning printed for the failing cleanup")
-report "A6 a failing cleanup is a warning, not a failure" "${(j:; :)why}"
-
 test_start "A7 packages go to apt-get as separate argv elements, in order (g++, libc6:amd64)"
 why=()
 run_apt "${SCRATCH}/A7" ok 0 0 'g++' 'libc6:amd64'
 (( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
-typeset a7_inst="$(first_match "${RUN_LOG}" "apt-get${TAB}install*")"
+typeset a7_inst="$(first_match "${RUN_LOG}" "*apt-get${TAB}install*")"
 [[ "${a7_inst}" == *"${TAB}g++${TAB}libc6:amd64" ]] || why+=("install line [${a7_inst}] does not end with the two packages in order")
 report "A7 packages are separate argv elements, in order" "${(j:; :)why}"
 
 # ---------------------------------------------------------------------------------------------- A8: workflow lint (text)
 typeset -a lint_viol lint_steps
 # lint_workflow LABEL TEXT: appends findings to lint_viol and each Install dependencies / Install zsh step to lint_steps.
-#   R1  a raw package-tool token (apt-get, apt install/update/upgrade, apt-cache, dpkg -i, dpkg --install) on any line
-#       that is not the script call.
+#   R1  a raw package-tool token (apt-get, apt install/update/upgrade, apt-cache, dpkg -i, dpkg --install) on ANY line,
+#       the script call line included (D7).
 #   R2  a shell: bash, sh, dash or ksh.
-#   R3  Install dependencies / Install zsh: shell python3 {0}; exactly one line `sys.exit(subprocess.run([...
-#       ci-apt-install.py...]).returncode)` and no other sys.exit; the list form with zsh as an element; no shell=True,
-#       no os.system or os.popen, no string command.
+#   R3  Install dependencies / Install zsh: shell python3 {0}; the run body is exactly two lines (the import, then one
+#       exit line); one subprocess call; the exit line is `sys.exit(subprocess.run([...ci-apt-install.py...]).returncode)`
+#       with zsh as a list element; no shell=True, no os.system or os.popen, no string command.
 #   R4  every other Install step: the first non-comment line of its run body is `setopt errexit pipefail`.
 #   R5  every Install step: timeout-minutes present, * 60 >= the script budget (APT_MIN_STEP_SECONDS), and <= its job's
-#       timeout-minutes (the job must have one).
+#       timeout-minutes, which must leave at least 5 minutes of headroom (the job must have one).
 lint_workflow() {
     local label="$1" k i e ind nm shellv hasto stepto r v tok job bline bk t lead runall tl ln exact nexit
     local curjob="" ignored
-    local -a ll jobof
+    local -a ll jobof bodyl sp
     local -A jobto
     ll=("${(@f)2}")
     local n=${#ll}
@@ -328,16 +421,14 @@ lint_workflow() {
             jobto[${curjob}]="${match[1]}"
         fi
     done
-    # Pass 2: R1 and R2, line by line.
+    # Pass 2: R1 and R2, line by line. R1 applies to every line, the script call included (D7).
     for (( i = 1; i <= n; i++ )); do
-        if [[ "${ll[i]}" != *ci-apt-install.py* ]]; then
-            for tok in "apt-get" "apt install" "apt update" "apt upgrade" "apt-cache" "dpkg -i" "dpkg --install"; do
-                if [[ "${ll[i]}" == *"${tok}"* ]]; then
-                    lint_viol+=("R1 ${label}:${i} raw package-tool token \"${tok}\"")
-                    break
-                fi
-            done
-        fi
+        for tok in "apt-get" "apt install" "apt update" "apt upgrade" "apt-cache" "dpkg -i" "dpkg --install"; do
+            if [[ "${ll[i]}" == *"${tok}"* ]]; then
+                lint_viol+=("R1 ${label}:${i} raw package-tool token \"${tok}\"")
+                break
+            fi
+        done
         if [[ "${ll[i]}" =~ '^[[:space:]]*(-[[:space:]]+)?shell:[[:space:]]*(.*)$' ]]; then
             v="${match[2]}"
             if [[ "$v" =~ '(^|[^A-Za-z])(bash|sh|dash|ksh)([^A-Za-z]|$)' ]]; then
@@ -369,7 +460,7 @@ lint_workflow() {
             if (( ! r )) && [[ "${ll[k]}" =~ '^[[:space:]]*(-[[:space:]]+)?run:' ]]; then r=$k; fi
         done
 
-        # R5: budget and timeouts.
+        # R5: budget, job timeout and headroom.
         job="${jobof[i]}"
         if (( ! hasto )); then
             lint_viol+=("R5 ${label}:${i} \"${nm}\" needs timeout-minutes")
@@ -378,6 +469,8 @@ lint_workflow() {
                 lint_viol+=("R5 ${label}:${i} \"${nm}\" job \"${job}\" has no timeout-minutes")
             elif (( stepto > ${jobto[${job}]} )); then
                 lint_viol+=("R5 ${label}:${i} \"${nm}\" timeout-minutes ${stepto} exceeds its job's ${jobto[${job}]}")
+            elif (( ${jobto[${job}]} - stepto < 5 )); then
+                lint_viol+=("R5 ${label}:${i} \"${nm}\" job timeout-minutes ${jobto[${job}]} leaves less than 5 minutes of headroom over this step's ${stepto}")
             fi
             if (( stepto * 60 < APT_MIN_STEP_SECONDS )); then
                 lint_viol+=("R5 ${label}:${i} \"${nm}\" timeout-minutes ${stepto} is below the budget minimum of $(( (APT_MIN_STEP_SECONDS + 59) / 60 )) minutes")
@@ -426,6 +519,19 @@ lint_workflow() {
             tl="${tl##[[:space:]]#}"
             [[ "$tl" == \[* ]] || lint_viol+=("R3 ${label}:${i} \"${nm}\" passes a string command to subprocess.run")
         fi
+        # One subprocess call in the whole body (the import line names the module without a dot).
+        sp=("${(@s:subprocess.:)runall}")
+        (( ${#sp} - 1 == 1 )) || lint_viol+=("R3 ${label}:${i} \"${nm}\" has ${#sp} minus one subprocess calls: a second subprocess call is not allowed")
+        # The body is exactly two lines: the import, then the one exit line (no extra statement).
+        bodyl=()
+        for (( k = r + 1; k < e; k++ )); do
+            ln="${ll[k]}"
+            [[ "$ln" =~ '^[[:space:]]*(.*[^[:space:]])[[:space:]]*$' ]] && ln="${match[1]}"
+            [[ -n "$ln" ]] && bodyl+=("$ln")
+        done
+        (( ${#bodyl} == 2 )) || lint_viol+=("R3 ${label}:${i} \"${nm}\" run body must be exactly two lines (the import, then the one exit line): ${#bodyl} found, an extra statement or a missing line")
+        (( ${#bodyl} >= 1 )) && [[ "${bodyl[1]}" == "import subprocess, sys" ]] || \
+            lint_viol+=("R3 ${label}:${i} \"${nm}\" first body line must be: import subprocess, sys")
         # Exactly one exit line, the call's returncode, and no other sys.exit.
         exact=0; nexit=0
         for (( k = r; k < e; k++ )); do
@@ -453,13 +559,13 @@ done
 typeset r1 r2 r3 r4 r5
 r1="$(lint_pick R1)"; r2="$(lint_pick R2)"; r3="$(lint_pick R3)"; r4="$(lint_pick R4)"; r5="$(lint_pick R5)"
 
-test_start "A8a no workflow run line uses a raw package-tool token (apt-get, apt install/update/upgrade, apt-cache, dpkg -i/--install)"
+test_start "A8a no workflow line uses a raw package-tool token (apt-get, apt install/update/upgrade, apt-cache, dpkg -i/--install), the script call line included"
 report "A8a no raw package-tool token outside the script call" "${r1//$'\n'/; }"
 
 test_start "A8b no workflow step uses shell: bash, sh, dash or ksh"
 report "A8b no workflow step uses shell: bash, sh, dash or ksh" "${r2//$'\n'/; }"
 
-test_start "A8c every Install dependencies / Install zsh step: shell python3 {0}, timeout-minutes, one exact exit line for the script status, one list call with zsh"
+test_start "A8c every Install dependencies / Install zsh step: shell python3 {0}, one subprocess call, a two-line body, one exact exit line for the script status"
 typeset a8c="${r3//$'\n'/; }"
 (( ${#lint_steps} >= 1 )) || a8c="${a8c}; no Install step found (vacuous)"
 report "A8c every bootstrap Install step calls the script and exits with its status (${#lint_steps} steps found in the files)" "${a8c}"
@@ -467,7 +573,7 @@ report "A8c every bootstrap Install step calls the script and exits with its sta
 test_start "A8d every other Install step (not python3) opens its run body with setopt errexit pipefail (R4)"
 report "A8d every non-python3 Install step has setopt errexit pipefail first (R4)" "${r4//$'\n'/; }"
 
-test_start "A8e every Install step: timeout-minutes covers the script budget and fits inside its job's timeout-minutes (R5)"
+test_start "A8e every Install step: timeout-minutes covers the script budget (10 minutes) and fits inside its job with 5 minutes of headroom (R5)"
 report "A8e every Install step fits the budget and its job (R5)" "${r5//$'\n'/; }"
 
 # N: negative controls on in-memory workflow text. Each mutation must change the text, and the lint must flag it.
@@ -608,6 +714,26 @@ test_start "N17 a job with no timeout-minutes is flagged (R5)"
 wf_n=("${(@)WF_GOOD:#    timeout-minutes:*}")
 neg_check "N17 a job without timeout-minutes is flagged (R5)" "${(F)wf_n}" "has no timeout-minutes"
 
+test_start "N18 a job with less than 5 minutes of headroom over its step (job 12, step 10) is flagged (R5)"
+wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)    timeout-minutes:*]}
+wf_n[kn]="    timeout-minutes: 12"
+neg_check "N18 a job with 2 minutes of headroom is flagged (R5)" "${(F)wf_n}" "leaves less than 5 minutes of headroom"
+
+test_start "N19 a raw apt-get on the script's own line is flagged (R1 covers the script line too, D7)"
+wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
+wf_n[kn]='          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)  # apt-get install -y x'
+neg_check "N19 a raw apt-get on the script line is flagged (R1)" "${(F)wf_n}" "R1"
+
+test_start "N20 a second subprocess call in a bootstrap step is flagged (D7)"
+wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
+wf_n[kn]=$'          subprocess.run(["echo", "zsh"])\n          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)'
+neg_check "N20 a second subprocess call is flagged (R3)" "${(F)wf_n}" "second subprocess call"
+
+test_start "N21 an extra statement after the exit line in a bootstrap step is flagged (D7)"
+wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
+wf_n[kn]=$'          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)\n          print("done")'
+neg_check "N21 an extra statement is flagged (R3)" "${(F)wf_n}" "extra statement"
+
 # ---------------------------------------------------------------------------------------------- A9: docs
 typeset DOC="${ROOT}/docs/governance/bash-exceptions.md"
 typeset -i rows=0 para=0
@@ -620,11 +746,11 @@ for l in "${dl[@]}"; do
 done
 
 test_start "A9a bash-exceptions.md has no table row that names a workflow file"
-a9a_detail=""; (( rows == 0 )) || a9a_detail="${rows} row(s) name a .github/workflows/ file"
+typeset a9a_detail=""; (( rows == 0 )) || a9a_detail="${rows} row(s) name a .github/workflows/ file"
 report "A9a no workflow table row in bash-exceptions.md (${rows} found)" "${a9a_detail}"
 
 test_start "A9b the CI-bootstrap paragraph no longer says a workflow step may use bash"
-a9b_detail=""; (( para == 0 )) || a9b_detail="${para} paragraph line(s) still allow bash in a workflow step"
+typeset a9b_detail=""; (( para == 0 )) || a9b_detail="${para} paragraph line(s) still allow bash in a workflow step"
 report "A9b no paragraph lets a workflow step use bash" "${a9b_detail}"
 
 # ---------------------------------------------------------------------------------------------- A10-A15: the script's budget and validation
@@ -680,8 +806,9 @@ test_start "A14 apt-get update carries the -o options: Acquire::Retries=3, Acqui
 why=()
 run_apt "${SCRATCH}/A14" ok 0 0 zsh jq
 (( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
-typeset a14_upd="$(first_match "${RUN_LOG}" "apt-get${TAB}update*")"
+typeset a14_upd="$(first_match "${RUN_LOG}" "*apt-get${TAB}update*")"
 [[ -n "$a14_upd" ]] || why+=("no apt-get update call logged")
+typeset o
 for o in "Acquire::Retries=3" "Acquire::http::Timeout=30" "Acquire::https::Timeout=30" "DPkg::Lock::Timeout=60"; do
     [[ "$a14_upd" == *"-o${TAB}${o}"* ]] || why+=("update lacks -o ${o}")
 done
@@ -702,35 +829,272 @@ a15_err="${(L)a15_err}"
 [[ ! -s "${RUN_LOG}" ]] || why+=("something ran")
 report "A15 a missing sudo fails loudly and names sudo" "${(j:; :)why}"
 
-# ---------------------------------------------------------------------------------------------- G1-G7: the local guard
-# run_guard HOMEV DIR [PACKAGES...]: one run in a CLEAN environment (env -i) holding only the shim variables and the
-# RUN_XENV words (NAME=VALUE). Nothing is inherited, so GITHUB_ACTIONS and VDE_CI_APT_ALLOW_LOCAL are set only when a
-# case puts them in RUN_XENV. HOMEV is the HOME the script sees. Sets RUN_RC, RUN_OUT, RUN_ERR, RUN_LOG, RUN_PIDS.
-typeset -a RUN_XENV=()
-run_guard() {
-    local homev="$1" dir="$2"
-    shift 2
-    mkdir -p "${dir}"
-    rm -f "${dir}/counter.txt" "${dir}/pids.txt" "${dir}/apt.log"
-    : > "${dir}/apt.log"
-    RUN_OUT="${dir}/out.txt"; RUN_ERR="${dir}/err.txt"; RUN_LOG="${dir}/apt.log"; RUN_PIDS="${dir}/pids.txt"
-    timeout 40 env -i HOME="${homev}" PATH="${SHIM}:/usr/local/bin:/usr/bin:/bin" \
-        FAKE_APT_LOG="${RUN_LOG}" FAKE_COUNTER="${dir}/counter.txt" FAKE_PIDS="${RUN_PIDS}" \
-        FAKE_INSTALL_MODE=ok FAKE_INSTALL_FAILS=0 FAKE_FIND_RC=0 \
-        VDE_CI_APT_UPDATE_TIMEOUT=2 VDE_CI_APT_INSTALL_TIMEOUT=2 VDE_CI_APT_RETRY_DELAY=0 \
-        "${RUN_XENV[@]}" \
-        python3 .github/scripts/ci-apt-install.py "$@" > "${RUN_OUT}" 2> "${RUN_ERR}"
-    RUN_RC=$?
-}
+# ---------------------------------------------------------------------------------------------- D1-D6: the new contract
+typeset D1_CHECK='import ast, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+BAD_ARGV = {"find", "rm", "clean", "rmtree"}
+BAD_CALLS = {"remove", "unlink", "rmtree", "rmdir", "removedirs", "system", "popen"}
+hits = []
+for node in ast.walk(ast.parse(src)):
+    if isinstance(node, (ast.List, ast.Tuple)):
+        for el in node.elts:
+            if isinstance(el, ast.Constant) and isinstance(el.value, str):
+                if el.value in BAD_ARGV or el.value.startswith("rm ") or "-delete" in el.value:
+                    hits.append("argv " + repr(el.value))
+    if isinstance(node, ast.Call):
+        f = node.func
+        name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+        if name in BAD_CALLS:
+            hits.append("call " + name)
+print("\n".join(hits))
+'
 
-# find_path LOG: the directory argument of the logged find call (empty when there was none).
-find_path() {
-    local fl
-    fl="$(first_match "$1" "find${TAB}*")" || { print -r -- ""; return 0; }
-    fl="${fl#find${TAB}}"
-    print -r -- "${fl%%${TAB}*}"
-}
+test_start "D1 static: the script never runs find, rm, apt-get clean or any deletion (AST: no argv element find/rm/clean/-delete, no remove/unlink/rmtree/rmdir/removedirs/system/popen call)"
+why=()
+typeset d1_hits d1_rc
+d1_hits="$(python3 -I -c "${D1_CHECK}" "${SCRIPT}" 2>&1)"; d1_rc=$?
+(( d1_rc == 0 )) || why+=("the checker exited ${d1_rc}: ${d1_hits}")
+[[ -z "${d1_hits}" ]] || why+=("the script names: ${(j:; :)${(f)d1_hits}}")
+report "D1 the script has no cleanup or deletion call" "${(j:; :)why}"
 
+test_start "D1-control the D1 checker flags a violating fixture (find, -delete, clean, os.remove) and passes a clean one"
+why=()
+typeset d1c="${SCRATCH}/D1c-fixture"
+typeset D1_PARSE='import sys
+compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec")
+'
+mkdir -p "${d1c}"
+# Each fixture is written one statement per line (print -rl), so it is real Python that the checker can parse.
+print -rl -- 'import os' 'os.remove("x")' > "${d1c}/bad_remove.py"
+print -rl -- 'import subprocess' 'subprocess.run(["sudo", "find", "/x", "-delete"])' > "${d1c}/bad_find.py"
+print -rl -- 'import subprocess' 'subprocess.run(["sudo", "apt-get", "clean"])' > "${d1c}/bad_clean.py"
+print -rl -- 'import shutil' 'shutil.rmtree("x")' > "${d1c}/bad_rmtree.py"
+print -rl -- 'import subprocess' 'subprocess.run(["sudo", "apt-get", "update"])' > "${d1c}/good.py"
+typeset d1_pair d1_name d1_want d1_out
+for d1_pair in "bad_remove:call remove" "bad_find:argv 'find'" "bad_find:argv '-delete'" \
+    "bad_clean:argv 'clean'" "bad_rmtree:call rmtree"; do
+    d1_name="${d1_pair%%:*}"; d1_want="${d1_pair#*:}"
+    python3 -I -c "${D1_PARSE}" "${d1c}/${d1_name}.py" > /dev/null 2>&1 \
+        || why+=("fixture ${d1_name}.py does not parse as Python")
+    d1_out="$(python3 -I -c "${D1_CHECK}" "${d1c}/${d1_name}.py")"
+    [[ "${d1_out}" == *"${d1_want}"* ]] || why+=("the checker did not flag [${d1_want}] in ${d1_name}.py")
+done
+python3 -I -c "${D1_PARSE}" "${d1c}/good.py" > /dev/null 2>&1 || why+=("the clean fixture does not parse as Python")
+[[ -z "$(python3 -I -c "${D1_CHECK}" "${d1c}/good.py")" ]] || why+=("the checker flagged the clean fixture")
+report "D1-control the checker bites on each violating fixture (each parses) and passes the clean one (parses)" "${(j:; :)why}"
+
+test_start "D1b VDE_CI_APT_LISTS_DIR has NO effect: an unsafe value (/etc/apt) and a .scratch value both run update and install only, exit 0, and no logged call names the value"
+why=()
+typeset d1b_v
+typeset -i i1b=0
+for d1b_v in /etc/apt "${SCRATCH}/.scratch/D1b"; do
+    (( ++i1b ))
+    RUN_ENV=("VDE_CI_APT_LISTS_DIR=${d1b_v}")
+    run_apt "${SCRATCH}/D1b-${i1b}" ok 0 0 zsh jq
+    RUN_ENV=()
+    (( RUN_RC == 0 )) || why+=("[${d1b_v}] exit ${RUN_RC}")
+    [[ "$(call_kinds "${RUN_LOG}")" == "update,install" ]] || why+=("[${d1b_v}] calls [$(call_kinds "${RUN_LOG}")]")
+    [[ "$(<"${RUN_LOG}")" != *"${d1b_v}"* ]] || why+=("[${d1b_v}] a logged call names the value")
+done
+report "D1b VDE_CI_APT_LISTS_DIR is ignored (nothing runs against it)" "${(j:; :)why}"
+
+test_start "D2d defaults: update wrapped at 60 s and install at 300 s (sudo timeout -k 15 N), the budget default constant is 480 s; no timeout env set"
+why=()
+typeset d2d="${SCRATCH}/D2d"
+mkdir -p "${d2d}"
+: > "${d2d}/apt.log"
+timeout 40 env -i HOME="${d2d}" PATH="${SHIM}:/usr/local/bin:/usr/bin:/bin" \
+    FAKE_APT_LOG="${d2d}/apt.log" FAKE_COUNTER="${d2d}/counter.txt" FAKE_PIDS="${d2d}/pids.txt" \
+    FAKE_INSTALL_MODE=ok FAKE_INSTALL_FAILS=0 FAKE_FIND_RC=0 FAKE_DPKG_RC=0 GITHUB_ACTIONS=true \
+    python3 "${SCRIPT}" zsh jq > "${d2d}/out.txt" 2> "${d2d}/err.txt"
+(( $? == 0 )) || why+=("exit $?, want 0")
+[[ "$(first_match "${d2d}/apt.log" "*apt-get${TAB}update*")" == "timeout${TAB}-k${TAB}15${TAB}60${TAB}apt-get${TAB}update"* ]] \
+    || why+=("update is not wrapped at 60 s")
+[[ "$(first_match "${d2d}/apt.log" "*apt-get${TAB}install*")" == "timeout${TAB}-k${TAB}15${TAB}300${TAB}apt-get${TAB}install${TAB}-y"* ]] \
+    || why+=("install is not wrapped at 300 s")
+(( $(grep -cxF 'UPDATE_TIMEOUT_DEFAULT = 60.0' "${SCRIPT}") == 1 )) || why+=("UPDATE_TIMEOUT_DEFAULT is not 60.0")
+(( $(grep -cxF 'INSTALL_TIMEOUT_DEFAULT = 300.0' "${SCRIPT}") == 1 )) || why+=("INSTALL_TIMEOUT_DEFAULT is not 300.0")
+(( $(grep -cxF 'TOTAL_BUDGET_DEFAULT = 480.0' "${SCRIPT}") == 1 )) || why+=("TOTAL_BUDGET_DEFAULT is not 480.0")
+check_log "${d2d}/apt.log"
+report "D2d the defaults are 60 s update, 300 s install, 480 s budget" "${(j:; :)why}"
+
+# d2e_n FILE PATTERN: the N of the first logged call matching PATTERN (its fourth tab field), or nothing.
+d2e_n() {
+    local line
+    local -a f
+    line="$(first_match "$1" "$2")" || return 0
+    line="${line//${TAB}/ }"
+    f=(${=line})
+    print -r -- "${f[4]}"
+}
+test_start "D2e the total budget clips each step: budget 20 with update 60 s and install 300 s wraps the update and the install at 15 <= N <= 20; after an update that takes about 3 s, the install's N is strictly smaller than the update's"
+why=()
+typeset d2e_un d2e_in
+RUN_ENV=(VDE_CI_APT_TOTAL_BUDGET=20 VDE_CI_APT_UPDATE_TIMEOUT=60 VDE_CI_APT_INSTALL_TIMEOUT=300)
+run_apt "${SCRATCH}/D2e-a" ok 0 0 zsh jq
+RUN_ENV=()
+(( RUN_RC == 0 )) || why+=("a: exit ${RUN_RC}, want 0")
+d2e_un="$(d2e_n "${RUN_LOG}" "*apt-get${TAB}update*")"
+d2e_in="$(d2e_n "${RUN_LOG}" "*apt-get${TAB}install*")"
+(( d2e_un >= 15 && d2e_un <= 20 )) || why+=("a: update N is [${d2e_un}], want 15 <= N <= 20")
+(( d2e_in >= 15 && d2e_in <= 20 )) || why+=("a: install N is [${d2e_in}], want 15 <= N <= 20")
+RUN_ENV=(VDE_CI_APT_TOTAL_BUDGET=20 VDE_CI_APT_UPDATE_TIMEOUT=60 VDE_CI_APT_INSTALL_TIMEOUT=300 FAKE_UPDATE_SECS=3)
+run_apt "${SCRATCH}/D2e-b" ok 0 0 zsh jq
+RUN_ENV=()
+(( RUN_RC == 0 )) || why+=("b: exit ${RUN_RC}, want 0")
+d2e_un="$(d2e_n "${RUN_LOG}" "*apt-get${TAB}update*")"
+d2e_in="$(d2e_n "${RUN_LOG}" "*apt-get${TAB}install*")"
+(( d2e_un >= 15 && d2e_un <= 20 )) || why+=("b: update N is [${d2e_un}], want 15 <= N <= 20")
+(( d2e_in >= 1 && d2e_in < d2e_un )) || why+=("b: install N is [${d2e_in}], want it strictly below the update N [${d2e_un}] after a 3 s update")
+report "D2e the total budget clips each step's timeout to the budget left" "${(j:; :)why}"
+
+test_start "D3a after a timed-out attempt the script runs sudo timeout -k 15 120 dpkg --configure -a exactly once, before the next attempt; exit 0"
+why=()
+run_apt "${SCRATCH}/D3a" hang-once 0 0 zsh jq
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install,dpkg,update,install" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
+[[ "$(first_match "${RUN_LOG}" "*dpkg${TAB}*")" == "timeout${TAB}-k${TAB}15${TAB}120${TAB}dpkg${TAB}--configure${TAB}-a" ]] \
+    || why+=("the dpkg call is not sudo timeout -k 15 120 dpkg --configure -a")
+report "D3a dpkg --configure -a runs once after a timed-out attempt" "${(j:; :)why}"
+
+test_start "D3b no dpkg after ordinary failures (exit 100): the calls are only update and install"
+why=()
+run_apt "${SCRATCH}/D3b" failN 2 0 zsh jq
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install,update,install,update,install" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
+report "D3b dpkg is not run after an ordinary failure" "${(j:; :)why}"
+
+test_start "D3c a failing dpkg --configure -a warns on stderr and the run still succeeds (exit 0)"
+why=()
+RUN_ENV=(FAKE_DPKG_RC=1)
+run_apt "${SCRATCH}/D3c" hang-once 0 0 zsh jq
+RUN_ENV=()
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}, want 0")
+typeset d3c_all="$(<"${RUN_OUT}")$(<"${RUN_ERR}")"
+d3c_all="${(L)d3c_all}"
+[[ "$d3c_all" == *warning* && "$d3c_all" == *dpkg* ]] || why+=("no warning naming dpkg")
+report "D3c a failing dpkg is a warning, not a failure" "${(j:; :)why}"
+
+# D3d: the dpkg repair counts against the total budget. Its timeout is min(120, the budget left), and it is skipped
+# when less than 20 s of budget remain. Budget 6 with 2 s install timeouts leaves at most 4 s after the first timeout,
+# so the repair must be skipped (or, if it ever ran, carry n <= 4).
+test_start "D3d after a timed-out attempt with VDE_CI_APT_TOTAL_BUDGET=6 the dpkg repair counts against the budget: it is skipped (under 20 s left) or runs as timeout -k 15 n with n <= 4; the run ends exit 1 with a budget message in about 10 s"
+why=()
+RUN_ENV=(VDE_CI_APT_TOTAL_BUDGET=6 VDE_CI_APT_ATTEMPTS=3)
+run_apt "${SCRATCH}/D3d-left" hang-always 0 0 zsh jq
+RUN_ENV=()
+(( RUN_RC != 124 )) || why+=("hard ceiling hit: the run passed 40 s (exit 124)")
+(( RUN_RC == 1 )) || why+=("exit ${RUN_RC}, want 1")
+(( RUN_SECS <= 10 )) || why+=("the run took ${RUN_SECS} s, want about 10 s or less")
+typeset d3d_all="$(<"${RUN_OUT}")$(<"${RUN_ERR}")"
+d3d_all="${(L)d3d_all}"
+[[ "$d3d_all" == *budget* ]] || why+=("no budget message")
+typeset d3d_dpkg="$(first_match "${RUN_LOG}" "*dpkg${TAB}*")"
+if [[ -n "${d3d_dpkg}" ]]; then
+    typeset -a d3d_f
+    d3d_f=("${(@ps:\t:)d3d_dpkg}")
+    [[ "${d3d_f[1]} ${d3d_f[2]} ${d3d_f[3]}" == "timeout -k 15" ]] || why+=("dpkg was not wrapped as timeout -k 15 n")
+    (( d3d_f[4] >= 1 && d3d_f[4] <= 4 )) || why+=("dpkg timeout is ${d3d_f[4]} s, want n <= 4 (the budget left)")
+fi
+report "D3d the dpkg repair counts against the total budget (skipped, or n <= the budget left; run ends exit 1 in about 10 s)" "${(j:; :)why}"
+
+test_start "D3d-spent a timed-out attempt with the budget spent (VDE_CI_APT_TOTAL_BUDGET=2): dpkg is NOT run and the log says it was skipped for lack of budget"
+why=()
+RUN_ENV=(VDE_CI_APT_TOTAL_BUDGET=2 VDE_CI_APT_ATTEMPTS=3)
+run_apt "${SCRATCH}/D3d-spent" hang-always 0 0 zsh jq
+RUN_ENV=()
+(( RUN_RC == 1 )) || why+=("exit ${RUN_RC}, want 1")
+(( RUN_SECS <= 10 )) || why+=("the run took ${RUN_SECS} s, want about 10 s or less")
+[[ "$(count_in "${RUN_LOG}" "*dpkg${TAB}*")" == 0 ]] || why+=("dpkg was run with the budget spent")
+typeset d3ds_all="$(<"${RUN_OUT}")$(<"${RUN_ERR}")"
+d3ds_all="${(L)d3ds_all}"
+typeset d3ds_line d3ds_hit=0
+for d3ds_line in "${(@f)d3ds_all}"; do
+    [[ "$d3ds_line" == *dpkg* && "$d3ds_line" == *skip* && "$d3ds_line" == *budget* ]] && d3ds_hit=1
+done
+(( d3ds_hit )) || why+=("no log line says the dpkg repair was skipped for lack of budget")
+report "D3d-spent the dpkg repair is skipped and logged when the budget is spent" "${(j:; :)why}"
+
+test_start "D4 SIGTERM and SIGINT while a step hangs: the script stops its running step (its children too), exits 143 (TERM) or 130 (INT) within 5 s, and no fake apt-get is left"
+why=()
+typeset d4sig dd dpid drc want_rc
+typeset -i w
+for d4sig in TERM INT; do
+    dd="${SCRATCH}/D4-${d4sig}"
+    mkdir -p "${dd}"
+    rm -f "${dd}/pids.txt" "${dd}/counter.txt"
+    : > "${dd}/apt.log"
+    env -i HOME="${dd}" PATH="${SHIM}:/usr/local/bin:/usr/bin:/bin" \
+        FAKE_APT_LOG="${dd}/apt.log" FAKE_COUNTER="${dd}/counter.txt" FAKE_PIDS="${dd}/pids.txt" \
+        FAKE_INSTALL_MODE=hang-always FAKE_INSTALL_FAILS=0 FAKE_FIND_RC=0 FAKE_DPKG_RC=0 \
+        VDE_CI_APT_UPDATE_TIMEOUT=30 VDE_CI_APT_INSTALL_TIMEOUT=30 VDE_CI_APT_RETRY_DELAY=0 \
+        VDE_CI_APT_ALLOW_LOCAL=1 \
+        python3 "${SCRIPT}" zsh jq > "${dd}/out.txt" 2> "${dd}/err.txt" &
+    dpid=$!
+    w=0
+    while (( w < 100 )) && [[ "$(count_in "${dd}/pids.txt" "[0-9]*")" == 0 ]]; do zselect -t 5; (( ++w )); done
+    kill "-${d4sig}" "${dpid}" 2>/dev/null
+    w=0
+    while (( w < 50 )) && pid_running "${dpid}"; do zselect -t 10; (( ++w )); done
+    if pid_running "${dpid}"; then
+        why+=("[${d4sig}] the script was still running 5 s after the signal")
+        kill -9 "${dpid}" 2>/dev/null
+    fi
+    wait "${dpid}"
+    drc=$?
+    case "${d4sig}" in
+        TERM) want_rc=143 ;;
+        INT) want_rc=130 ;;
+    esac
+    (( drc == want_rc )) || why+=("[${d4sig}] exit ${drc}, want ${want_rc}")
+    (( $(alive_pids "${dd}/pids.txt") == 0 )) || why+=("[${d4sig}] a fake apt-get is still running")
+    check_log "${dd}/apt.log"
+    kill_recorded "${dd}/pids.txt"
+done
+report "D4 SIGTERM (143) and SIGINT (130) stop the step and the script within 5 s" "${(j:; :)why}"
+
+test_start "D5 an integer env value with 10 digits, and with 5000 digits, is a usage error: exit 2, nothing run, no traceback"
+why=()
+typeset d5big
+d5big="$(printf '9%.0s' {1..5000})"
+typeset -i i5n=0
+typeset d5v
+for d5v in 1234567890 "${d5big}"; do
+    (( ++i5n ))
+    RUN_ENV=(VDE_CI_APT_ATTEMPTS="${d5v}")
+    run_apt "${SCRATCH}/D5-${i5n}" ok 0 0 zsh jq
+    RUN_ENV=()
+    (( RUN_RC == 2 )) || why+=("[${#d5v} digits] exit ${RUN_RC}, want 2")
+    [[ ! -s "${RUN_LOG}" ]] || why+=("[${#d5v} digits] something ran")
+    [[ "$(<"${RUN_ERR}")" != *Traceback* ]] || why+=("[${#d5v} digits] a traceback was printed")
+done
+report "D5 a value with more than 9 digits is a usage error (exit 2, no traceback)" "${(j:; :)why}"
+
+test_start "D6a every attempt prints a per-attempt summary: failed in X.Xs for each failed attempt, ok in X.Xs for the last, which covers its update and install together"
+why=()
+run_apt "${SCRATCH}/D6a" failN 2 0 zsh jq
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
+(( $(count_re "${RUN_OUT}" '^ci-apt-install: attempt [0-9]+/3: failed in [0-9]+\.[0-9]+s$') == 2 )) || why+=("want two per-attempt failed summary lines")
+(( $(count_re "${RUN_OUT}" '^ci-apt-install: attempt 3/3: ok in [0-9]+\.[0-9]+s$') == 1 )) || why+=("want one attempt 3/3 ok summary line")
+typeset d6_u="$(secs_in "$(first_match "${RUN_OUT}" "*attempt 3/3: update ok*")")"
+typeset d6_i="$(secs_in "$(first_match "${RUN_OUT}" "*attempt 3/3: install ok*")")"
+typeset d6_s="$(secs_in "$(first_match "${RUN_OUT}" "*attempt 3/3: ok in*")")"
+if [[ -z "${d6_u}" || -z "${d6_i}" || -z "${d6_s}" ]]; then
+    why+=("a seconds value is missing (update [${d6_u}], install [${d6_i}], summary [${d6_s}])")
+else
+    (( d6_s + 0.2 >= d6_u + d6_i )) || why+=("summary ${d6_s}s is less than update ${d6_u}s plus install ${d6_i}s")
+fi
+report "D6a per-attempt summary lines (failed and ok) with whole-attempt seconds" "${(j:; :)why}"
+
+test_start "D6b the TIMEOUT step line carries its elapsed seconds, and the attempt summary says failed"
+why=()
+run_apt "${SCRATCH}/D6b" hang-once 0 0 zsh jq
+(( $(count_re "${RUN_OUT}" '^ci-apt-install: attempt 1/3: install TIMEOUT.* in [0-9]+\.[0-9]+s$') == 1 )) || why+=("the TIMEOUT step line has no elapsed seconds")
+(( $(count_re "${RUN_OUT}" '^ci-apt-install: attempt 1/3: failed in [0-9]+\.[0-9]+s$') == 1 )) || why+=("no attempt 1/3 failed summary line")
+kill_recorded "${RUN_PIDS}"
+report "D6b the TIMEOUT line carries its elapsed seconds and the attempt is summarised as failed" "${(j:; :)why}"
+
+# ---------------------------------------------------------------------------------------------- G1-G4, G7: the local guard
 # refused_detail RC LOG ERR: prints why a run is not a clean refusal (empty when it is one): exit 2, nothing in the shim
 # log, and (unless ERR is "-") stderr says it refuses to run outside CI and names both ways to allow it.
 refused_detail() {
@@ -768,22 +1132,22 @@ RUN_XENV=()
 run_guard "${SCRATCH}/G1" "${SCRATCH}/G1" zsh jq
 report "G1 outside CI refuses before running anything" "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "${RUN_ERR}")"
 
-test_start "G2 GITHUB_ACTIONS=true runs normally: update, install, clean, lists cleanup; exit 0"
+test_start "G2 GITHUB_ACTIONS=true runs normally: update, install; exit 0"
 why=()
 RUN_XENV=(GITHUB_ACTIONS=true)
 run_guard "${SCRATCH}/G2" "${SCRATCH}/G2" zsh jq
 RUN_XENV=()
 (( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
-[[ "$(call_kinds "${RUN_LOG}")" == "update,install,clean,find" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
 report "G2 GITHUB_ACTIONS=true runs normally" "${(j:; :)why}"
 
-test_start "G3 VDE_CI_APT_ALLOW_LOCAL=1 runs normally: update, install, clean, lists cleanup; exit 0"
+test_start "G3 VDE_CI_APT_ALLOW_LOCAL=1 runs normally: update, install; exit 0"
 why=()
 RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1)
 run_guard "${SCRATCH}/G3" "${SCRATCH}/G3" zsh jq
 RUN_XENV=()
 (( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
-[[ "$(call_kinds "${RUN_LOG}")" == "update,install,clean,find" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
 report "G3 VDE_CI_APT_ALLOW_LOCAL=1 runs normally" "${(j:; :)why}"
 
 test_start "G4 GITHUB_ACTIONS must be exactly true and VDE_CI_APT_ALLOW_LOCAL exactly 1: false, TRUE, yes, 0, empty (and true for the allow var) are refused"
@@ -808,101 +1172,9 @@ for gv in false TRUE yes 0 "" true; do
 done
 report "G4 the guard values are exact (exit 2, nothing ran)" "${(j:; :)why}"
 
-# has_scratch_component PATH: exit 0 when PATH has a component named exactly .scratch with at least one component below it.
-has_scratch_component() {
-    local -a parts
-    parts=("${(@s:/:)1}")
-    (( ${parts[(Ie).scratch]} > 0 && ${parts[(Ie).scratch]} < ${#parts} ))
-}
-
-test_start "G5 the cleanup dir is /var/lib/apt/lists by default; VDE_CI_APT_LISTS_DIR overrides it only with the allow var; in CI the override is ignored"
-why=()
-# The accepted override always carries its own .scratch component (the override is an allowlist), wherever TMPDIR points.
-typeset g5_override="${SCRATCH}/.scratch/G5/lists"
-mkdir -p "${g5_override}"
-has_scratch_component "${g5_override}" || why+=("the accepted override ${g5_override} has no .scratch component below it")
-RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1 "VDE_CI_APT_LISTS_DIR=${g5_override}")
-run_guard "${SCRATCH}/G5" "${SCRATCH}/G5-allow" zsh jq
-RUN_XENV=()
-(( RUN_RC == 0 )) || why+=("override with allow: exit ${RUN_RC}")
-[[ "$(find_path "${RUN_LOG}")" == "${g5_override}" ]] || why+=("override with allow: find targets [$(find_path "${RUN_LOG}")], want ${g5_override}")
-RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1)
-run_guard "${SCRATCH}/G5" "${SCRATCH}/G5-default" zsh jq
-RUN_XENV=()
-(( RUN_RC == 0 )) || why+=("default with allow: exit ${RUN_RC}")
-[[ "$(find_path "${RUN_LOG}")" == "/var/lib/apt/lists" ]] || why+=("default with allow: find targets [$(find_path "${RUN_LOG}")]")
-RUN_XENV=(GITHUB_ACTIONS=true "VDE_CI_APT_LISTS_DIR=${g5_override}")
-run_guard "${SCRATCH}/G5" "${SCRATCH}/G5-ci" zsh jq
-RUN_XENV=()
-(( RUN_RC == 0 )) || why+=("CI with override: exit ${RUN_RC}")
-[[ "$(find_path "${RUN_LOG}")" == "/var/lib/apt/lists" ]] || why+=("CI with override: the override was not ignored, find targets [$(find_path "${RUN_LOG}")]")
-report "G5 the lists dir: default, allow-var override honoured, CI override ignored" "${(j:; :)why}"
-
-test_start "G6 an unsafe VDE_CI_APT_LISTS_DIR (with the allow var) is a usage error: exit 2, nothing ran"
-why=()
-typeset -i i6=0
-typeset g6_home="/srv/gtest/home"
-typeset u
-for u in "" "relative/lists" "/" "/home" "/home/someuser" "/root" "/etc" "/usr" "/var" "/var/lib" "/a/b" \
-         "/srv/gtest/home" "/srv/gtest/home/user" "/srv/gtest/home/user/../../x/lists" "/srv/gtest/x/../etc/apt/lists"; do
-    (( ++i6 ))
-    RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1 "VDE_CI_APT_LISTS_DIR=${u}")
-    run_guard "${g6_home}" "${SCRATCH}/G6-${i6}" zsh jq
-    RUN_XENV=()
-    [[ -n "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "-")" ]] && why+=("[${u}] not refused: $(refused_detail "${RUN_RC}" "${RUN_LOG}" "-")")
-done
-report "G6 unsafe overrides are usage errors (exit 2, nothing ran)" "${(j:; :)why}"
-
-# accepted_detail RC LOG WANT_FIND: prints why a run is not an accepted override run (empty when it is one): exit 0, and
-# the logged find call targets exactly WANT_FIND.
-accepted_detail() {
-    local rc="$1" log="$2" want="$3" got
-    local -a why
-    (( rc == 0 )) || why+=("exit ${rc}, want 0")
-    got="$(find_path "${log}")"
-    if [[ -z "${got}" ]]; then
-        why+=("no find call was logged")
-    elif [[ "${got}" != "${want}" ]]; then
-        why+=("find targets [${got}], want ${want}")
-    fi
-    print -r -- "${(j:; :)why}"
-}
-
-test_start "G8c negative controls: accepted_detail flags a refusal, a run with no find, and a find on the wrong path; it passes a clean run"
-why=()
-typeset g8c="${SCRATCH}/G8c"
-typeset g8c_want="${SCRATCH}/G8/lists"
-mkdir -p "${g8c}"
-: > "${g8c}/empty.log"
-print -r -- "find${TAB}/usr/share/x" > "${g8c}/wrong.log"
-print -r -- "find${TAB}${g8c_want}" > "${g8c}/good.log"
-[[ -n "$(accepted_detail 2 "${g8c}/good.log" "${g8c_want}")" ]] || why+=("control: a refused run (exit 2) was not flagged")
-[[ -n "$(accepted_detail 0 "${g8c}/empty.log" "${g8c_want}")" ]] || why+=("control: a run with no find call was not flagged")
-[[ -n "$(accepted_detail 0 "${g8c}/wrong.log" "${g8c_want}")" ]] || why+=("control: a find on the wrong path was not flagged")
-[[ -z "$(accepted_detail 0 "${g8c}/good.log" "${g8c_want}")" ]] || why+=("control: a clean accepted run was flagged (the checker is wrong)")
-report "G8c the accepted-run checker bites on violating fixtures and passes a clean run" "${(j:; :)why}"
-
-test_start "G8 VDE_CI_APT_LISTS_DIR is an allowlist: the seven outside paths and the three home/.scratch look-alikes are usage errors (exit 2, nothing ran); a path below .scratch is accepted and targeted"
-why=()
-typeset -i i8=0
-typeset g8_home="/home/someone"
-typeset u8
-for u8 in /usr/share/x /opt/data /srv/x /mnt/disk/x /tmp/lists /var/log/x /media/u/disk \
-          /home/someone/.scratchy/x /home/someone/scratch/x /.scratch; do
-    (( ++i8 ))
-    RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1 "VDE_CI_APT_LISTS_DIR=${u8}")
-    run_guard "${g8_home}" "${SCRATCH}/G8-${i8}" zsh jq
-    RUN_XENV=()
-    [[ -n "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "-")" ]] && why+=("[${u8}] not refused: $(refused_detail "${RUN_RC}" "${RUN_LOG}" "-")")
-done
-typeset g8_ok="${SCRATCH}/.scratch/G8/lists"
-mkdir -p "${g8_ok}"
-has_scratch_component "${g8_ok}" || why+=("the accepted override ${g8_ok} has no .scratch component below it")
-RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1 "VDE_CI_APT_LISTS_DIR=${g8_ok}")
-run_guard "${SCRATCH}/G8-home" "${SCRATCH}/G8-ok" zsh jq
-RUN_XENV=()
-[[ -n "$(accepted_detail "${RUN_RC}" "${RUN_LOG}" "${g8_ok}")" ]] && why+=("[${g8_ok}] not accepted: $(accepted_detail "${RUN_RC}" "${RUN_LOG}" "${g8_ok}")")
-report "G8 the override is an allowlist (.scratch component required; outside paths refused; scratch path accepted)" "${(j:; :)why}"
+# ---------------------------------------------------------------------------------------------- D1c: every shim log
+test_start "D1c every shim log of every case holds only the wrapped update, install and dpkg calls (no find, rm, clean or other call)"
+report "D1c every logged call is a wrapped update, install or dpkg" "${(j:; :)LOG_BAD}"
 
 echo "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))

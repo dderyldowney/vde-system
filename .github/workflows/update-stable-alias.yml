@@ -22,7 +22,7 @@ jobs:
       # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
       - name: Install dependencies
         shell: python3 {0}
-        timeout-minutes: 9
+        timeout-minutes: 10
         run: |
           import subprocess, sys
           sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh"]).returncode)

@@ -1,57 +1,65 @@
 #!/usr/bin/env python3
 # @forge (Governance Sentinel)
 """
-Install apt packages in CI with retries, per-step timeouts, a total time budget and best-effort cleanup (Signet #842).
+Install apt packages in CI with retries, per-step timeouts enforced by root's timeout, and a total time budget (Signet #842).
 
 Usage: python3 .github/scripts/ci-apt-install.py PACKAGE [PACKAGE ...]
 
-SAFETY: this script fails closed outside CI because its cleanup deletes the contents of a system directory. It runs
-only when GITHUB_ACTIONS is exactly `true` (set by GitHub Actions) or VDE_CI_APT_ALLOW_LOCAL is exactly `1` (a local
-run that the person has chosen to allow); anything else exits 2 before a single command is started. The cleanup
-directory is /var/lib/apt/lists unless VDE_CI_APT_LISTS_DIR overrides it, and an override is honoured only with
-VDE_CI_APT_ALLOW_LOCAL=1 and only if it passes an ALLOWLIST: it must lie inside a `.scratch` directory (a path component
-named exactly `.scratch` with at least one component below it), with no `..`, and it must be neither $HOME nor an
-ancestor of $HOME. Anything else exits 2 before a single command is started; the check is pure string logic.
+SAFETY: this script fails closed outside CI because it installs system packages as root. It runs only when
+GITHUB_ACTIONS is exactly `true` (set by GitHub Actions) or VDE_CI_APT_ALLOW_LOCAL is exactly `1` (a local run that the
+person has chosen to allow); anything else exits 2 before a single command is started. The script never deletes
+anything: it runs no cleanup, no find, no rm and no apt-get clean.
 
-Each attempt runs `sudo apt-get update <options>`, then `sudo apt-get install -y <options> <packages>`, where
-<options> are the same four -o options on both: Acquire::Retries=3, Acquire::http::Timeout=30,
-Acquire::https::Timeout=30, DPkg::Lock::Timeout=60. A step that outlives its timeout has its whole process group
-killed and the next attempt starts. A missing or non-executable sudo is a failed attempt ("sudo not found").
-After a successful attempt, `sudo apt-get clean` and the removal of /var/lib/apt/lists run as best-effort cleanup:
-each command has its own 30 s timeout, a failure there is a warning, never a failure, and cleanup time is NOT counted
-against the total budget. Commands are argument lists passed to subprocess directly; no shell is ever used.
+Each attempt runs `sudo timeout -k 15 <N> apt-get update <options>`, then `sudo timeout -k 15 <N> apt-get install -y
+<options> <packages>`, where <N> is the step's timeout in whole seconds and <options> are the same four -o options on
+both: Acquire::Retries=3, Acquire::http::Timeout=30, Acquire::https::Timeout=30, DPkg::Lock::Timeout=60. The privileged
+`timeout` stops apt and dpkg (it signals their whole process group) when N is reached, and kills them 15 s later if they
+ignore it. The script waits N + 15 + 30 s for a step; a step still running then is terminated and the attempt fails as a
+TIMEOUT. A missing or non-executable sudo is a failed attempt ("sudo not found"). After an attempt that timed out, and
+before the next attempt, `sudo timeout -k 15 <n> dpkg --configure -a` runs once as a best-effort repair, where <n> is
+min(120, the whole seconds of total budget left). The repair counts against the total budget like a step: its elapsed
+time is taken from the budget. It is SKIPPED, with no call made, when less than 20 s of budget remain, and the skip is
+logged on stdout as `ci-apt-install: dpkg repair skipped: not enough total budget left (<n>s)`. The `-k 15` kill grace
+is added only when <n> + 15 fits in the budget left; otherwise the repair is wrapped with the plain `timeout <n>`. A
+failure of the repair is a warning, never a failure. Commands are argument lists passed to subprocess directly; no shell
+is ever used.
 
 Defaults (each is settable by the environment variable named below):
   per update step   60 s   (VDE_CI_APT_UPDATE_TIMEOUT)
-  per install step 120 s   (VDE_CI_APT_INSTALL_TIMEOUT)
-  total budget     420 s   (VDE_CI_APT_TOTAL_BUDGET)
-A step is clipped to the time left in the total budget, and no attempt or step starts once the budget is gone.
-The install step in the workflows carries `timeout-minutes: 9` (540 s), which covers the 420 s budget plus the
-cleanup after success (bounded by its own 30 s timeout per command, not counted against the budget).
+  per install step 300 s   (VDE_CI_APT_INSTALL_TIMEOUT)
+  total budget     480 s   (VDE_CI_APT_TOTAL_BUDGET)
+A step is clipped to the time left in the total budget (rounded up to whole seconds), and no attempt or step starts once
+the budget is gone. The dpkg repair is part of the budget (see above). Worst-case wall time of a run: the budget, plus
+the 15 s kill grace of the last step, plus the 30 s wait margin, that is budget + 45 s. With the default 480 s budget that
+is 525 s, which fits the workflows' 10-minute (600 s) step limit. The install steps in the workflows carry a
+timeout-minutes that covers the budget with headroom; the workflow lint in tests/unit/ci-apt-install.test.zsh (A8e)
+checks it.
 
 Environment (read and validated before anything runs; a bad value is a usage error, exit 2):
   GITHUB_ACTIONS              must be exactly `true` to run in CI; otherwise VDE_CI_APT_ALLOW_LOCAL=1 is required
   VDE_CI_APT_ALLOW_LOCAL      exactly `1` allows a local run (see SAFETY above)
-  VDE_CI_APT_LISTS_DIR        cleanup directory, default /var/lib/apt/lists. Honoured ONLY with VDE_CI_APT_ALLOW_LOCAL=1;
-                              ignored in CI. Allowlist: the value must be an absolute path with no `..` component that
-                              lies inside a directory named exactly `.scratch` (with at least one component below it),
-                              and is neither $HOME nor an ancestor of $HOME. Any other value (empty, relative, `..`,
-                              or outside a `.scratch` directory) is a usage error: "must be inside a .scratch directory".
-  VDE_CI_APT_ATTEMPTS        attempts per run, default 3 (ASCII digits, integer >= 1)
+  VDE_CI_APT_ATTEMPTS         attempts per run, default 3 (ASCII digits, integer >= 1, at most 9 digits)
   VDE_CI_APT_UPDATE_TIMEOUT   seconds per update step, default 60 (number > 0 and <= 3600)
-  VDE_CI_APT_INSTALL_TIMEOUT  seconds per install step, default 120 (number > 0 and <= 3600)
-  VDE_CI_APT_TOTAL_BUDGET     seconds for the whole run, default 420 (number 1..3600)
+  VDE_CI_APT_INSTALL_TIMEOUT  seconds per install step, default 300 (number > 0 and <= 3600)
+  VDE_CI_APT_TOTAL_BUDGET     seconds for the whole run, default 480 (number 1..3600)
   VDE_CI_APT_RETRY_DELAY      seconds waited between attempts, default 5 (number 0..300)
 
-Exit codes:
-  0  the packages were installed (a cleanup warning does not change this)
-  1  every attempt failed, or the total budget ran out; stderr names the attempts and the last failing step and its
-     status (a budget stop says "total budget ... exhausted")
-  2  usage error: no packages, a package name outside ^[a-z0-9][a-z0-9+.:-]*$, a bad environment value, or the
-     script is not allowed to run here (outside CI without VDE_CI_APT_ALLOW_LOCAL=1). Nothing has been run.
+Output: one summary line per attempt on stdout, `ci-apt-install: attempt N/M: ok in X.Xs` or
+`ci-apt-install: attempt N/M: failed in X.Xs` (the whole attempt, update and install together). A step that timed out
+is logged as `... install TIMEOUT after Ns, killed in X.Xs`.
 
-KNOWN LIMIT: only the process group of a timed-out step is killed. A descendant that calls setsid leaves that group
-and escapes the kill. This is not known to happen with real apt; that is UNVERIFIED for real apt.
+Exit codes:
+  0    the packages were installed
+  1    every attempt failed, or the total budget ran out; stderr names the attempts and the last failing step and its
+       status (a budget stop says "total budget ... exhausted")
+  2    usage error: no packages, a package name outside ^[a-z0-9][a-z0-9+.:-]*$, a bad environment value, or the
+       script is not allowed to run here (outside CI without VDE_CI_APT_ALLOW_LOCAL=1). Nothing has been run.
+  130  SIGINT was received; 143 SIGTERM was received. The running step is terminated first (up to 20 s, then killed),
+       and nothing is left running.
+
+KNOWN LIMIT: the privileged timeout stops apt and dpkg, but a kill during dpkg may leave packages half-configured. That is
+why a timed-out attempt is followed by `dpkg --configure -a`. If the script itself is killed with SIGKILL no handler
+runs; its children then end when their privileged timeout expires (UNVERIFIED on a real runner).
 
 Standard library only; python3.10+.
 """
@@ -72,28 +80,30 @@ APT_OPTIONS = [
     "-o", "DPkg::Lock::Timeout=60",
 ]
 UPDATE_TIMEOUT_DEFAULT = 60.0
-INSTALL_TIMEOUT_DEFAULT = 120.0
-TOTAL_BUDGET_DEFAULT = 420.0
+INSTALL_TIMEOUT_DEFAULT = 300.0
+TOTAL_BUDGET_DEFAULT = 480.0
 RETRY_DELAY_DEFAULT = 5.0
-CLEANUP_TIMEOUT = 30.0
+DPKG_TIMEOUT = 120
+# Under this many seconds of total budget left, the dpkg repair is skipped.
+DPKG_MIN_BUDGET = 20
+# The -k of timeout: seconds between its TERM and its KILL.
+KILL_GRACE = 15
+# Python waits this long past timeout + KILL_GRACE before it stops a step itself.
+WAIT_MARGIN = 30
+# Seconds a terminated child gets before it is killed.
+STOP_GRACE = 20
 MAX_STEP_SECONDS = 3600.0
 MAX_BUDGET_SECONDS = 3600.0
 MAX_RETRY_DELAY_SECONDS = 300.0
+MAX_INT_DIGITS = 9
 # Same language as ^[a-z0-9][a-z0-9+.:-]*$; used with fullmatch so a trailing newline cannot slip through.
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9+.:-]*")
 # ASCII digits only (re's \d would accept other Unicode digits).
 INT_PATTERN = re.compile(r"[0-9]+")
 NUMBER_PATTERN = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
-DEFAULT_LISTS_DIR = "/var/lib/apt/lists"
-# The override must have a path component named exactly this, with at least one component below it.
-SCRATCH_COMPONENT = ".scratch"
-
-
-def cleanup_steps(lists_dir):
-    return [
-        ("apt-get clean", ["sudo", "apt-get", "clean"]),
-        ("lists cleanup", ["sudo", "find", lists_dir, "-mindepth", "1", "-delete"]),
-    ]
+# Exit statuses that mean timeout (124) or timeout's own KILL (137) ended the step.
+TIMEOUT_CODES = (124, 137)
+SIGNAL_EXIT_BASE = 128
 
 
 class UsageError(Exception):
@@ -104,34 +114,27 @@ class SpawnError(Exception):
     """A command could not be started at all (sudo missing or not executable)."""
 
 
+class Interrupted(Exception):
+    """SIGTERM or SIGINT arrived: the running step is stopped and the script exits 128 + the signal number."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def on_signal(signum, frame):
+    raise Interrupted(signum)
+
+
+def show(raw):
+    """The value as it may appear in a message: shortened, so a long value cannot flood the log."""
+    return repr(raw) if len(raw) <= 40 else repr(raw[:40] + "...")
+
+
 def run_allowed(environ):
     """True only in CI (GITHUB_ACTIONS is exactly 'true') or for a local run that opted in (VDE_CI_APT_ALLOW_LOCAL is
     exactly '1'). Pure environment check; nothing is started."""
     return environ.get("GITHUB_ACTIONS") == "true" or environ.get("VDE_CI_APT_ALLOW_LOCAL") == "1"
-
-
-def lists_dir_problem(raw, home):
-    """Return why an override of the cleanup directory is refused, or None when it is allowed. An ALLOWLIST: the
-    override must be an absolute path with no '..' component, whose normalised form has a path component named exactly
-    .scratch with at least one component below it, and which is neither $HOME nor an ancestor of $HOME. Pure string
-    logic on the normalised path: no filesystem access and no symlink resolution."""
-    if raw == "":
-        return "it is empty"
-    if not os.path.isabs(raw):
-        return "it is not an absolute path"
-    if ".." in raw.split("/"):
-        return "it contains '..'"
-    norm = os.path.normpath(raw)
-    parts = [part for part in norm.split("/") if part]
-    if not any(part == SCRATCH_COMPONENT for part in parts[:-1]):
-        return "it must be inside a .scratch directory (a component named .scratch with at least one component below it)"
-    home_norm = os.path.normpath(home) if home else ""
-    if home_norm:
-        if norm == home_norm:
-            return "it is the home directory itself"
-        if home_norm.startswith(norm.rstrip("/") + "/"):
-            return "it is an ancestor of the home directory"
-    return None
 
 
 def log(message):
@@ -148,10 +151,15 @@ def read_int(name, default, minimum):
     if text == "":
         return default
     if not INT_PATTERN.fullmatch(text):
-        raise UsageError(f"{name} must be a whole number of ASCII digits, got {raw!r}")
-    value = int(text)
+        raise UsageError(f"{name} must be a whole number of ASCII digits, got {show(raw)}")
+    if len(text) > MAX_INT_DIGITS:
+        raise UsageError(f"{name} must have at most {MAX_INT_DIGITS} digits, got {len(text)} digits")
+    try:
+        value = int(text)
+    except ValueError:
+        raise UsageError(f"{name} must be a whole number of ASCII digits, got {show(raw)}") from None
     if value < minimum:
-        raise UsageError(f"{name} must be at least {minimum}, got {raw!r}")
+        raise UsageError(f"{name} must be at least {minimum}, got {show(raw)}")
     return value
 
 
@@ -161,14 +169,14 @@ def read_number(name, default, low, high, low_exclusive=False):
     if text == "":
         return default
     if not NUMBER_PATTERN.fullmatch(text):
-        raise UsageError(f"{name} must be a number, got {raw!r}")
+        raise UsageError(f"{name} must be a number, got {show(raw)}")
     value = float(text)
     if not math.isfinite(value):
-        raise UsageError(f"{name} must be a finite number, got {raw!r}")
+        raise UsageError(f"{name} must be a finite number, got {show(raw)}")
     too_low = value < low or (low_exclusive and value == low)
     if too_low or value > high:
         lower = f"greater than {low:g}" if low_exclusive else f"at least {low:g}"
-        raise UsageError(f"{name} must be {lower} and at most {high:g}, got {raw!r}")
+        raise UsageError(f"{name} must be {lower} and at most {high:g}, got {show(raw)}")
     return value
 
 
@@ -176,91 +184,136 @@ def remaining(deadline):
     return deadline - time.monotonic()
 
 
-def kill_group(proc):
-    """Kill the process group led by proc (started in its own session), then reap the leader."""
+def stop_child(proc):
+    """Terminate a running child (sudo relays the signal to its command), wait STOP_GRACE seconds, then kill it. Signals
+    are ignored while this runs, so a second signal cannot cut the stop short; the previous handlers come back after."""
+    previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    proc.wait()
+        proc.terminate()
+        try:
+            proc.wait(timeout=STOP_GRACE)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
-def run_step(argv, timeout):
-    """Run argv with a timeout. Returns (status, seconds): status is the exit code, or None if it was killed.
-    Raises SpawnError when argv cannot be started (for example sudo is not on PATH)."""
+def run_step(argv, seconds):
+    """Run argv, a sudo-timeout-wrapped command whose timeout is `seconds`. Returns (status, elapsed, overran): status is
+    the exit code, or None when the script had to stop the step itself (overran is then True). Raises SpawnError when
+    argv cannot be started (for example sudo is not on PATH)."""
+    margin = seconds + KILL_GRACE + WAIT_MARGIN
     start = time.monotonic()
     try:
-        proc = subprocess.Popen(argv, start_new_session=True)
+        proc = subprocess.Popen(argv)
     except FileNotFoundError:
         raise SpawnError(f"{argv[0]} not found") from None
     except OSError as exc:
         raise SpawnError(f"could not run {argv[0]}: {exc.strerror or exc}") from None
     try:
-        status = proc.wait(timeout=timeout)
+        status = proc.wait(timeout=margin)
     except subprocess.TimeoutExpired:
-        kill_group(proc)
-        return None, time.monotonic() - start
-    return status, time.monotonic() - start
+        stop_child(proc)
+        return None, time.monotonic() - start, True
+    except Interrupted:
+        stop_child(proc)
+        raise
+    return status, time.monotonic() - start, False
 
 
 def attempt_once(number, total, packages, update_timeout, install_timeout, deadline):
-    """Run update, then install. Returns None on success, or a short description of the failing step."""
+    """Run update, then install. Returns (None, False) on success, or (a short description of the failing step, whether
+    that step timed out)."""
     steps = [
-        ("update", ["sudo", "apt-get", "update", *APT_OPTIONS], update_timeout),
-        ("install", ["sudo", "apt-get", "install", "-y", *APT_OPTIONS, *packages], install_timeout),
+        ("update", ["update", *APT_OPTIONS], update_timeout),
+        ("install", ["install", "-y", *APT_OPTIONS, *packages], install_timeout),
     ]
-    for label, argv, step_timeout in steps:
+    for label, tail, step_timeout in steps:
         prefix = f"attempt {number}/{total}: {label}"
         left = remaining(deadline)
         if left <= 0:
-            return f"{label} was not started: total budget exhausted"
-        timeout = min(step_timeout, left)
+            return f"{label} was not started: total budget exhausted", False
+        seconds = max(1, math.ceil(min(step_timeout, left)))
+        argv = ["sudo", "timeout", "-k", str(KILL_GRACE), str(seconds), "apt-get", *tail]
         try:
-            status, seconds = run_step(argv, timeout)
+            status, elapsed, overran = run_step(argv, seconds)
         except SpawnError as exc:
             log(f"{prefix} could not start: {exc}")
-            return f"{label}: {exc}"
+            return f"{label}: {exc}", False
         if status == 0:
-            log(f"{prefix} ok in {seconds:.1f}s")
+            log(f"{prefix} ok in {elapsed:.1f}s")
             continue
-        if status is None:
-            log(f"{prefix} TIMEOUT after {timeout:g}s, killed")
-            return f"{label} timed out after {timeout:g}s and was killed"
-        log(f"{prefix} FAILED (exit {status}) in {seconds:.1f}s")
-        return f"{label} failed (exit {status})"
-    return None
+        if overran or status in TIMEOUT_CODES:
+            log(f"{prefix} TIMEOUT after {seconds}s, killed in {elapsed:.1f}s")
+            return f"{label} timed out after {seconds}s and was killed", True
+        log(f"{prefix} FAILED (exit {status}) in {elapsed:.1f}s")
+        return f"{label} failed (exit {status})", False
+    return None, False
 
 
-def cleanup(lists_dir):
-    """Best-effort cleanup after a successful install: a failure is a warning only, and not budgeted."""
-    for label, argv in cleanup_steps(lists_dir):
-        try:
-            status, _ = run_step(argv, CLEANUP_TIMEOUT)
-        except SpawnError as exc:
-            warn(f"warning: cleanup '{label}' did not run ({exc}); the install still succeeded")
-            continue
-        if status == 0:
-            continue
-        outcome = "timed out and was killed" if status is None else f"exit {status}"
-        warn(f"warning: cleanup '{label}' did not finish cleanly ({outcome}); the install still succeeded")
+def repair_dpkg(deadline):
+    """Run `sudo timeout -k 15 <n> dpkg --configure -a` once, best effort, counted against the total budget. <n> is
+    min(120, whole seconds left); skipped (logged, no call) when under 20 s are left. A failure is a warning, never a
+    failure."""
+    left = remaining(deadline)
+    if left < DPKG_MIN_BUDGET:
+        log(f"dpkg repair skipped: not enough total budget left ({max(0, int(left))}s)")
+        return
+    seconds = min(DPKG_TIMEOUT, int(left))
+    kill = ["-k", str(KILL_GRACE)] if seconds + KILL_GRACE <= left else []
+    argv = ["sudo", "timeout", *kill, str(seconds), "dpkg", "--configure", "-a"]
+    try:
+        status, elapsed, overran = run_step(argv, seconds)
+    except SpawnError as exc:
+        warn(f"warning: dpkg --configure -a did not run ({exc}); continuing")
+        return
+    if status == 0 and not overran:
+        log(f"dpkg --configure -a ok in {elapsed:.1f}s")
+        return
+    outcome = "timed out and was killed" if overran or status in TIMEOUT_CODES else f"exit {status}"
+    warn(f"warning: dpkg --configure -a did not finish cleanly ({outcome}); continuing; packages may need manual repair")
+
+
+def run_attempts(packages, attempts, update_timeout, install_timeout, total_budget, retry_delay):
+    """The retry loop. Returns the exit status: 0 on success, 1 when every attempt failed or the budget ran out."""
+    deadline = time.monotonic() + total_budget
+    last_failure = ""
+    for number in range(1, attempts + 1):
+        if remaining(deadline) <= 0:
+            break
+        started = time.monotonic()
+        failure, timed_out = attempt_once(number, attempts, packages, update_timeout, install_timeout, deadline)
+        elapsed = time.monotonic() - started
+        if failure is None:
+            log(f"attempt {number}/{attempts}: ok in {elapsed:.1f}s")
+            return 0
+        log(f"attempt {number}/{attempts}: failed in {elapsed:.1f}s")
+        last_failure = failure
+        warn(f"attempt {number}/{attempts} failed: {failure}")
+        if number < attempts and timed_out:
+            repair_dpkg(deadline)
+        if remaining(deadline) <= 0:
+            break
+        if number < attempts:
+            wait = min(retry_delay, remaining(deadline))
+            if wait > 0:
+                select.select([], [], [], wait)
+    if remaining(deadline) <= 0:
+        warn(f"total budget of {total_budget:g}s exhausted; last failing step: {last_failure}")
+        return 1
+    warn(f"all {attempts} attempts failed; last failing step: {last_failure}")
+    return 1
 
 
 def main(argv):
     packages = argv[1:]
     if not run_allowed(os.environ):
-        warn("refuses to run outside CI: this script installs system packages and empties the apt lists directory. "
+        warn("refuses to run outside CI: this script installs system packages as root. "
              "It runs only when GITHUB_ACTIONS=true (set by GitHub Actions) or, for a local run you choose to allow, "
              "VDE_CI_APT_ALLOW_LOCAL=1. Nothing was run.")
         return 2
-    lists_dir = DEFAULT_LISTS_DIR
-    if os.environ.get("VDE_CI_APT_ALLOW_LOCAL") == "1" and "VDE_CI_APT_LISTS_DIR" in os.environ:
-        raw_lists = os.environ["VDE_CI_APT_LISTS_DIR"]
-        home = os.environ.get("HOME") or os.path.expanduser("~")
-        problem = lists_dir_problem(raw_lists, home)
-        if problem is not None:
-            warn(f"usage error: VDE_CI_APT_LISTS_DIR {raw_lists!r} is not allowed: {problem}. Nothing was run.")
-            return 2
-        lists_dir = raw_lists
     try:
         attempts = read_int("VDE_CI_APT_ATTEMPTS", 3, 1)
         update_timeout = read_number("VDE_CI_APT_UPDATE_TIMEOUT", UPDATE_TIMEOUT_DEFAULT, 0, MAX_STEP_SECONDS,
@@ -280,27 +333,14 @@ def main(argv):
         warn(f"usage error: package name(s) not allowed: {bad!r}")
         return 2
 
-    deadline = time.monotonic() + total_budget
-    last_failure = ""
-    for number in range(1, attempts + 1):
-        if remaining(deadline) <= 0:
-            break
-        last_failure = attempt_once(number, attempts, packages, update_timeout, install_timeout, deadline) or ""
-        if not last_failure:
-            cleanup(lists_dir)
-            return 0
-        warn(f"attempt {number}/{attempts} failed: {last_failure}")
-        if remaining(deadline) <= 0:
-            break
-        if number < attempts:
-            wait = min(retry_delay, remaining(deadline))
-            if wait > 0:
-                select.select([], [], [], wait)
-    if remaining(deadline) <= 0:
-        warn(f"total budget of {total_budget:g}s exhausted; last failing step: {last_failure}")
-        return 1
-    warn(f"all {attempts} attempts failed; last failing step: {last_failure}")
-    return 1
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+    try:
+        return run_attempts(packages, attempts, update_timeout, install_timeout, total_budget, retry_delay)
+    except Interrupted as exc:
+        name = signal.Signals(exc.signum).name
+        warn(f"stopped by {name}: the running step was terminated; nothing was left running")
+        return SIGNAL_EXIT_BASE + exc.signum
 
 
 if __name__ == "__main__":

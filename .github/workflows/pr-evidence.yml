@@ -31,7 +31,7 @@ jobs:
       # the runner has no zsh yet, and no foreign shell is allowed (Mandate C): this one step runs under python3, which is not a shell, and calls the install script; retries and a per-attempt timeout live in the script
       - name: Install zsh
         shell: python3 {0}
-        timeout-minutes: 9
+        timeout-minutes: 10
         run: |
           import subprocess, sys
           sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh"]).returncode)
