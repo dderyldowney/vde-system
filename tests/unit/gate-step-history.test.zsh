@@ -32,6 +32,9 @@ vde_test_env_clear_private_list
 #        a failing child = fail, a skipped child = pass, a newline in a name = one row)
 #   H12  the gate with a failing behave stub records "pol: <name>" with fail for the failing scenario and pass for the passing one
 #   H13  a step with a DEL character is written escaped (no raw DEL) and section (5) of the report reads it back
+#   H14  section (5) and the json gate_steps carry a per-step trend (the section (3) rule over the gate-run window): a steady
+#        step, a slower step, a faster step and the two steps on the 5.0 percent band edges (+5.0 and -5.0, both steady) over
+#        six runs, and a step in three runs reports not enough runs (need 4)
 #   H8   the report: a fixture gate history of three runs gives section (5) with the right mean, longest and runs, and the
 #        json key; with no gate history section (5) says (none recorded) and sections 1-4 equal the embedded golden text
 #   H9   the suite history numbers (sections 1-4) do NOT change when a gate history with large values is present
@@ -663,7 +666,7 @@ test_start "H8 the json report has the gate_steps key with the same numbers, on 
 rep_run "${GH8}" "${REPORT_NEW}" --file "${SH}" --format json
 RCJ=${RC}
 OUTJ="${OUT}"
-want_json='"gate_steps":[{"step":"Proof of Life","mean":20.0,"max":30.0,"runs":3},{"step":"Gospel Audit","mean":2.0,"max":3.0,"runs":2}]'
+want_json='"gate_steps":[{"step":"Proof of Life","mean":20.0,"max":30.0,"runs":3,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}},{"step":"Gospel Audit","mean":2.0,"max":3.0,"runs":2,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}}]'
 jh_status=0; jh_detail=''
 if (( RCJ != 0 )); then jh_status=1; jh_detail="the json report exited ${RCJ} (${ERR[1,200]})"
 elif (( $(nonempty_lines "${OUTJ}") != 1 )); then jh_status=1; jh_detail="the json report is not one line"
@@ -728,6 +731,72 @@ else
 fi
 check "H13 no raw DEL, escaped as \\u007f, section (5) shows the step and 0 unreadable lines" "${h13_detail}" ${h13_status}
 
+# ---------------------------------------------------------------------------------------------------- H14
+# The expected trend values are written by hand (not computed by the report). Six gate runs, oldest first:
+#   Slow Step    10 12 14 20 22 24   first half 12.0 (3 runs), second half 22.0 (3 runs), change (22.0-12.0)*100/12.0 = 83.3 %
+#                slower (over +5.0 %); mean 102/6 = 17.0, longest 24.0, runs 6
+#   Steady Step  10 10 10 10 10 10   first half 10.0, second half 10.0, change 0.0 % steady; mean 10.0, longest 10.0, runs 6
+#   Fast Step    24 22 20 14 12 10   first half 22.0, second half 12.0, change (12.0-22.0)*100/22.0 = -45.5 % faster (under -5.0 %);
+#                mean 102/6 = 17.0, longest 24.0, runs 6
+#   Edge Step    20 20 20 21 21 21   first half 20.0, second half 21.0, change +5.0 % steady (the band edge, not over it);
+#                mean 123/6 = 20.5, longest 21.0, runs 6
+#   Edge Down Step 20 20 20 19 19 19 first half 20.0, second half 19.0, change -5.0 % steady (the lower band edge);
+#                mean 117/6 = 19.5, longest 20.0, runs 6
+#   Rare Step    5 5 5 (runs 4-6)    3 runs: not enough runs (need 4); mean 5.0, longest 5.0, runs 3
+# Section (5) lists the steps by mean, slowest first, ties by name: Edge Step, Edge Down Step, Fast Step, Slow Step,
+# Steady Step, Rare Step.
+T14_EDGE='trend Edge Step: first half mean 20.0 s over 3 runs, second half mean 21.0 s over 3 runs, change +5.0% steady'
+T14_EDGE_DOWN='trend Edge Down Step: first half mean 20.0 s over 3 runs, second half mean 19.0 s over 3 runs, change -5.0% steady'
+T14_FAST='trend Fast Step: first half mean 22.0 s over 3 runs, second half mean 12.0 s over 3 runs, change -45.5% faster'
+T14_SLOW='trend Slow Step: first half mean 12.0 s over 3 runs, second half mean 22.0 s over 3 runs, change +83.3% slower'
+T14_STEADY='trend Steady Step: first half mean 10.0 s over 3 runs, second half mean 10.0 s over 3 runs, change +0.0% steady'
+T14_RARE='trend Rare Step: not enough runs (need 4)'
+W14_JSON='"gate_steps":[{"step":"Edge Step","mean":20.5,"max":21.0,"runs":6,"trend":{"first_half_mean":20.0,"second_half_mean":21.0,"change_percent":5.0,"verdict":"steady"}},{"step":"Edge Down Step","mean":19.5,"max":20.0,"runs":6,"trend":{"first_half_mean":20.0,"second_half_mean":19.0,"change_percent":-5.0,"verdict":"steady"}},{"step":"Fast Step","mean":17.0,"max":24.0,"runs":6,"trend":{"first_half_mean":22.0,"second_half_mean":12.0,"change_percent":-45.5,"verdict":"faster"}},{"step":"Slow Step","mean":17.0,"max":24.0,"runs":6,"trend":{"first_half_mean":12.0,"second_half_mean":22.0,"change_percent":83.3,"verdict":"slower"}},{"step":"Steady Step","mean":10.0,"max":10.0,"runs":6,"trend":{"first_half_mean":10.0,"second_half_mean":10.0,"change_percent":0.0,"verdict":"steady"}},{"step":"Rare Step","mean":5.0,"max":5.0,"runs":3,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}}]'
+# has_line TEXT LINE: passes when some whole line of TEXT equals LINE.
+has_line() {
+    local l
+    for l in "${(@f)1}"; do [[ "${l}" == "$2" ]] && return 0; done
+    return 1
+}
+# h14_text_ok TEXT: the three trend lines of section (5) are present as whole lines (used by H14 and the H10 controls).
+h14_text_ok() {
+    has_line "$1" "${T14_EDGE}" && has_line "$1" "${T14_EDGE_DOWN}" && has_line "$1" "${T14_FAST}" \
+        && has_line "$1" "${T14_SLOW}" && has_line "$1" "${T14_STEADY}" && has_line "$1" "${T14_RARE}"
+}
+# h14_json_ok TEXT: the json gate_steps key with the trends, as written above.
+h14_json_ok() { [[ "$1" == *"${W14_JSON}"* ]] }
+T14_TEXT="${T14_EDGE}"$'\n'"${T14_EDGE_DOWN}"$'\n'"${T14_FAST}"$'\n'"${T14_SLOW}"$'\n'"${T14_STEADY}"$'\n'"${T14_RARE}"
+test_start "H14 the report gives each gate step a trend: the section (3) rule over the gate-run window (text and json)"
+GH14="${SCRATCH}/gate-h14.jsonl"
+{
+    mkrun 1; gline "${RID}" "${RTS}" "Slow Step" 10.0 pass; gline "${RID}" "${RTS}" "Steady Step" 10.0 pass; gline "${RID}" "${RTS}" "Fast Step" 24.0 pass; gline "${RID}" "${RTS}" "Edge Step" 20.0 pass; gline "${RID}" "${RTS}" "Edge Down Step" 20.0 pass
+    mkrun 2; gline "${RID}" "${RTS}" "Slow Step" 12.0 pass; gline "${RID}" "${RTS}" "Steady Step" 10.0 pass; gline "${RID}" "${RTS}" "Fast Step" 22.0 pass; gline "${RID}" "${RTS}" "Edge Step" 20.0 pass; gline "${RID}" "${RTS}" "Edge Down Step" 20.0 pass
+    mkrun 3; gline "${RID}" "${RTS}" "Slow Step" 14.0 pass; gline "${RID}" "${RTS}" "Steady Step" 10.0 pass; gline "${RID}" "${RTS}" "Fast Step" 20.0 pass; gline "${RID}" "${RTS}" "Edge Step" 20.0 pass; gline "${RID}" "${RTS}" "Edge Down Step" 20.0 pass
+    mkrun 4; gline "${RID}" "${RTS}" "Slow Step" 20.0 pass; gline "${RID}" "${RTS}" "Steady Step" 10.0 pass; gline "${RID}" "${RTS}" "Rare Step" 5.0 pass; gline "${RID}" "${RTS}" "Fast Step" 14.0 pass; gline "${RID}" "${RTS}" "Edge Step" 21.0 pass; gline "${RID}" "${RTS}" "Edge Down Step" 19.0 pass
+    mkrun 5; gline "${RID}" "${RTS}" "Slow Step" 22.0 pass; gline "${RID}" "${RTS}" "Steady Step" 10.0 pass; gline "${RID}" "${RTS}" "Rare Step" 5.0 pass; gline "${RID}" "${RTS}" "Fast Step" 12.0 pass; gline "${RID}" "${RTS}" "Edge Step" 21.0 pass; gline "${RID}" "${RTS}" "Edge Down Step" 19.0 pass
+    mkrun 6; gline "${RID}" "${RTS}" "Slow Step" 24.0 pass; gline "${RID}" "${RTS}" "Steady Step" 10.0 pass; gline "${RID}" "${RTS}" "Rare Step" 5.0 pass; gline "${RID}" "${RTS}" "Fast Step" 10.0 pass; gline "${RID}" "${RTS}" "Edge Step" 21.0 pass; gline "${RID}" "${RTS}" "Edge Down Step" 19.0 pass
+} > "${GH14}"
+rep_run "${GH14}" "${REPORT_NEW}" --file "${SH}"
+RC14=${RC}
+OUT14="${OUT}"
+after_marker "${OUT14}" "${M5}"
+SEC14="${REPLY}"
+h14_status=0; h14_detail=''
+if (( RC14 != 0 )); then h14_status=1; h14_detail="the report exited ${RC14} (${ERR[1,200]})"
+elif ! h14_text_ok "${SEC14}"; then h14_status=1; h14_detail="section (5) lacks one of the six trend lines (Edge Step, Edge Down Step, Fast Step, Slow Step, Steady Step, Rare Step):${SEC14[1,300]}"
+fi
+check "H14 section (5) trend lines: slower, steady, not enough runs" "${h14_detail}" ${h14_status}
+test_start "H14 the json gate_steps carries the same trends, on one line"
+rep_run "${GH14}" "${REPORT_NEW}" --file "${SH}" --format json
+RCJ14=${RC}
+OUTJ14="${OUT}"
+h14j_status=0; h14j_detail=''
+if (( RCJ14 != 0 )); then h14j_status=1; h14j_detail="the json report exited ${RCJ14} (${ERR[1,200]})"
+elif (( $(nonempty_lines "${OUTJ14}") != 1 )); then h14j_status=1; h14j_detail="the json report is not one line"
+elif ! h14_json_ok "${OUTJ14}"; then h14j_status=1; h14j_detail="gate_steps trends are not as expected: ${OUTJ14[1,300]}"
+fi
+check "H14 json gate_steps trends (83.3 slower, 0.0 steady, null not-enough-runs)" "${h14j_detail}" ${h14j_status}
+
 # ---------------------------------------------------------------------------------------------------- H10
 test_start "H10 negative controls: each defect is flagged by its own checker (in-memory text)"
 GOOD='{"v":1,"run":"20261203T000001Z-4001-00001","ts":"2026-12-03T00:00:01Z","tree":"0000000000000000000000000000000000000000","dirty":false,"tier":"full","step":"Sovereign Audit","seconds":1.5,"result":"pass"}'
@@ -755,6 +824,22 @@ elif [[ "${NL_EMB3}" != "${NL_EMB0}" ]]; then nl_status=1; nl_detail="3 trailing
 elif [[ "${NL_EMB}" != *$'\n\n'* ]]; then nl_status=1; nl_detail="an embedded blank line was removed"
 fi
 check "H10 C6 strip_trailing_newlines normalises trailing newlines only" "${nl_detail}" ${nl_status}
+# H10 C8-C11: the H14 checkers flag one wrong verdict word, one wrong mean, one wrong change percent and a wrong convention
+# for a step with too few runs. Each mutant is built from the good text by replacing one exact piece (a vacuous mutant fails).
+control "H10 C8 a wrong verdict word in the text trend is flagged" "${T14_TEXT}" "${T14_TEXT/'change +83.3% slower'/'change +83.3% steady'}" h14_text_ok
+control "H10 C9 a wrong second-half mean in the text trend is flagged" "${T14_TEXT}" "${T14_TEXT/'second half mean 22.0 s'/'second half mean 21.0 s'}" h14_text_ok
+C10_PAT='"change_percent":83.3'
+C10_REP='"change_percent":83.4'
+control "H10 C10 a wrong change_percent in the json trend is flagged" "${W14_JSON}" "${W14_JSON/"${C10_PAT}"/"${C10_REP}"}" h14_json_ok
+C11_PAT='"runs":3,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"'
+C11_REP='"runs":3,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"steady"'
+control "H10 C11 a step with 3 runs given a verdict instead of not-enough-runs is flagged in the json" "${W14_JSON}" "${W14_JSON/"${C11_PAT}"/"${C11_REP}"}" h14_json_ok
+# H10 C12-C14: the new H14 steps. Edge Step (+5.0) given slower, Fast Step (-45.5) given steady, and Fast Step's json verdict steady.
+control "H10 C12 the +5.0 percent band edge given slower is flagged in the text" "${T14_TEXT}" "${T14_TEXT/'change +5.0% steady'/'change +5.0% slower'}" h14_text_ok
+control "H10 C13 a faster step (-45.5 percent) given steady is flagged in the text" "${T14_TEXT}" "${T14_TEXT/'change -45.5% faster'/'change -45.5% steady'}" h14_text_ok
+C14_PAT='"change_percent":-45.5,"verdict":"faster"'
+C14_REP='"change_percent":-45.5,"verdict":"steady"'
+control "H10 C14 a faster step given steady in the json is flagged" "${W14_JSON}" "${W14_JSON/"${C14_PAT}"/"${C14_REP}"}" h14_json_ok
 
 # ---------------------------------------------------------------------------------------------------- report
 print -r -- ""

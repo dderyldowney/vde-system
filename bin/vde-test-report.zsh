@@ -41,7 +41,11 @@ typeset _ZSH_PURE=${(%):-%x}
 # step appears, and the number of those runs, slowest mean first, top N. A step is counted once per run, with the sum of
 # its seconds in that run, the same way sections (1) and (2) count suites. Its window is the newest N distinct run ids of
 # the gate history itself, not the suite history's window: the two histories are read independently, so no gate number
-# can change a suite number. In json the same rows are the key gate_steps (top N, slowest mean first). The key is present
+# can change a suite number. In json the same rows are the key gate_steps (top N, slowest mean first). Each step also has a
+# trend: the section (3) rule over the step's own series (the seconds of each run in which it appears, oldest first; minimum
+# 4 runs, otherwise "trend <step>: not enough runs (need 4)"). Text prints one trend line per step under the table; json
+# gives each gate_steps element a trend object (first_half_mean, second_half_mean, change_percent, verdict, with the same
+# null convention as trend_summary). The key is present
 # only when a gate history is readable and non-empty, so the json of a report without one is byte-identical to before
 # (the strict shape of the existing json tests). A malformed gate line is skipped and counted (text section 5 prints "gate lines skipped as unreadable"; the
 # json key has no skip count). A gate history that is absent, empty or unreadable is shown as "(none recorded)". With no
@@ -68,6 +72,7 @@ _report_help() {
     print -r -- '  --top N       rows in the slowest and flakiest tables (1..999, default 10).'
     print -r -- '  --format F    text (default) or json (one line; its trend_summary is described in the header).'
     print -r -- '  gate steps    section (5) reads vde-gate-history.jsonl next to the history file (VDE_GATE_HISTORY_FILE: a path, or off).'
+    print -r -- '                each step there also gets a trend line (the section 3 rule over the runs in which it appears).'
     print -r -- '  -h, --help    show this help.'
     print -r -- ''
     print -r -- 'Exit 0: report printed, or no history yet. Exit 2: usage error, or an unreadable --file.'
@@ -103,20 +108,78 @@ _json_string() {
     REPLY="${s}"
 }
 
+# _report_trend_calc <array>: the section (3) rule over the values of the named array, oldest first. Sets the globals
+# T_OK (1 when there are at least 4 values, else 0), T_H (the count of the first half), T_N2 (the count of the second
+# half), T_M1 and T_M2 (the half means, n.n), T_PCT (the signed change, n.n%, or n/a when the first-half mean is 0),
+# T_PJSON (the change for json, n.n, or null) and T_WORD (slower, faster, steady or not-enough-runs). The first half is
+# the first n/2 values. A change of exactly 5.0 percent is steady.
+_report_trend_calc() {
+    emulate -L zsh
+    local -a vals
+    local -i n t
+    local -F first_sum=0 second_sum=0 mf1 mf2 pct
+    vals=( "${(@P)1}" )
+    n=${#vals}
+    T_OK=0; T_H=0; T_N2=0; T_M1=''; T_M2=''; T_PCT='n/a'; T_PJSON=null; T_WORD=not-enough-runs
+    (( n >= 4 )) || return 0
+    T_OK=1
+    T_H=$(( n / 2 ))
+    T_N2=$(( n - T_H ))
+    for (( t = 1; t <= n; t++ )); do
+        if (( t <= T_H )); then
+            first_sum=$(( first_sum + vals[t] ))
+        else
+            second_sum=$(( second_sum + vals[t] ))
+        fi
+    done
+    mf1=$(( first_sum / T_H ))
+    mf2=$(( second_sum / T_N2 ))
+    printf -v T_M1 '%.1f' "${mf1}"
+    printf -v T_M2 '%.1f' "${mf2}"
+    if (( mf1 > 0 )); then
+        pct=$(( (mf2 - mf1) * 100.0 / mf1 ))
+        printf -v T_PCT '%+.1f%%' "${pct}"
+        printf -v T_PJSON '%.1f' "${pct}"
+        # a change of exactly 5.0 percent is steady; the tolerance absorbs floating-point error at the boundary
+        if (( pct > 5.0 + 1e-9 )); then
+            T_WORD=slower
+        elif (( pct < -5.0 - 1e-9 )); then
+            T_WORD=faster
+        else
+            T_WORD=steady
+        fi
+    else
+        T_PCT='n/a'
+        T_PJSON=null
+        if (( mf2 > 0 )); then T_WORD=slower; else T_WORD=steady; fi
+    fi
+}
+
+# _report_trend_json: REPLY is the trend object of the last _report_trend_calc, as written in json (null values when
+# there are not enough runs).
+_report_trend_json() {
+    if (( T_OK )); then
+        REPLY="{\"first_half_mean\":${T_M1},\"second_half_mean\":${T_M2},\"change_percent\":${T_PJSON},\"verdict\":\"${T_WORD}\"}"
+    else
+        REPLY='{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}'
+    fi
+}
+
 # _report_gate_read <runs> <top>: reads G_FILE (the gate history) for section (5) and the json key gate_steps. Sets
 # G_STEPS (the step names as written in the file, still JSON-escaped), G_SMEAN, G_SMAX and G_SRUNS (parallel arrays by
-# step index), G_ORDER (step indexes, slowest mean first, top N), G_NWIN (the runs in the window) and G_SKIP (malformed
-# lines). A missing, empty or unreadable file leaves every array empty.
+# step index), G_TTXT (the text trend line of each step, by step index), G_TJSON (its json trend object, by step index),
+# G_ORDER (step indexes, slowest mean first, top N), G_NWIN (the runs in the window) and G_SKIP (malformed lines).
+# A missing, empty or unreadable file leaves every array empty.
 _report_gate_read() {
     emulate -L zsh
     local -i runs="$1" top="$2" n s w r k nw nr S best
     local -F sumv mx
     local re='^\{"v":1,"run":"([0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5})","ts":"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)","tree":"([0-9a-f]{40}|unknown)","dirty":(true|false),"tier":"(full|fast)","step":"(([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*)","seconds":(0\.[0-9]|[1-9][0-9]*\.[0-9]),"result":"(pass|fail)"\}$'
     local line x id key
-    local -a lines ids names used grun gstep gsecs
+    local -a lines ids names used grun gstep gsecs tvals
     local -A win sidx cell cellcnt
 
-    typeset -ga G_STEPS=() G_SMEAN=() G_SMAX=() G_SRUNS=() G_ORDER=()
+    typeset -ga G_STEPS=() G_SMEAN=() G_SMAX=() G_SRUNS=() G_ORDER=() G_TTXT=() G_TJSON=()
     typeset -gi G_SKIP=0 G_NWIN=0 G_PRESENT=0
     [[ -n "${G_FILE}" && -f "${G_FILE}" && -r "${G_FILE}" && -s "${G_FILE}" ]] || return 0
     G_PRESENT=1
@@ -160,7 +223,7 @@ _report_gate_read() {
     #--- per step: the runs it appears in, its mean and longest per-run seconds
     S=${#names}
     for (( s = 1; s <= S; s++ )); do
-        nr=0; sumv=0; mx=0
+        nr=0; sumv=0; mx=0; tvals=()
         for (( w = 1; w <= nw; w++ )); do
             key="${s}:${w}"
             [[ -n "${cellcnt[$key]:-}" ]] || continue
@@ -172,6 +235,20 @@ _report_gate_read() {
         G_SRUNS+=( ${nr} )
         G_SMEAN+=( $(( sumv / nr )) )
         G_SMAX+=( ${mx} )
+
+        #--- trend: the section (3) rule over this step's own series, oldest first (the runs in which it appears)
+        for (( w = nw; w >= 1; w-- )); do
+            key="${s}:${w}"
+            if [[ -n "${cellcnt[$key]:-}" ]]; then tvals+=( "${cell[$key]}" ); fi
+        done
+        _report_trend_calc tvals
+        _report_trend_json
+        G_TJSON+=( "${REPLY}" )
+        if (( T_OK )); then
+            G_TTXT+=( "trend ${names[s]}: first half mean ${T_M1} s over ${T_H} runs, second half mean ${T_M2} s over ${T_N2} runs, change ${T_PCT} ${T_WORD}" )
+        else
+            G_TTXT+=( "trend ${names[s]}: not enough runs (need 4)" )
+        fi
     done
 
     #--- order: mean descending, then name ascending; selection by index, as the suite tables do
@@ -205,6 +282,9 @@ _report_gate_text() {
     for s in "${G_ORDER[@]}"; do
         printf '%8.1f %8.1f %5d  %s\n' "${G_SMEAN[s]}" "${G_SMAX[s]}" "${G_SRUNS[s]}" "${G_STEPS[s]}"
     done
+    for s in "${G_ORDER[@]}"; do
+        print -r -- "${G_TTXT[s]}"
+    done
 }
 
 # _report_gate_json: REPLY is the body of the json key gate_steps (without the key), the rows in G_ORDER order.
@@ -215,7 +295,7 @@ _report_gate_json() {
     for s in "${G_ORDER[@]}"; do
         printf -v num1 '%.1f' "${G_SMEAN[s]}"
         printf -v num2 '%.1f' "${G_SMAX[s]}"
-        out+="${sep}{\"step\":\"${G_STEPS[s]}\",\"mean\":${num1},\"max\":${num2},\"runs\":${G_SRUNS[s]}}"
+        out+="${sep}{\"step\":\"${G_STEPS[s]}\",\"mean\":${num1},\"max\":${num2},\"runs\":${G_SRUNS[s]},\"trend\":${G_TJSON[s]}}"
         sep=','
     done
     REPLY="${out}"
@@ -224,16 +304,16 @@ _report_gate_json() {
 main() {
     emulate -L zsh
 
-    local file='' format=text re x word pct_txt pct_json='' tmin='' tmax='' sep='' out='' fjson='' tsum=''
+    local file='' format=text re x word pct_txt tmin='' tmax='' sep='' out='' fjson='' tsum=''
     local m1 m2 num1 num2 line flk='' flg=''
     local -i have_file=0 runs=20 top=10 w s p r k t h best nwin nrec nskip S total dirty_runs
     local -i nr fl fa cc ok=0 tr_ok=0
     local -i nr_ids lo hi mid
-    local -F sumv mx mf1 mf2 first_sum second_sum pct pipe_sum=0 pipe_max=0 pipe_mean=0 rec_sum=0 rec_mean=0 cfr=0
+    local -F sumv mx pipe_sum=0 pipe_max=0 pipe_mean=0 rec_sum=0 rec_mean=0 cfr=0
     local -i runs_fail=0 n_rec=0 streak_start=0 ep=0 failing=0 in_streak=0
     local back='' gjson=''
     local dsum='' cfr_txt='' rec_txt='' pipe_txt='' pmax_txt='' fail_txt=''
-    local -a lines ids window rrun rts rdirty rsuite rsecs rres rwin rsidx names
+    local -a lines ids window rrun rts rdirty rsuite rsecs rres rwin rsidx names tv
     local -a psum pmax pcnt pflaky pfail wsecs wflaky wfail wdirty
     local -a s_mean s_max s_runs s_flaky s_fail used slow flak
 
@@ -487,46 +567,15 @@ main() {
     done
 
     #--- trend: the first and second half of the window, computed once for both output formats -----------------------
-    tr_ok=0; m1=''; m2=''; pct_txt=''; word=''; pct_json=null
-    if (( nwin >= 4 )); then
-        tr_ok=1
-        h=$(( nwin / 2 ))
-        first_sum=0; second_sum=0
-        for (( t = 1; t <= nwin; t++ )); do
-            w=$(( nwin + 1 - t ))
-            if (( t <= h )); then
-                first_sum=$(( first_sum + wsecs[w] ))
-            else
-                second_sum=$(( second_sum + wsecs[w] ))
-            fi
-        done
-        mf1=$(( first_sum / h ))
-        mf2=$(( second_sum / (nwin - h) ))
-        printf -v m1 '%.1f' "${mf1}"
-        printf -v m2 '%.1f' "${mf2}"
-        if (( mf1 > 0 )); then
-            pct=$(( (mf2 - mf1) * 100.0 / mf1 ))
-            printf -v pct_txt '%+.1f%%' "${pct}"
-            printf -v pct_json '%.1f' "${pct}"
-            # a change of exactly 5.0 percent is steady; the tolerance absorbs floating-point error at the boundary
-            if (( pct > 5.0 + 1e-9 )); then
-                word=slower
-            elif (( pct < -5.0 - 1e-9 )); then
-                word=faster
-            else
-                word=steady
-            fi
-        else
-            pct_txt='n/a'
-            pct_json=null
-            if (( mf2 > 0 )); then word=slower; else word=steady; fi
-        fi
-    fi
-    if (( tr_ok )); then
-        tsum="{\"first_half_mean\":${m1},\"second_half_mean\":${m2},\"change_percent\":${pct_json},\"verdict\":\"${word}\"}"
-    else
-        tsum='{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}'
-    fi
+    tv=()
+    for (( t = 1; t <= nwin; t++ )); do
+        w=$(( nwin + 1 - t ))
+        tv+=( "${wsecs[w]}" )
+    done
+    _report_trend_calc tv
+    tr_ok=${T_OK}; h=${T_H}; m1=${T_M1}; m2=${T_M2}; pct_txt=${T_PCT}; word=${T_WORD}
+    _report_trend_json
+    tsum="${REPLY}"
 
     #--- delivery health (DORA measures the history can show), oldest run first ------------------------------------------
     for (( t = 1; t <= nwin; t++ )); do
