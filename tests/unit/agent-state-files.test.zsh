@@ -66,6 +66,10 @@ typeset -a HANDOFF_FRAGS=(
     '#838'
     '#837'
     'vde-test-history.jsonl'
+    'bin/vde-test-report.zsh'
+    'PROOF OF LIFE TIMING'
+    '#774'
+    '#779'
     'Use them every session'
     'last pull request of the session'
     'Working practice in detail'
@@ -246,7 +250,8 @@ else
     test_fail "C7" "${snap_out//$'\n'/ | }"
 fi
 
-# C8: the two state files that name the next work agree that #830 is worked before #833.
+# C8: the three files that name the next work (handoff, session handover and the remediation plan) agree that #830 is
+# worked before #833.
 # Prints the 0-based character offset of the first occurrence of NEEDLE in TEXT, or nothing when TEXT does not hold it.
 first_offset() {
     local text="$1" needle="$2" before
@@ -255,29 +260,33 @@ first_offset() {
     print -r -- "${#before}"
 }
 # Prints one PROBLEM line per defect of the order pin for TEXT (file NAME): a missing number, or NUM_B before NUM_A.
-# NUM_A (default #830) must be worked before NUM_B (default #833). When one LINE holds both numbers (the queue line), their
-# positions are compared within the FIRST such line; otherwise the first occurrence of each number in TEXT is compared.
+# NUM_A (default #830) must be worked before NUM_B (default #833). EVERY line that holds both numbers must have them in that
+# order (an in-order explanatory line cannot mask a reversed queue line); the first offending line is reported. When no
+# line holds both, the first occurrence of each number in TEXT is compared.
 order_problems() {
     local name="$1" text="$2" num_a="${3:-#830}" num_b="${4:-#833}" a b line
     local -a lines=("${(@f)text}")
+    local -i held=0
     for line in "${lines[@]}"; do
-        if [[ "$line" == *"$num_a"* && "$line" == *"$num_b"* ]]; then
-            a="$(first_offset "$line" "$num_a")"
-            b="$(first_offset "$line" "$num_b")"
-            break
+        [[ "$line" == *"$num_a"* && "$line" == *"$num_b"* ]] || continue
+        held=1
+        a="$(first_offset "$line" "$num_a")"
+        b="$(first_offset "$line" "$num_b")"
+        if (( a > b )); then
+            print -r -- "PROBLEM: ${name}: ${num_b} is first, ${num_a} must be worked first"
+            return 0
         fi
     done
-    if [[ -z "$a" || -z "$b" ]]; then
-        a="$(first_offset "$text" "$num_a")"
-        b="$(first_offset "$text" "$num_b")"
-    fi
+    (( held )) && return 0
+    a="$(first_offset "$text" "$num_a")"
+    b="$(first_offset "$text" "$num_b")"
     [[ -n "$a" ]] || print -r -- "PROBLEM: ${name}: ${num_a} is missing"
     [[ -n "$b" ]] || print -r -- "PROBLEM: ${name}: ${num_b} is missing"
     if [[ -n "$a" && -n "$b" ]] && (( a > b )); then
         print -r -- "PROBLEM: ${name}: ${num_b} is first, ${num_a} must be worked first"
     fi
 }
-for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md; do
+for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plans/session_handover_remediation.md; do
     test_start "C8: ${order_rel} works #830 before #833"
     read_doc "$order_rel" C8 || continue
     order_out="$(order_problems "$order_rel" "$REPLY")"
@@ -456,6 +465,19 @@ expect_changed "missing #837 sample" "$order_good_837" "$order_missing_837" && \
     expect_flag "a text missing #837 is flagged" "PROBLEM: sample: #837 is missing" "$(order_problems "sample" "$order_missing_837" '#830' '#837')"
 [[ -z "$(order_problems "sample" "$order_good_837" '#830' '#837')" ]] && test_pass "C6: the right #837 order (#830 before #837) is not flagged" || test_fail "C6: right #837 order" "flagged: $(order_problems "sample" "$order_good_837" '#830' '#837')"
 [[ -z "$(order_problems "sample" "$order_good")" ]] && test_pass "C6: the right order (#830 before #833) is not flagged" || test_fail "C6: right order" "flagged: $(order_problems "sample" "$order_good")"
+# Every line that holds both numbers counts: an in-order explanatory line must not mask a reversed queue line below it.
+typeset ord_explain_good="explainer: #830 before #833 is the order"
+typeset ord_queue_good="1. #830 x, #833 y"
+typeset ord_queue_rev="1. #833 x, #830 y"
+typeset ord_mixed="${ord_explain_good}"$'\n'"${ord_queue_rev}"
+expect_changed "in-order explainer then reversed queue sample" "${ord_explain_good}"$'\n'"${ord_queue_good}" "$ord_mixed" && \
+    expect_flag "an in-order explainer line does not mask a reversed queue line below it" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$ord_mixed")"
+typeset ord_two_good="${ord_explain_good}"$'\n'"${ord_queue_good}"
+expect_changed "two in-order lines sample" "$ord_mixed" "$ord_two_good" && \
+    { [[ -z "$(order_problems "sample" "$ord_two_good")" ]] && test_pass "C6: two in-order lines holding both numbers are not flagged" || test_fail "C6: two in-order lines" "flagged: $(order_problems "sample" "$ord_two_good")"; }
+typeset ord_explain_rev="explainer: #833 before #830 is wrong"
+expect_changed "reversed explainer alone sample" "$ord_explain_good" "$ord_explain_rev" && \
+    expect_flag "a reversed explainer line alone is flagged" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$ord_explain_rev")"
 
 # C9 controls: a queue line (the line that holds both numbers) decides the order, even when an earlier line names #830 alone.
 typeset queue_head="NEXT ACTION: #830"
