@@ -11,6 +11,10 @@ typeset _ZSH_PURE=${(%):-%x}
 #   vde_gate_history_init                      # sets GATE_HISTORY_FILE, GATE_HISTORY_RUN_ID, GATE_HISTORY_TREE, GATE_HISTORY_DIRTY
 #   vde_gate_history_note <tier> <step> <seconds> <pass|fail>
 #
+# A relative VDE_GATE_HISTORY_FILE is made absolute at init (zsh ${:A}, resolved against the directory the gate runs in),
+# so a later cd (the gate can run inside a throwaway worktree that is then removed) cannot move or lose the history.
+# The file need not exist yet. "off" and an empty value keep their meaning.
+#
 # The line written (schema version 1):
 #   {"v":1,"run":"..","ts":"..Z","tree":"..","dirty":false,"tier":"..","step":"..","seconds":N.N,"result":".."}
 # VDE_GATE_HISTORY_FILE names another file, or "off" for none. vde_gate_history_note ALWAYS returns 0: a write failure
@@ -34,7 +38,7 @@ vde_gate_history_init() {
     GATE_HISTORY_RUN_ID="$(TZ=UTC strftime '%Y%m%dT%H%M%SZ' ${EPOCHSECONDS})-$$-${(l:5::0:)RANDOM}"
     if [[ -n "${VDE_GATE_HISTORY_FILE:-}" ]]; then
         [[ "${VDE_GATE_HISTORY_FILE}" == off ]] && return 0
-        GATE_HISTORY_FILE="${VDE_GATE_HISTORY_FILE}"
+        GATE_HISTORY_FILE="${VDE_GATE_HISTORY_FILE:A}"
     else
         command -v git >/dev/null 2>&1 || return 0
         common="$(git rev-parse --git-common-dir 2>/dev/null)" || return 0
@@ -76,6 +80,13 @@ vde_gate_history_note() {
     _vde_gate_json_escape "$2"; step="${REPLY}"
     result="$4"
     [[ -n "${GATE_HISTORY_FILE}" ]] || return 0
+    if [[ -z "$2" ]]; then
+        if (( ! GATE_HISTORY_WARNED )); then
+            GATE_HISTORY_WARNED=1
+            print -u2 -r -- "WARNING: empty step name for the gate history ${GATE_HISTORY_FILE}; this step is not recorded"
+        fi
+        return 0
+    fi
     if [[ "$3" != [0-9]## && ! ( "$3" =~ '^[0-9]+(\.[0-9]+)?$' ) ]]; then
         if (( ! GATE_HISTORY_WARNED )); then
             GATE_HISTORY_WARNED=1

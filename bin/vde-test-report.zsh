@@ -40,16 +40,23 @@ typeset _ZSH_PURE=${(%):-%x}
 # none; an empty value counts as unset). Per step it gives the mean and the longest seconds over the runs in which the
 # step appears, and the number of those runs, slowest mean first, top N. A step is counted once per run, with the sum of
 # its seconds in that run, the same way sections (1) and (2) count suites. Its window is the newest N distinct run ids of
-# the gate history itself, not the suite history's window: the two histories are read independently, so no gate number
-# can change a suite number. In json the same rows are the key gate_steps (top N, slowest mean first). Each step also has a
+# the gate history itself, taken in FILE order (first appearance; append order is start order, so same-second runs keep
+# their order), not the suite history's window: the two histories are read independently, so no gate number can change a
+# suite number. A gate line's tree is 40 or 64 lowercase hex (SHA-1 or SHA-256) or "unknown"; a line with an empty step is
+# skipped and counted. Fast and full rows are kept apart: when both tiers are in the window each row is named
+# "<step> (fast)" or "<step> (full)" (text and json), otherwise the step name is used as written. In json the same rows are
+# the key gate_steps (top N, slowest mean first). Each step also has a
 # trend: the section (3) rule over the step's own series (the seconds of each run in which it appears, oldest first; minimum
 # 4 runs, otherwise "trend <step>: not enough runs (need 4)"). Text prints one trend line per step under the table; json
 # gives each gate_steps element a trend object (first_half_mean, second_half_mean, change_percent, verdict, with the same
 # null convention as trend_summary). The key is present
 # only when a gate history is readable and non-empty, so the json of a report without one is byte-identical to before
-# (the strict shape of the existing json tests). A malformed gate line is skipped and counted (text section 5 prints "gate lines skipped as unreadable"; the
-# json key has no skip count). A gate history that is absent, empty or unreadable is shown as "(none recorded)". With no
-# suite history the report is the "No test history yet" line exactly as before, with no gate section.
+# (the strict shape of the existing json tests). A malformed gate line is skipped and counted: text section 5 prints
+# "gate lines skipped as unreadable: N", and json gives gate_lines_skipped:N only when N > 0. A gate history that is absent
+# or empty is shown as "(none recorded)"; one that exists but cannot be read (for example a directory) is shown as
+# "gate history unreadable: <path>", and json gives gate_history_unreadable:true only then. With no suite history the
+# report is the "No test history yet" line; a readable gate history is then printed after it in section (5) (text) and
+# as gate_steps (json), and with no gate history at all the output is exactly as before.
 #
 #   exit 0  report printed (also when there is no history yet)
 #   exit 2  usage error, or an explicit --file that is missing or unreadable
@@ -73,6 +80,9 @@ _report_help() {
     print -r -- '  --format F    text (default) or json (one line; its trend_summary is described in the header).'
     print -r -- '  gate steps    section (5) reads vde-gate-history.jsonl next to the history file (VDE_GATE_HISTORY_FILE: a path, or off).'
     print -r -- '                each step there also gets a trend line (the section 3 rule over the runs in which it appears).'
+    print -r -- '                fast and full rows are labelled "<step> (fast)" and "<step> (full)" when both tiers are in the window.'
+    print -r -- '                a gate history that exists but cannot be read is reported as unreadable; a gate history is'
+    print -r -- '                still shown when there is no suite history yet.'
     print -r -- '  -h, --help    show this help.'
     print -r -- ''
     print -r -- 'Exit 0: report printed, or no history yet. Exit 2: usage error, or an unreadable --file.'
@@ -172,23 +182,31 @@ _report_trend_json() {
 # A missing, empty or unreadable file leaves every array empty.
 _report_gate_read() {
     emulate -L zsh
-    local -i runs="$1" top="$2" n s w r k nw nr S best
+    local -i runs="$1" top="$2" n s w r k nw nr S best nid both=0
     local -F sumv mx
-    local re='^\{"v":1,"run":"([0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5})","ts":"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)","tree":"([0-9a-f]{40}|unknown)","dirty":(true|false),"tier":"(full|fast)","step":"(([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*)","seconds":(0\.[0-9]|[1-9][0-9]*\.[0-9]),"result":"(pass|fail)"\}$'
-    local line x id key
-    local -a lines ids names used grun gstep gsecs tvals
-    local -A win sidx cell cellcnt
+    local re='^\{"v":1,"run":"([0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5})","ts":"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)","tree":"([0-9a-f]{40}|[0-9a-f]{64}|unknown)","dirty":(true|false),"tier":"(full|fast)","step":"(([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*)","seconds":(0\.[0-9]|[1-9][0-9]*\.[0-9]),"result":"(pass|fail)"\}$'
+    local line x id key tr dn
+    local -a lines fa names stiers used grun gtier gstep gsecs tvals
+    local -A win seen intier sidx cell cellcnt
 
     typeset -ga G_STEPS=() G_SMEAN=() G_SMAX=() G_SRUNS=() G_ORDER=() G_TTXT=() G_TJSON=()
-    typeset -gi G_SKIP=0 G_NWIN=0 G_PRESENT=0
-    [[ -n "${G_FILE}" && -f "${G_FILE}" && -r "${G_FILE}" && -s "${G_FILE}" ]] || return 0
+    typeset -gi G_SKIP=0 G_NWIN=0 G_PRESENT=0 G_UNREADABLE=0
+    [[ -n "${G_FILE}" ]] || return 0
+    if [[ ! -f "${G_FILE}" || ! -r "${G_FILE}" ]]; then
+        # present but not a readable file (for example a directory) is reported as unreadable; absent is not
+        [[ -e "${G_FILE}" ]] && G_UNREADABLE=1
+        return 0
+    fi
+    [[ -s "${G_FILE}" ]] || return 0
     G_PRESENT=1
 
-    #--- parse: groups 1 run, 6 step (escaped), 9 seconds; a line that is not exactly the v1 shape is skipped and counted
+    #--- parse: groups 1 run, 5 tier, 6 step (escaped), 9 seconds; a line that is not exactly the v1 shape, or whose step is
+    #--- empty (an empty step is never a key), is skipped and counted
     lines=( "${(@f)$(<"${G_FILE}")}" )
     for line in "${lines[@]}"; do
-        if [[ "${line}" =~ $re ]]; then
+        if [[ "${line}" =~ $re ]] && [[ -n "${match[6]}" ]]; then
             grun+=( "${match[1]}" )
+            gtier+=( "${match[5]}" )
             gstep+=( "${match[6]}" )
             gsecs+=( "${match[9]}" )
         else
@@ -196,22 +214,27 @@ _report_gate_read() {
         fi
     done
 
-    #--- the window: the newest N distinct run ids of the gate history (run ids start with the UTC time, so they sort)
-    ids=( ${(uO)grun} )
-    G_NWIN=$(( ${#ids} < runs ? ${#ids} : runs ))
+    #--- the window: the newest N distinct run ids in FILE order (the order runs were started and appended), not text order;
+    #--- same-second runs therefore keep their file order
+    for id in "${grun[@]}"; do
+        if [[ -z "${seen[$id]:-}" ]]; then seen[$id]=1; fa+=( "${id}" ); fi
+    done
+    nid=${#fa}
+    G_NWIN=$(( nid < runs ? nid : runs ))
     nw=${G_NWIN}
-    for (( n = 1; n <= nw; n++ )); do win[${ids[n]}]=${n}; done
+    for (( n = 1; n <= nw; n++ )); do win[${fa[nid + 1 - n]}]=${n}; done
 
-    #--- per (step, window run) cells: the sum of the seconds and the number of records
-    names=()
+    #--- per (tier, step, window run) cells: the sum of the seconds and the number of records; fast and full stay apart
     for (( r = 1; r <= ${#grun}; r++ )); do
         id="${grun[r]}"
         w=${win[$id]:-0}
         (( w > 0 )) || continue
-        x="${gstep[r]}"
+        tr="${gtier[r]}"
+        intier[$tr]=1
+        x="${tr}|${gstep[r]}"
         s=${sidx[$x]:-0}
         if (( s == 0 )); then
-            names+=( "${x}" )
+            names+=( "${gstep[r]}" ); stiers+=( "${tr}" )
             s=${#names}
             sidx[$x]=${s}
         fi
@@ -219,11 +242,15 @@ _report_gate_read() {
         cell[$key]=$(( ${cell[$key]:-0} + gsecs[r] ))
         cellcnt[$key]=$(( ${cellcnt[$key]:-0} + 1 ))
     done
+    # both tiers in the window: every row is labelled "<step> (fast)" or "<step> (full)"; one tier: names stay as written
+    if [[ -n "${intier[fast]:-}" && -n "${intier[full]:-}" ]]; then both=1; fi
 
     #--- per step: the runs it appears in, its mean and longest per-run seconds
     S=${#names}
     for (( s = 1; s <= S; s++ )); do
         nr=0; sumv=0; mx=0; tvals=()
+        dn="${names[s]}"
+        if (( both )); then dn="${names[s]} (${stiers[s]})"; fi
         for (( w = 1; w <= nw; w++ )); do
             key="${s}:${w}"
             [[ -n "${cellcnt[$key]:-}" ]] || continue
@@ -231,7 +258,7 @@ _report_gate_read() {
             sumv=$(( sumv + cell[$key] ))
             if (( cell[$key] > mx )); then mx=${cell[$key]}; fi
         done
-        G_STEPS+=( "${names[s]}" )
+        G_STEPS+=( "${dn}" )
         G_SRUNS+=( ${nr} )
         G_SMEAN+=( $(( sumv / nr )) )
         G_SMAX+=( ${mx} )
@@ -245,9 +272,9 @@ _report_gate_read() {
         _report_trend_json
         G_TJSON+=( "${REPLY}" )
         if (( T_OK )); then
-            G_TTXT+=( "trend ${names[s]}: first half mean ${T_M1} s over ${T_H} runs, second half mean ${T_M2} s over ${T_N2} runs, change ${T_PCT} ${T_WORD}" )
+            G_TTXT+=( "trend ${dn}: first half mean ${T_M1} s over ${T_H} runs, second half mean ${T_M2} s over ${T_N2} runs, change ${T_PCT} ${T_WORD}" )
         else
-            G_TTXT+=( "trend ${names[s]}: not enough runs (need 4)" )
+            G_TTXT+=( "trend ${dn}: not enough runs (need 4)" )
         fi
     done
 
@@ -260,7 +287,7 @@ _report_gate_read() {
             (( used[s] )) && continue
             if (( best == 0 )); then best=${s}; continue; fi
             if (( G_SMEAN[s] > G_SMEAN[best] )); then best=${s}; continue; fi
-            if (( G_SMEAN[s] == G_SMEAN[best] )) && [[ "${names[s]}" < "${names[best]}" ]]; then best=${s}; fi
+            if (( G_SMEAN[s] == G_SMEAN[best] )) && [[ "${G_STEPS[s]}" < "${G_STEPS[best]}" ]]; then best=${s}; fi
         done
         used[best]=1
         G_ORDER+=( "${best}" )
@@ -275,7 +302,11 @@ _report_gate_text() {
     print -r -- "(5) GATE STEPS (top $1: mean seconds per step over the runs in which it appears, ${G_NWIN} gate runs in the window)"
     print -r -- "gate lines skipped as unreadable: ${G_SKIP}"
     if (( ${#G_ORDER} == 0 )); then
-        print -r -- '(none recorded)'
+        if (( G_UNREADABLE )); then
+            print -r -- "gate history unreadable: ${G_FILE}"
+        else
+            print -r -- '(none recorded)'
+        fi
         return 0
     fi
     printf '%8s %8s %5s  %s\n' mean max runs step
@@ -299,6 +330,20 @@ _report_gate_json() {
         sep=','
     done
     REPLY="${out}"
+}
+
+# _report_gate_keys: REPLY is the json text to append after dora (may be empty): gate_steps only when a gate history was
+# read; gate_lines_skipped:N only when N > 0; gate_history_unreadable:true only when the gate history is unreadable.
+# With none of them REPLY is empty, so the json of a report without a gate history is byte-identical to before.
+_report_gate_keys() {
+    emulate -L zsh
+    REPLY=''
+    if (( G_PRESENT )); then
+        _report_gate_json
+        REPLY=",\"gate_steps\":[${REPLY}]"
+    fi
+    if (( G_SKIP > 0 )); then REPLY+=",\"gate_lines_skipped\":${G_SKIP}"; fi
+    if (( G_UNREADABLE )); then REPLY+=',"gate_history_unreadable":true'; fi
 }
 
 main() {
@@ -393,7 +438,7 @@ main() {
             print -u2 -r -- "vde-test-report: no such history file: ${file}"
             return 2
         fi
-        _no_history "${file}" "${format}"
+        _no_history "${file}" "${format}" "${runs}" "${top}"
         return 0
     fi
     if [[ ! -f "${file}" || ! -r "${file}" ]]; then
@@ -401,7 +446,7 @@ main() {
         return 2
     fi
     if [[ ! -s "${file}" ]]; then
-        _no_history "${file}" "${format}"
+        _no_history "${file}" "${format}" "${runs}" "${top}"
         return 0
     fi
 
@@ -651,11 +696,9 @@ main() {
             out+="${sep}{\"run\":\"${window[w]}\",\"seconds\":${num1},\"flaky\":${wflaky[w]},\"fail\":${wfail[w]}}"
             sep=','
         done
-        # gate_steps is present only when a gate history was read: without one the json is byte-identical to before
-        if (( G_PRESENT )); then
-            _report_gate_json
-            gjson=",\"gate_steps\":[${REPLY}]"
-        fi
+        # gate keys (gate_steps and the skip and unreadable markers) are added only when they hold: see _report_gate_keys
+        _report_gate_keys
+        gjson="${REPLY}"
         out+="],\"trend_summary\":${tsum},\"dora\":${dsum}${gjson}}"
         print -r -- "${out}"
         return 0
@@ -723,15 +766,20 @@ main() {
     return 0
 }
 
-# _no_history <file> <format>: the report for a history that is missing or empty.
+# _no_history <file> <format> <runs> <top>: the report for a history that is missing or empty. A gate history that is
+# present (or unreadable) is still reported in section (5) and in the json gate keys, so a gate-only history is not hidden.
 _no_history() {
-    local fjson=''
+    local fjson='' gjson=''
+    _report_gate_read "$3" "$4"
     if [[ "$2" == json ]]; then
         _json_string "$1"
         fjson="${REPLY}"
-        print -r -- "{\"file\":\"${fjson}\",\"runs\":0,\"recorded_runs\":0,\"skipped_lines\":0,\"slowest\":[],\"flakiest\":[],\"trend\":[],\"trend_summary\":{\"first_half_mean\":null,\"second_half_mean\":null,\"change_percent\":null,\"verdict\":\"not-enough-runs\"},\"dora\":null}"
+        _report_gate_keys
+        gjson="${REPLY}"
+        print -r -- "{\"file\":\"${fjson}\",\"runs\":0,\"recorded_runs\":0,\"skipped_lines\":0,\"slowest\":[],\"flakiest\":[],\"trend\":[],\"trend_summary\":{\"first_half_mean\":null,\"second_half_mean\":null,\"change_percent\":null,\"verdict\":\"not-enough-runs\"},\"dora\":null${gjson}}"
     else
         print -r -- "No test history yet: $1"
+        if (( G_PRESENT || G_UNREADABLE )); then _report_gate_text "$4"; fi
     fi
 }
 

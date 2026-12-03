@@ -44,6 +44,21 @@ vde_test_env_clear_private_list
 #        gate keep the same exit status and the same [gate] step lines, write no history, and print at most one notice
 #        line mentioning the history (none when the library is present)
 #
+#   H15  a RELATIVE VDE_GATE_HISTORY_FILE is made absolute at init: a note after a cd lands in the file under the original directory
+#   H16  gate-only history (no suite history, empty or absent): section (5) still prints the steps and trends after the
+#        "No test history yet" line (text), and the json has gate_steps
+#   H17  a SHA-256 tree id (64 lowercase hex) is read; 40-hex is read; 41 and 63 hex are skipped as unreadable
+#   H18  same-second runs (run ids differ only in pid and nonce, pids out of order) are ordered by FILE order: the --runs window
+#        and the trend use the file order
+#   H19  fast and full rows of one step are labelled "<step> (fast)" and "<step> (full)" when both tiers are in the window (text
+#        and json), and unlabelled when only one tier is
+#   H20  an empty step name: a note writes nothing, returns 0 and warns once naming the empty step; a history line with "step":""
+#        is skipped and counted as unreadable by the report (exit 0, no stderr)
+#   H21  an unreadable gate history (a directory in its place) prints "gate history unreadable: <path>" in section (5); the json
+#        adds gate_history_unreadable:true and gate_lines_skipped:N only when those hold; a readable file with no skips adds neither
+#   H22  the checks themselves: row_ok compares the columns exactly, the json checks parse the JSON; finding 2 (the default gate
+#        path beside a --file suite history) is declined by design and pinned by one case
+#
 # Timestamps are checked by shape only (no clock is read). Nothing here waits, and no network or container is used.
 # Logs and fixtures go under the scratch area of lib/vde-test-env (run with TMPDIR inside the worktree's .scratch).
 
@@ -83,19 +98,41 @@ typeset ZTREE="$(printf '%040d' 0)"
 gate_line_ok()  { [[ "$1" =~ $GATE_RE ]] }
 step_escape_ok() { [[ "$1" =~ $STEP_RE ]] }
 note_rc_ok()    { [[ "$1" == *'r1=0 r2=0'* ]] }
-# row_ok TEXT NAME MEAN MAX RUNS: the first line of TEXT holding NAME holds MEAN and MAX as substrings and RUNS as a word.
+# row_ok TEXT NAME MEAN MAX RUNS: some line of TEXT is a section (5) row whose first three columns are exactly MEAN, MAX and RUNS
+# and whose remaining columns are exactly NAME (compared as written: a mean of 120.0 never satisfies 20.0).
 row_ok() {
     local line
     local -a words
     for line in "${(@f)1}"; do
-        [[ "${line}" == *"$2"* ]] || continue
-        [[ "${line}" == *"$3"* && "${line}" == *"$4"* ]] || return 1
         words=( ${=line} )
-        (( ${words[(Ie)$5]} )) || return 1
-        return 0
+        (( ${#words} >= 4 )) || continue
+        [[ "${words[1]}" == "$3" && "${words[2]}" == "$4" && "${words[3]}" == "$5" ]] || continue
+        [[ "${(j: :)words[4,-1]}" == "$2" ]] && return 0
     done
     return 1
 }
+# json_gate_ok TEXT DOC: passes when TEXT parses as JSON and its gate_steps equals the gate_steps of DOC (both parsed).
+json_gate_ok() {
+    python3 -I -c 'import json, sys
+try:
+    got = json.loads(sys.argv[1])["gate_steps"]
+    want = json.loads(sys.argv[2])["gate_steps"]
+except Exception:
+    sys.exit(1)
+sys.exit(0 if got == want else 1)' "$1" "$2"
+}
+# json_field TEXT KEY: REPLY is the value of KEY in TEXT as JSON ("<absent>" when missing, "<not json>" when TEXT does not parse).
+json_field() {
+    REPLY="$(python3 -I -c 'import json, sys
+try:
+    d = json.loads(sys.argv[1])
+except Exception:
+    print("<not json>")
+    sys.exit(0)
+print(json.dumps(d[sys.argv[2]], sort_keys=True) if sys.argv[2] in d else "<absent>")' "$1" "$2")"
+}
+# json_is TEXT KEY VALUE: passes when json_field gives VALUE.
+json_is() { json_field "$1" "$2"; [[ "${REPLY}" == "$3" ]] }
 # The H10 checker for the mean case: Proof of Life must show mean 20.0, longest 30.0 and 3 runs.
 c4_row_ok() { row_ok "$1" "Proof of Life" "20.0" "30.0" "3" }
 
@@ -666,11 +703,11 @@ test_start "H8 the json report has the gate_steps key with the same numbers, on 
 rep_run "${GH8}" "${REPORT_NEW}" --file "${SH}" --format json
 RCJ=${RC}
 OUTJ="${OUT}"
-want_json='"gate_steps":[{"step":"Proof of Life","mean":20.0,"max":30.0,"runs":3,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}},{"step":"Gospel Audit","mean":2.0,"max":3.0,"runs":2,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}}]'
+want_json='{"gate_steps":[{"step":"Proof of Life","mean":20.0,"max":30.0,"runs":3,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}},{"step":"Gospel Audit","mean":2.0,"max":3.0,"runs":2,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}}]}'
 jh_status=0; jh_detail=''
 if (( RCJ != 0 )); then jh_status=1; jh_detail="the json report exited ${RCJ} (${ERR[1,200]})"
 elif (( $(nonempty_lines "${OUTJ}") != 1 )); then jh_status=1; jh_detail="the json report is not one line"
-elif [[ "${OUTJ}" != *"${want_json}"* ]]; then jh_status=1; jh_detail="gate_steps is not as expected: ${OUTJ[1,200]}"
+elif ! json_gate_ok "${OUTJ}" "${want_json}"; then jh_status=1; jh_detail="gate_steps is not as expected: ${OUTJ[1,200]}"
 fi
 check "H8 json gate_steps key" "${jh_detail}" ${jh_status}
 test_start "H8 with no gate history section (5) says (none recorded), and sections 1-4 equal the golden text"
@@ -751,7 +788,7 @@ T14_FAST='trend Fast Step: first half mean 22.0 s over 3 runs, second half mean 
 T14_SLOW='trend Slow Step: first half mean 12.0 s over 3 runs, second half mean 22.0 s over 3 runs, change +83.3% slower'
 T14_STEADY='trend Steady Step: first half mean 10.0 s over 3 runs, second half mean 10.0 s over 3 runs, change +0.0% steady'
 T14_RARE='trend Rare Step: not enough runs (need 4)'
-W14_JSON='"gate_steps":[{"step":"Edge Step","mean":20.5,"max":21.0,"runs":6,"trend":{"first_half_mean":20.0,"second_half_mean":21.0,"change_percent":5.0,"verdict":"steady"}},{"step":"Edge Down Step","mean":19.5,"max":20.0,"runs":6,"trend":{"first_half_mean":20.0,"second_half_mean":19.0,"change_percent":-5.0,"verdict":"steady"}},{"step":"Fast Step","mean":17.0,"max":24.0,"runs":6,"trend":{"first_half_mean":22.0,"second_half_mean":12.0,"change_percent":-45.5,"verdict":"faster"}},{"step":"Slow Step","mean":17.0,"max":24.0,"runs":6,"trend":{"first_half_mean":12.0,"second_half_mean":22.0,"change_percent":83.3,"verdict":"slower"}},{"step":"Steady Step","mean":10.0,"max":10.0,"runs":6,"trend":{"first_half_mean":10.0,"second_half_mean":10.0,"change_percent":0.0,"verdict":"steady"}},{"step":"Rare Step","mean":5.0,"max":5.0,"runs":3,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}}]'
+W14_JSON='{"gate_steps":[{"step":"Edge Step","mean":20.5,"max":21.0,"runs":6,"trend":{"first_half_mean":20.0,"second_half_mean":21.0,"change_percent":5.0,"verdict":"steady"}},{"step":"Edge Down Step","mean":19.5,"max":20.0,"runs":6,"trend":{"first_half_mean":20.0,"second_half_mean":19.0,"change_percent":-5.0,"verdict":"steady"}},{"step":"Fast Step","mean":17.0,"max":24.0,"runs":6,"trend":{"first_half_mean":22.0,"second_half_mean":12.0,"change_percent":-45.5,"verdict":"faster"}},{"step":"Slow Step","mean":17.0,"max":24.0,"runs":6,"trend":{"first_half_mean":12.0,"second_half_mean":22.0,"change_percent":83.3,"verdict":"slower"}},{"step":"Steady Step","mean":10.0,"max":10.0,"runs":6,"trend":{"first_half_mean":10.0,"second_half_mean":10.0,"change_percent":0.0,"verdict":"steady"}},{"step":"Rare Step","mean":5.0,"max":5.0,"runs":3,"trend":{"first_half_mean":null,"second_half_mean":null,"change_percent":null,"verdict":"not-enough-runs"}}]}'
 # has_line TEXT LINE: passes when some whole line of TEXT equals LINE.
 has_line() {
     local l
@@ -764,7 +801,7 @@ h14_text_ok() {
         && has_line "$1" "${T14_SLOW}" && has_line "$1" "${T14_STEADY}" && has_line "$1" "${T14_RARE}"
 }
 # h14_json_ok TEXT: the json gate_steps key with the trends, as written above.
-h14_json_ok() { [[ "$1" == *"${W14_JSON}"* ]] }
+h14_json_ok() { json_gate_ok "$1" "${W14_JSON}" }
 T14_TEXT="${T14_EDGE}"$'\n'"${T14_EDGE_DOWN}"$'\n'"${T14_FAST}"$'\n'"${T14_SLOW}"$'\n'"${T14_STEADY}"$'\n'"${T14_RARE}"
 test_start "H14 the report gives each gate step a trend: the section (3) rule over the gate-run window (text and json)"
 GH14="${SCRATCH}/gate-h14.jsonl"
@@ -797,6 +834,222 @@ elif ! h14_json_ok "${OUTJ14}"; then h14j_status=1; h14j_detail="gate_steps tren
 fi
 check "H14 json gate_steps trends (83.3 slower, 0.0 steady, null not-enough-runs)" "${h14j_detail}" ${h14j_status}
 
+# gtree TREE RUN TS STEP SECONDS RESULT: one gate-history line with the given tree id (tier full).
+gtree() {
+    print -r -- "{\"v\":1,\"run\":\"$2\",\"ts\":\"$3\",\"tree\":\"$1\",\"dirty\":false,\"tier\":\"full\",\"step\":\"$4\",\"seconds\":$5,\"result\":\"$6\"}"
+}
+# gtier TIER RUN TS STEP SECONDS RESULT: one gate-history line with the given tier (tree 40 zeros).
+gtier() {
+    print -r -- "{\"v\":1,\"run\":\"$2\",\"ts\":\"$3\",\"tree\":\"${ZTREE}\",\"dirty\":false,\"tier\":\"$1\",\"step\":\"$4\",\"seconds\":$5,\"result\":\"$6\"}"
+}
+
+# ---------------------------------------------------------------------------------------------------- H15
+test_start "H15 a relative VDE_GATE_HISTORY_FILE is made absolute at init; a note after a cd lands in the file under the original directory"
+lib_script 'rel-h15.jsonl' 'mkdir -p -- sub15 && cd -- sub15 && vde_gate_history_note full "Rel Step" 1.0 pass; r=$?; cd -- ..; print -r -- "r=$r f=${GATE_HISTORY_FILE}"'
+h15_status=0; h15_detail=''
+if (( RC != 0 )); then h15_status=1; h15_detail="the snippet exited ${RC} (${ERR[1,200]})"
+elif [[ "${OUT}" != *'r=0 '* ]]; then h15_status=1; h15_detail="the note did not return 0: [${OUT[1,200]}]"
+elif [[ "${OUT}" != *'f=/'* ]]; then h15_status=1; h15_detail="GATE_HISTORY_FILE is not absolute: [${OUT[1,200]}]"
+elif (( $(line_count "${REPO}/rel-h15.jsonl") != 1 )); then h15_status=1; h15_detail="the note did not land in the file under the original directory (lines there: $(line_count "${REPO}/rel-h15.jsonl"))"
+elif [[ -e "${REPO}/sub15/rel-h15.jsonl" ]]; then h15_status=1; h15_detail="a history file was written under the directory the note ran in"
+elif ! gate_line_ok "$(<"${REPO}/rel-h15.jsonl")"; then h15_status=1; h15_detail="the line does not match the v1 shape"
+fi
+check "H15 relative history path made absolute; note lands under the original directory" "${h15_detail}" ${h15_status}
+
+# ---------------------------------------------------------------------------------------------------- H16
+test_start "H16 gate-only history: section (5) prints the steps and trends with no suite history (empty or absent); json has gate_steps"
+GH16="${SCRATCH}/gate-h16.jsonl"
+{
+    mkrun 1; gline "${RID}" "${RTS}" "Proof of Life" 10.0 pass; gline "${RID}" "${RTS}" "Gospel Audit" 1.0 pass
+    mkrun 2; gline "${RID}" "${RTS}" "Proof of Life" 20.0 pass; gline "${RID}" "${RTS}" "Gospel Audit" 2.0 pass
+    mkrun 3; gline "${RID}" "${RTS}" "Proof of Life" 30.0 pass; gline "${RID}" "${RTS}" "Gospel Audit" 3.0 pass
+    mkrun 4; gline "${RID}" "${RTS}" "Proof of Life" 40.0 pass; gline "${RID}" "${RTS}" "Gospel Audit" 4.0 pass
+} > "${GH16}"
+T16_POL='trend Proof of Life: first half mean 15.0 s over 2 runs, second half mean 35.0 s over 2 runs, change +133.3% slower'
+T16_GOS='trend Gospel Audit: first half mean 1.5 s over 2 runs, second half mean 3.5 s over 2 runs, change +133.3% slower'
+W16_DOC='{"gate_steps":[{"step":"Proof of Life","mean":25.0,"max":40.0,"runs":4,"trend":{"first_half_mean":15.0,"second_half_mean":35.0,"change_percent":133.3,"verdict":"slower"}},{"step":"Gospel Audit","mean":2.5,"max":4.0,"runs":4,"trend":{"first_half_mean":1.5,"second_half_mean":3.5,"change_percent":133.3,"verdict":"slower"}}]}'
+H16_ABS="${SCRATCH}/absent-suite-h16.jsonl"
+# gate_only_text_ok TEXT: the "No test history yet" line comes first, then section (5) with both rows and both trend lines.
+gate_only_text_ok() {
+    [[ "$1" == *'No test history yet'* ]] || return 1
+    before_marker "$1" "${M5}" || return 1
+    [[ "${REPLY}" == *'No test history yet'* ]] || return 1
+    after_marker "$1" "${M5}"
+    row_ok "${REPLY}" "Proof of Life" "25.0" "40.0" "4" || return 1
+    row_ok "${REPLY}" "Gospel Audit" "2.5" "4.0" "4" || return 1
+    has_line "${REPLY}" "${T16_POL}" && has_line "${REPLY}" "${T16_GOS}"
+}
+rep_run "${GH16}" "${REPORT_NEW}" --file "${EMPTY}"; RC16E=${RC}; OUT16E="${OUT}"
+rep_run "${GH16}" "${REPORT_NEW}" --file "${EMPTY}" --format json; RC16EJ=${RC}; OUT16EJ="${OUT}"
+( cd -- "${SCRATCH}" && env -i HOME="${SCRATCH}/home" PATH="${PATH}" LC_ALL=C VDE_GATE_HISTORY_FILE="${GH16}" VDE_TEST_HISTORY_FILE="${H16_ABS}" \
+    zsh "${REPORT_NEW}" ) > "${SCRATCH}/h16a.out" 2> "${SCRATCH}/h16a.err"; RC16A=$?; OUT16A="$(<"${SCRATCH}/h16a.out")"
+( cd -- "${SCRATCH}" && env -i HOME="${SCRATCH}/home" PATH="${PATH}" LC_ALL=C VDE_GATE_HISTORY_FILE="${GH16}" VDE_TEST_HISTORY_FILE="${H16_ABS}" \
+    zsh "${REPORT_NEW}" --format json ) > "${SCRATCH}/h16aj.out" 2> "${SCRATCH}/h16aj.err"; RC16AJ=$?; OUT16AJ="$(<"${SCRATCH}/h16aj.out")"
+h16_status=0; h16_detail=''
+if (( RC16E != 0 || RC16A != 0 || RC16EJ != 0 || RC16AJ != 0 )); then h16_status=1; h16_detail="exit codes ${RC16E}/${RC16A}/${RC16EJ}/${RC16AJ}"
+elif ! gate_only_text_ok "${OUT16E}"; then h16_status=1; h16_detail="empty suite history: section (5) with the steps and trends is missing: ${OUT16E[1,300]}"
+elif ! gate_only_text_ok "${OUT16A}"; then h16_status=1; h16_detail="absent suite history: section (5) with the steps and trends is missing: ${OUT16A[1,300]}"
+elif ! json_gate_ok "${OUT16EJ}" "${W16_DOC}"; then h16_status=1; h16_detail="empty suite history: json gate_steps is not as expected: ${OUT16EJ[1,300]}"
+elif ! json_gate_ok "${OUT16AJ}" "${W16_DOC}"; then h16_status=1; h16_detail="absent suite history: json gate_steps is not as expected: ${OUT16AJ[1,300]}"
+fi
+check "H16 gate-only history: section (5) text and json gate_steps with no suite history" "${h16_detail}" ${h16_status}
+
+# ---------------------------------------------------------------------------------------------------- H17
+test_start "H17 SHA-256 tree ids: 64 lowercase hex is read; 40-hex is read; 41 and 63 hex are skipped as unreadable"
+Z64="a$(printf '%063d' 0)"; Z41="$(printf '%041d' 0)"; Z63="$(printf '%063d' 0)"
+GH17="${SCRATCH}/gate-h17.jsonl"
+{
+    mkrun 1; gtree "${Z64}" "${RID}" "${RTS}" "Sha Step" 1.0 pass
+    mkrun 2; gtree "${Z64}" "${RID}" "${RTS}" "Sha Step" 3.0 pass
+    mkrun 3; gline "${RID}" "${RTS}" "Sha40" 5.0 pass
+    mkrun 4; gtree "${Z41}" "${RID}" "${RTS}" "Bad Tree 41" 2.0 pass
+    mkrun 5; gtree "${Z63}" "${RID}" "${RTS}" "Bad Tree 63" 2.0 pass
+} > "${GH17}"
+rep_run "${GH17}" "${REPORT_NEW}" --file "${SH}"
+RC17=${RC}
+after_marker "${OUT}" "${M5}"; SEC17="${REPLY}"
+h17_status=0; h17_detail=''
+if (( RC17 != 0 )); then h17_status=1; h17_detail="the report exited ${RC17} (${ERR[1,200]})"
+elif ! row_ok "${SEC17}" "Sha Step" "2.0" "3.0" "2"; then h17_status=1; h17_detail="no 64-hex Sha Step row with mean 2.0, longest 3.0, runs 2: ${SEC17[1,300]}"
+elif ! row_ok "${SEC17}" "Sha40" "5.0" "5.0" "1"; then h17_status=1; h17_detail="no 40-hex Sha40 row: ${SEC17[1,300]}"
+elif [[ "${SEC17}" == *"Bad Tree"* ]]; then h17_status=1; h17_detail="a 41 or 63 hex tree was read: ${SEC17[1,300]}"
+elif [[ "${SEC17}" != *'gate lines skipped as unreadable: 2'* ]]; then h17_status=1; h17_detail="expected 2 unreadable lines: ${SEC17[1,300]}"
+fi
+check "H17 64-hex and 40-hex tree ids read; 41 and 63 hex skipped" "${h17_detail}" ${h17_status}
+
+# ---------------------------------------------------------------------------------------------------- H18
+test_start "H18 same-second runs (ids differ only in pid and nonce, pids out of order) are ordered by file order: the window and the trend"
+TS18="2026-12-03T00:00:01Z"
+GH18A="${SCRATCH}/gate-h18a.jsonl"
+{
+    gline "20261203T000001Z-7003-00001" "${TS18}" "Tie Step" 100.0 pass
+    gline "20261203T000001Z-7002-00002" "${TS18}" "Tie Step" 200.0 pass
+    gline "20261203T000001Z-7001-00003" "${TS18}" "Tie Step" 300.0 pass
+} > "${GH18A}"
+GH18B="${SCRATCH}/gate-h18b.jsonl"
+{
+    gline "20261203T000001Z-7004-00001" "${TS18}" "Tie Step" 10.0 pass
+    gline "20261203T000001Z-7003-00002" "${TS18}" "Tie Step" 10.0 pass
+    gline "20261203T000001Z-7002-00003" "${TS18}" "Tie Step" 30.0 pass
+    gline "20261203T000001Z-7001-00004" "${TS18}" "Tie Step" 30.0 pass
+} > "${GH18B}"
+rep_run "${GH18A}" "${REPORT_NEW}" --file "${SH}" --runs 2
+RC18A=${RC}; after_marker "${OUT}" "${M5}"; SEC18A="${REPLY}"
+rep_run "${GH18B}" "${REPORT_NEW}" --file "${SH}" --runs 4
+RC18B=${RC}; after_marker "${OUT}" "${M5}"; SEC18B="${REPLY}"
+h18_status=0; h18_detail=''
+if (( RC18A != 0 || RC18B != 0 )); then h18_status=1; h18_detail="the report exited ${RC18A}/${RC18B}"
+elif ! row_ok "${SEC18A}" "Tie Step" "250.0" "300.0" "2"; then h18_status=1; h18_detail="--runs 2 did not pick the two most recent by file order (want mean 250.0, longest 300.0): ${SEC18A[1,300]}"
+elif ! row_ok "${SEC18B}" "Tie Step" "20.0" "30.0" "4"; then h18_status=1; h18_detail="the four same-second runs do not give mean 20.0, longest 30.0: ${SEC18B[1,300]}"
+elif ! has_line "${SEC18B}" 'trend Tie Step: first half mean 10.0 s over 2 runs, second half mean 30.0 s over 2 runs, change +200.0% slower'; then h18_status=1; h18_detail="the trend does not follow the file order: ${SEC18B[1,300]}"
+fi
+check "H18 same-second runs: window and trend follow file order" "${h18_detail}" ${h18_status}
+
+# ---------------------------------------------------------------------------------------------------- H19
+test_start "H19 fast and full rows of one step are labelled (fast) and (full) when both tiers are in the window; unlabelled when one"
+GH19A="${SCRATCH}/gate-h19a.jsonl"
+{
+    mkrun 1; gtier fast "${RID}" "${RTS}" "Sovereign Audit" 2.0 pass
+    mkrun 2; gtier fast "${RID}" "${RTS}" "Sovereign Audit" 2.0 pass
+    mkrun 3; gtier fast "${RID}" "${RTS}" "Sovereign Audit" 4.0 pass
+    mkrun 4; gtier fast "${RID}" "${RTS}" "Sovereign Audit" 4.0 pass
+    mkrun 5; gtier full "${RID}" "${RTS}" "Sovereign Audit" 20.0 pass
+    mkrun 6; gtier full "${RID}" "${RTS}" "Sovereign Audit" 20.0 pass
+    mkrun 7; gtier full "${RID}" "${RTS}" "Sovereign Audit" 40.0 pass
+    mkrun 8; gtier full "${RID}" "${RTS}" "Sovereign Audit" 40.0 pass
+} > "${GH19A}"
+GH19B="${SCRATCH}/gate-h19b.jsonl"
+{
+    mkrun 1; gtier fast "${RID}" "${RTS}" "Sovereign Audit" 2.0 pass
+    mkrun 2; gtier fast "${RID}" "${RTS}" "Sovereign Audit" 2.0 pass
+    mkrun 3; gtier fast "${RID}" "${RTS}" "Sovereign Audit" 4.0 pass
+    mkrun 4; gtier fast "${RID}" "${RTS}" "Sovereign Audit" 4.0 pass
+} > "${GH19B}"
+W19_DOC='{"gate_steps":[{"step":"Sovereign Audit (full)","mean":30.0,"max":40.0,"runs":4,"trend":{"first_half_mean":20.0,"second_half_mean":40.0,"change_percent":100.0,"verdict":"slower"}},{"step":"Sovereign Audit (fast)","mean":3.0,"max":4.0,"runs":4,"trend":{"first_half_mean":2.0,"second_half_mean":4.0,"change_percent":100.0,"verdict":"slower"}}]}'
+rep_run "${GH19A}" "${REPORT_NEW}" --file "${SH}" --runs 8
+RC19=${RC}; after_marker "${OUT}" "${M5}"; SEC19="${REPLY}"
+rep_run "${GH19A}" "${REPORT_NEW}" --file "${SH}" --runs 8 --format json
+OUTJ19="${OUT}"
+rep_run "${GH19B}" "${REPORT_NEW}" --file "${SH}" --runs 4
+RC19B=${RC}; after_marker "${OUT}" "${M5}"; SEC19B="${REPLY}"
+h19_status=0; h19_detail=''
+if (( RC19 != 0 || RC19B != 0 )); then h19_status=1; h19_detail="the report exited ${RC19}/${RC19B}"
+elif ! row_ok "${SEC19}" "Sovereign Audit (fast)" "3.0" "4.0" "4"; then h19_status=1; h19_detail="no labelled fast row (mean 3.0, longest 4.0, runs 4): ${SEC19[1,300]}"
+elif ! row_ok "${SEC19}" "Sovereign Audit (full)" "30.0" "40.0" "4"; then h19_status=1; h19_detail="no labelled full row (mean 30.0, longest 40.0, runs 4): ${SEC19[1,300]}"
+elif ! has_line "${SEC19}" 'trend Sovereign Audit (fast): first half mean 2.0 s over 2 runs, second half mean 4.0 s over 2 runs, change +100.0% slower'; then h19_status=1; h19_detail="the fast trend line is missing: ${SEC19[1,300]}"
+elif ! has_line "${SEC19}" 'trend Sovereign Audit (full): first half mean 20.0 s over 2 runs, second half mean 40.0 s over 2 runs, change +100.0% slower'; then h19_status=1; h19_detail="the full trend line is missing: ${SEC19[1,300]}"
+elif ! json_gate_ok "${OUTJ19}" "${W19_DOC}"; then h19_status=1; h19_detail="json step labels or values are not as expected: ${OUTJ19[1,300]}"
+elif ! row_ok "${SEC19B}" "Sovereign Audit" "3.0" "4.0" "4"; then h19_status=1; h19_detail="a single tier is not unlabelled: ${SEC19B[1,300]}"
+elif [[ "${SEC19B}" == *'(fast)'* ]]; then h19_status=1; h19_detail="a single tier got a tier label: ${SEC19B[1,300]}"
+fi
+check "H19 fast and full kept apart (labelled when both tiers appear, unlabelled when one)" "${h19_detail}" ${h19_status}
+
+# ---------------------------------------------------------------------------------------------------- H20
+test_start "H20 an empty step name: the note writes nothing and warns once; a history line with an empty step is skipped and counted"
+HIST20="${SCRATCH}/h20.jsonl"
+lib_script "${HIST20}" 'vde_gate_history_note full "" 1.0 pass; r1=$?; vde_gate_history_note full "" 2.0 pass; r2=$?; print -r -- "rc=$r1$r2"'
+h20_status=0; h20_detail=''
+if [[ "${OUT}" != *'rc=00'* ]]; then h20_status=1; h20_detail="a note did not return 0: [${OUT[1,120]}] (${ERR[1,200]})"
+elif (( $(line_count "${HIST20}") != 0 )); then h20_status=1; h20_detail="an empty step was written: $(line_count "${HIST20}") line(s)"
+elif (( $(nonempty_lines "${ERR}") != 1 )) || [[ "${ERR}" != *'empty step'* ]]; then h20_status=1; h20_detail="expected one warning naming the empty step, got: ${ERR[1,300]}"
+fi
+check "H20 empty step: nothing written, return 0, one warning naming it" "${h20_detail}" ${h20_status}
+GH20="${SCRATCH}/gate-h20.jsonl"
+{
+    mkrun 1; gline "${RID}" "${RTS}" "Good Step" 1.0 pass
+    mkrun 2; gline "${RID}" "${RTS}" "" 9.0 pass
+    mkrun 3; gline "${RID}" "${RTS}" "Good Step" 3.0 pass
+} > "${GH20}"
+rep_run "${GH20}" "${REPORT_NEW}" --file "${SH}"
+RC20=${RC}; ERR20="${ERR}"; after_marker "${OUT}" "${M5}"; SEC20="${REPLY}"
+h20b_status=0; h20b_detail=''
+if (( RC20 != 0 )); then h20b_status=1; h20b_detail="the report exited ${RC20} (${ERR20[1,200]})"
+elif (( $(nonempty_lines "${ERR20}") != 0 )); then h20b_status=1; h20b_detail="the report wrote to stderr: ${ERR20[1,200]}"
+elif [[ "${SEC20}" != *'gate lines skipped as unreadable: 1'* ]]; then h20b_status=1; h20b_detail="the empty-step line is not counted as unreadable: ${SEC20[1,300]}"
+elif ! row_ok "${SEC20}" "Good Step" "2.0" "3.0" "2"; then h20b_status=1; h20b_detail="the other steps are not shown: ${SEC20[1,300]}"
+fi
+check "H20 empty step line in history: skipped and counted, exit 0, no stderr" "${h20b_detail}" ${h20b_status}
+
+# ---------------------------------------------------------------------------------------------------- H21
+test_start "H21 an unreadable gate history is reported (text and json); json counts skipped lines only when there are some"
+GU21="${SCRATCH}/gate-h21-is-a-directory.jsonl"
+mkdir -p -- "${GU21}" || exit 1
+rep_run "${GU21}" "${REPORT_NEW}" --file "${SH}"
+RC21=${RC}; ERR21="${ERR}"; after_marker "${OUT}" "${M5}"; SEC21="${REPLY}"
+rep_run "${GU21}" "${REPORT_NEW}" --file "${SH}" --format json; OUTJ21="${OUT}"
+GS21="${SCRATCH}/gate-h21-skipped.jsonl"
+{
+    mkrun 1; gline "${RID}" "${RTS}" "Good Step" 1.0 pass
+    mkrun 2; gtree "${Z41}" "${RID}" "${RTS}" "Bad Tree 41" 2.0 pass
+} > "${GS21}"
+rep_run "${GS21}" "${REPORT_NEW}" --file "${SH}" --format json; OUTJ21S="${OUT}"
+rep_run "${GH8}" "${REPORT_NEW}" --file "${SH}" --format json; OUTJ21R="${OUT}"
+h21_status=0; h21_detail=''
+if (( RC21 != 0 )); then h21_status=1; h21_detail="the report exited ${RC21} on an unreadable gate history (${ERR21[1,200]})"
+elif [[ "${SEC21}" != *"gate history unreadable: ${GU21}"* ]]; then h21_status=1; h21_detail="section (5) does not say gate history unreadable: ${SEC21[1,300]}"
+elif [[ "${SEC21}" == *'(none recorded)'* ]]; then h21_status=1; h21_detail="section (5) says (none recorded) for an unreadable file"
+elif ! json_is "${OUTJ21}" gate_history_unreadable true; then h21_status=1; h21_detail="json lacks gate_history_unreadable true: ${OUTJ21[1,300]}"
+elif ! json_is "${OUTJ21}" gate_lines_skipped '<absent>'; then h21_status=1; h21_detail="json adds gate_lines_skipped with 0 skipped lines: ${OUTJ21[1,300]}"
+elif ! json_is "${OUTJ21S}" gate_lines_skipped 1; then h21_status=1; h21_detail="json lacks gate_lines_skipped 1: ${OUTJ21S[1,300]}"
+elif ! json_is "${OUTJ21S}" gate_history_unreadable '<absent>'; then h21_status=1; h21_detail="json adds gate_history_unreadable to a readable file: ${OUTJ21S[1,300]}"
+elif ! json_is "${OUTJ21R}" gate_lines_skipped '<absent>' || ! json_is "${OUTJ21R}" gate_history_unreadable '<absent>'; then h21_status=1; h21_detail="a readable file with no skips adds keys: ${OUTJ21R[1,300]}"
+fi
+check "H21 unreadable gate history reported; json keys only when they hold" "${h21_detail}" ${h21_status}
+
+# ---------------------------------------------------------------------------------------------------- H22
+test_start "H22 finding 2 (declined by design): with --file elsewhere, the gate history is read from beside that file"
+SUBD="${SCRATCH}/elsewhere"
+mkdir -p -- "${SUBD}" || exit 1
+cp -- "${SH}" "${SUBD}/suite.jsonl" || exit 1
+{ mkrun 1; gline "${RID}" "${RTS}" "Beside Step" 4.0 pass; } > "${SUBD}/vde-gate-history.jsonl"
+( cd -- "${SCRATCH}" && env -i HOME="${SCRATCH}/home" PATH="${PATH}" LC_ALL=C zsh "${REPORT_NEW}" --file "${SUBD}/suite.jsonl" ) > "${SCRATCH}/h22.out" 2> "${SCRATCH}/h22.err"
+RC22=$?; OUT22="$(<"${SCRATCH}/h22.out")"; after_marker "${OUT22}" "${M5}"; SEC22="${REPLY}"
+h22_status=0; h22_detail=''
+if (( RC22 != 0 )); then h22_status=1; h22_detail="the report exited ${RC22}"
+elif ! row_ok "${SEC22}" "Beside Step" "4.0" "4.0" "1"; then h22_status=1; h22_detail="the gate history beside the --file suite history was not read: ${SEC22[1,300]}"
+fi
+check "H22 default gate path beside a --file suite history is pinned (finding 2 declined)" "${h22_detail}" ${h22_status}
+
 # ---------------------------------------------------------------------------------------------------- H10
 test_start "H10 negative controls: each defect is flagged by its own checker (in-memory text)"
 GOOD='{"v":1,"run":"20261203T000001Z-4001-00001","ts":"2026-12-03T00:00:01Z","tree":"0000000000000000000000000000000000000000","dirty":false,"tier":"full","step":"Sovereign Audit","seconds":1.5,"result":"pass"}'
@@ -806,9 +1059,11 @@ ESC_BAD='{"v":1,"run":"20261203T000001Z-4001-00001","ts":"2026-12-03T00:00:01Z",
 control "H10 C1 a missing field is flagged (the v1 shape)" "${GOOD}" "${NODIRTY}" gate_line_ok
 control "H10 C2 an unescaped quote in the step is flagged" "${ESC_OK}" "${ESC_BAD}" step_escape_ok
 control "H10 C3 a nonzero note status is flagged" "r1=0 r2=0" "r1=1 r2=0" note_rc_ok
-ROWS_OK=$'Proof of Life  20.0  30.0  3'
-ROWS_BAD=$'Proof of Life  19.0  30.0  3'
+ROWS_OK=$'    20.0     30.0     3  Proof of Life'
+ROWS_BAD=$'    19.0     30.0     3  Proof of Life'
+ROWS_120=$'   120.0     30.0     3  Proof of Life'
 control "H10 C4 a wrong mean is flagged" "${ROWS_OK}" "${ROWS_BAD}" c4_row_ok
+control "H22 C15 a printed mean of 120.0 does not satisfy an expected 20.0 (exact column compare)" "${ROWS_OK}" "${ROWS_120}" c4_row_ok
 GOLDEN_MUT="${GOLDEN_S14/20.0     30.0     3  alpha/19.0     30.0     3  alpha}"
 control "H10 C5 one changed number in the golden text is flagged (sections 1-4)" "${GOLDEN_S14}" "${GOLDEN_MUT}" s14_ok
 # H10 C6: the trailing-newline helper. 0, 1 and 3 trailing newlines normalise to the same text; embedded blank lines are kept.
@@ -840,6 +1095,7 @@ control "H10 C13 a faster step (-45.5 percent) given steady is flagged in the te
 C14_PAT='"change_percent":-45.5,"verdict":"faster"'
 C14_REP='"change_percent":-45.5,"verdict":"steady"'
 control "H10 C14 a faster step given steady in the json is flagged" "${W14_JSON}" "${W14_JSON/"${C14_PAT}"/"${C14_REP}"}" h14_json_ok
+control "H22 C16 non-JSON text around the expected gate_steps on one line is flagged" "${W14_JSON}" "report: ${W14_JSON}" h14_json_ok
 
 # ---------------------------------------------------------------------------------------------------- report
 print -r -- ""
