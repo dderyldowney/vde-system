@@ -3,7 +3,7 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
-State snapshot: 2026-12-02
+State snapshot: 2026-12-03
 
 ## SOVEREIGN BASELINE: 1.5.7
 - VDE 1.5.7 is the unique, global Sovereign Baseline (cut 2026-11-21 at the User's direction; Signet #672).
@@ -22,7 +22,10 @@ State snapshot: 2026-12-02
 - Signet #829 (PR #831): the agent state files were brought to the 2026-12-02 state and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
 - #834 (merged in #835): the push gate resolves the private word list from the real home before it scrubs HOME and hands its path to the suites; every suite that runs the real gate is hermetic against the list variables; the state-files suite fails closed on an unusable list.
 - #832 (merged in PR #838): "Well documented, empirically tested" is a binding principle in every file agents load (`.gemini/instructions.md`, `AGENTS.md`, the Testing Policy, the reviewer, the testing preamble, the handoff), pinned by `tests/unit/mantra-wiring.test.zsh`; #836 (the reporting and file-format contract the security scans share) is open.
-- #837 (open): the push gate records every step's time (audit, Proof of Life total and each scenario, documentation audit) in the run history, after #830 in the order of work; #839 refreshed these state files after #838.
+- #841 (issue #837, merged 2026-12-03): the push gate records every gate step's time (audit, Proof of Life total and each scenario, documentation audit) in the run history `vde-gate-history.jsonl`; the test report shows a trend per gate step.
+- #845 (issue #842, merged 2026-12-03): CI package installs go through one shared script `.github/scripts/ci-apt-install.py` (bounded attempts, each step under root's own `timeout`, a best-effort `dpkg --configure -a` after a timed-out attempt, validated package names, fails closed outside CI, deletes nothing); the CI bash bootstrap exception is retired; the first CI run of the reworked steps passed.
+- #846 (issue #844, merged 2026-12-03): clean as you go and isolation are recorded for every agent (scratch outside the repository in `mktemp -d /tmp/vde-XXXXXX`; never probe real paths except the project's own startup ritual, push gate and test runner); the enforcing tools are issue #843 (open, planned, not built: unverified).
+- Signet #847 refreshed these state files after #841, #845 and #846 merged; #839 and #840 had refreshed them after #838. Order of work now: #843 first, then #830, #833, #836.
 - Where to continue: `.gemini/STATE/handoff.md` (section 5, the order of work; section 9, the standing decisions; section 10, how these files are kept in sync with an agent's private memory without copying anything private).
 
 ## 2026-05-06
