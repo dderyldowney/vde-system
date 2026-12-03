@@ -5,6 +5,14 @@ Install apt packages in CI with retries, per-step timeouts, a total time budget 
 
 Usage: python3 .github/scripts/ci-apt-install.py PACKAGE [PACKAGE ...]
 
+SAFETY: this script fails closed outside CI because its cleanup deletes the contents of a system directory. It runs
+only when GITHUB_ACTIONS is exactly `true` (set by GitHub Actions) or VDE_CI_APT_ALLOW_LOCAL is exactly `1` (a local
+run that the person has chosen to allow); anything else exits 2 before a single command is started. The cleanup
+directory is /var/lib/apt/lists unless VDE_CI_APT_LISTS_DIR overrides it, and an override is honoured only with
+VDE_CI_APT_ALLOW_LOCAL=1 and only if it passes an ALLOWLIST: it must lie inside a `.scratch` directory (a path component
+named exactly `.scratch` with at least one component below it), with no `..`, and it must be neither $HOME nor an
+ancestor of $HOME. Anything else exits 2 before a single command is started; the check is pure string logic.
+
 Each attempt runs `sudo apt-get update <options>`, then `sudo apt-get install -y <options> <packages>`, where
 <options> are the same four -o options on both: Acquire::Retries=3, Acquire::http::Timeout=30,
 Acquire::https::Timeout=30, DPkg::Lock::Timeout=60. A step that outlives its timeout has its whole process group
@@ -22,7 +30,14 @@ The install step in the workflows carries `timeout-minutes: 9` (540 s), which co
 cleanup after success (bounded by its own 30 s timeout per command, not counted against the budget).
 
 Environment (read and validated before anything runs; a bad value is a usage error, exit 2):
-  VDE_CI_APT_ATTEMPTS         attempts per run, default 3 (ASCII digits, integer >= 1)
+  GITHUB_ACTIONS              must be exactly `true` to run in CI; otherwise VDE_CI_APT_ALLOW_LOCAL=1 is required
+  VDE_CI_APT_ALLOW_LOCAL      exactly `1` allows a local run (see SAFETY above)
+  VDE_CI_APT_LISTS_DIR        cleanup directory, default /var/lib/apt/lists. Honoured ONLY with VDE_CI_APT_ALLOW_LOCAL=1;
+                              ignored in CI. Allowlist: the value must be an absolute path with no `..` component that
+                              lies inside a directory named exactly `.scratch` (with at least one component below it),
+                              and is neither $HOME nor an ancestor of $HOME. Any other value (empty, relative, `..`,
+                              or outside a `.scratch` directory) is a usage error: "must be inside a .scratch directory".
+  VDE_CI_APT_ATTEMPTS        attempts per run, default 3 (ASCII digits, integer >= 1)
   VDE_CI_APT_UPDATE_TIMEOUT   seconds per update step, default 60 (number > 0 and <= 3600)
   VDE_CI_APT_INSTALL_TIMEOUT  seconds per install step, default 120 (number > 0 and <= 3600)
   VDE_CI_APT_TOTAL_BUDGET     seconds for the whole run, default 420 (number 1..3600)
@@ -32,8 +47,8 @@ Exit codes:
   0  the packages were installed (a cleanup warning does not change this)
   1  every attempt failed, or the total budget ran out; stderr names the attempts and the last failing step and its
      status (a budget stop says "total budget ... exhausted")
-  2  usage error: no packages, a package name outside ^[a-z0-9][a-z0-9+.:-]*$, or a bad environment value.
-     Nothing has been run.
+  2  usage error: no packages, a package name outside ^[a-z0-9][a-z0-9+.:-]*$, a bad environment value, or the
+     script is not allowed to run here (outside CI without VDE_CI_APT_ALLOW_LOCAL=1). Nothing has been run.
 
 KNOWN LIMIT: only the process group of a timed-out step is killed. A descendant that calls setsid leaves that group
 and escapes the kill. This is not known to happen with real apt; that is UNVERIFIED for real apt.
@@ -69,10 +84,16 @@ NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9+.:-]*")
 # ASCII digits only (re's \d would accept other Unicode digits).
 INT_PATTERN = re.compile(r"[0-9]+")
 NUMBER_PATTERN = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
-CLEANUP_STEPS = [
-    ("apt-get clean", ["sudo", "apt-get", "clean"]),
-    ("lists cleanup", ["sudo", "find", "/var/lib/apt/lists", "-mindepth", "1", "-delete"]),
-]
+DEFAULT_LISTS_DIR = "/var/lib/apt/lists"
+# The override must have a path component named exactly this, with at least one component below it.
+SCRATCH_COMPONENT = ".scratch"
+
+
+def cleanup_steps(lists_dir):
+    return [
+        ("apt-get clean", ["sudo", "apt-get", "clean"]),
+        ("lists cleanup", ["sudo", "find", lists_dir, "-mindepth", "1", "-delete"]),
+    ]
 
 
 class UsageError(Exception):
@@ -81,6 +102,36 @@ class UsageError(Exception):
 
 class SpawnError(Exception):
     """A command could not be started at all (sudo missing or not executable)."""
+
+
+def run_allowed(environ):
+    """True only in CI (GITHUB_ACTIONS is exactly 'true') or for a local run that opted in (VDE_CI_APT_ALLOW_LOCAL is
+    exactly '1'). Pure environment check; nothing is started."""
+    return environ.get("GITHUB_ACTIONS") == "true" or environ.get("VDE_CI_APT_ALLOW_LOCAL") == "1"
+
+
+def lists_dir_problem(raw, home):
+    """Return why an override of the cleanup directory is refused, or None when it is allowed. An ALLOWLIST: the
+    override must be an absolute path with no '..' component, whose normalised form has a path component named exactly
+    .scratch with at least one component below it, and which is neither $HOME nor an ancestor of $HOME. Pure string
+    logic on the normalised path: no filesystem access and no symlink resolution."""
+    if raw == "":
+        return "it is empty"
+    if not os.path.isabs(raw):
+        return "it is not an absolute path"
+    if ".." in raw.split("/"):
+        return "it contains '..'"
+    norm = os.path.normpath(raw)
+    parts = [part for part in norm.split("/") if part]
+    if not any(part == SCRATCH_COMPONENT for part in parts[:-1]):
+        return "it must be inside a .scratch directory (a component named .scratch with at least one component below it)"
+    home_norm = os.path.normpath(home) if home else ""
+    if home_norm:
+        if norm == home_norm:
+            return "it is the home directory itself"
+        if home_norm.startswith(norm.rstrip("/") + "/"):
+            return "it is an ancestor of the home directory"
+    return None
 
 
 def log(message):
@@ -180,9 +231,9 @@ def attempt_once(number, total, packages, update_timeout, install_timeout, deadl
     return None
 
 
-def cleanup():
+def cleanup(lists_dir):
     """Best-effort cleanup after a successful install: a failure is a warning only, and not budgeted."""
-    for label, argv in CLEANUP_STEPS:
+    for label, argv in cleanup_steps(lists_dir):
         try:
             status, _ = run_step(argv, CLEANUP_TIMEOUT)
         except SpawnError as exc:
@@ -196,6 +247,20 @@ def cleanup():
 
 def main(argv):
     packages = argv[1:]
+    if not run_allowed(os.environ):
+        warn("refuses to run outside CI: this script installs system packages and empties the apt lists directory. "
+             "It runs only when GITHUB_ACTIONS=true (set by GitHub Actions) or, for a local run you choose to allow, "
+             "VDE_CI_APT_ALLOW_LOCAL=1. Nothing was run.")
+        return 2
+    lists_dir = DEFAULT_LISTS_DIR
+    if os.environ.get("VDE_CI_APT_ALLOW_LOCAL") == "1" and "VDE_CI_APT_LISTS_DIR" in os.environ:
+        raw_lists = os.environ["VDE_CI_APT_LISTS_DIR"]
+        home = os.environ.get("HOME") or os.path.expanduser("~")
+        problem = lists_dir_problem(raw_lists, home)
+        if problem is not None:
+            warn(f"usage error: VDE_CI_APT_LISTS_DIR {raw_lists!r} is not allowed: {problem}. Nothing was run.")
+            return 2
+        lists_dir = raw_lists
     try:
         attempts = read_int("VDE_CI_APT_ATTEMPTS", 3, 1)
         update_timeout = read_number("VDE_CI_APT_UPDATE_TIMEOUT", UPDATE_TIMEOUT_DEFAULT, 0, MAX_STEP_SECONDS,
@@ -222,7 +287,7 @@ def main(argv):
             break
         last_failure = attempt_once(number, attempts, packages, update_timeout, install_timeout, deadline) or ""
         if not last_failure:
-            cleanup()
+            cleanup(lists_dir)
             return 0
         warn(f"attempt {number}/{attempts} failed: {last_failure}")
         if remaining(deadline) <= 0:

@@ -29,6 +29,24 @@ typeset _ZSH_PURE=${(%):-%x}
 #   A15 a PATH without sudo exits 1 loudly and says sudo was not found (not "update failed (exit 127)").
 #   N0-N17 negative controls: the lint rules flag each violating in-memory workflow text (each mutation must change the
 #       text), and the good text is not flagged.
+#   G1  outside CI (neither GITHUB_ACTIONS=true nor VDE_CI_APT_ALLOW_LOCAL=1, a clean env) the script exits 2 before
+#       running anything: the shim log is empty, stderr says it refuses to run outside CI and names both ways to allow it.
+#   G2  GITHUB_ACTIONS=true runs normally (existing behaviour).
+#   G3  VDE_CI_APT_ALLOW_LOCAL=1 runs normally (the harness sets it for every case above).
+#   G4  the values are exact: GITHUB_ACTIONS must be exactly true, VDE_CI_APT_ALLOW_LOCAL exactly 1; false, TRUE, yes, 0,
+#       empty (and true for the allow var) are refused (exit 2, nothing ran).
+#   G5  the cleanup directory is /var/lib/apt/lists by default; VDE_CI_APT_LISTS_DIR overrides it only with the allow var;
+#       in CI (GITHUB_ACTIONS=true, no allow var) the override is ignored.
+#   G6  an unsafe override with the allow var is a usage error (exit 2, nothing ran): empty, relative, /, /home, /home/<u>,
+#       /root, /etc, /usr, /var, /var/lib, a path under two components, a path with .., the HOME itself, and a path directly
+#       under HOME that is not below a .scratch directory.
+#   G7  negative controls for the G1/G4/G6 checker: it flags an accepted run, a run that ran something, and a bad message,
+#       and it passes a clean refusal.
+#   G8  VDE_CI_APT_LISTS_DIR is an ALLOWLIST (with the allow var): it must be absolute, free of '..', and have a path
+#       component named exactly .scratch. Refused (exit 2, nothing ran): /usr/share/x, /opt/data, /srv/x, /mnt/disk/x,
+#       /tmp/lists, /var/log/x, /media/u/disk, /home/someone/.scratchy/x, /home/someone/scratch/x, /.scratch. Accepted: a
+#       scratch path below .scratch, with the find call targeting exactly that path. G8c: negative controls for the
+#       accepted-run checker (it flags a refusal, a run with no find, and a find on the wrong path; it passes a clean run).
 #
 # A1-A7 and A10-A15 run the script with PATH shims in a scratch directory: a fake sudo that logs its argv and execs it,
 # and a fake apt-get and find that never run the real tools. Timeouts are tiny so the file stays fast. No sleep: the hung
@@ -125,6 +143,7 @@ run_apt() {
         FAKE_APT_LOG="${RUN_LOG}" FAKE_COUNTER="${dir}/counter.txt" FAKE_PIDS="${RUN_PIDS}" \
         FAKE_INSTALL_MODE="${mode}" FAKE_INSTALL_FAILS="${fails}" FAKE_FIND_RC="${findrc}" \
         VDE_CI_APT_UPDATE_TIMEOUT=2 VDE_CI_APT_INSTALL_TIMEOUT=2 VDE_CI_APT_RETRY_DELAY=0 \
+        VDE_CI_APT_ALLOW_LOCAL=1 \
         "${RUN_ENV[@]}" \
         "${py}" .github/scripts/ci-apt-install.py "$@" > "${RUN_OUT}" 2> "${RUN_ERR}"
     RUN_RC=$?
@@ -681,6 +700,208 @@ a15_err="${(L)a15_err}"
 [[ "$a15_err" != *"exit 127"* ]] || why+=("stderr reports exit 127 instead of the missing sudo")
 [[ ! -s "${RUN_LOG}" ]] || why+=("something ran")
 report "A15 a missing sudo fails loudly and names sudo" "${(j:; :)why}"
+
+# ---------------------------------------------------------------------------------------------- G1-G7: the local guard
+# run_guard HOMEV DIR [PACKAGES...]: one run in a CLEAN environment (env -i) holding only the shim variables and the
+# RUN_XENV words (NAME=VALUE). Nothing is inherited, so GITHUB_ACTIONS and VDE_CI_APT_ALLOW_LOCAL are set only when a
+# case puts them in RUN_XENV. HOMEV is the HOME the script sees. Sets RUN_RC, RUN_OUT, RUN_ERR, RUN_LOG, RUN_PIDS.
+typeset -a RUN_XENV=()
+run_guard() {
+    local homev="$1" dir="$2"
+    shift 2
+    mkdir -p "${dir}"
+    rm -f "${dir}/counter.txt" "${dir}/pids.txt" "${dir}/apt.log"
+    : > "${dir}/apt.log"
+    RUN_OUT="${dir}/out.txt"; RUN_ERR="${dir}/err.txt"; RUN_LOG="${dir}/apt.log"; RUN_PIDS="${dir}/pids.txt"
+    timeout 40 env -i HOME="${homev}" PATH="${SHIM}:/usr/local/bin:/usr/bin:/bin" \
+        FAKE_APT_LOG="${RUN_LOG}" FAKE_COUNTER="${dir}/counter.txt" FAKE_PIDS="${RUN_PIDS}" \
+        FAKE_INSTALL_MODE=ok FAKE_INSTALL_FAILS=0 FAKE_FIND_RC=0 \
+        VDE_CI_APT_UPDATE_TIMEOUT=2 VDE_CI_APT_INSTALL_TIMEOUT=2 VDE_CI_APT_RETRY_DELAY=0 \
+        "${RUN_XENV[@]}" \
+        python3 .github/scripts/ci-apt-install.py "$@" > "${RUN_OUT}" 2> "${RUN_ERR}"
+    RUN_RC=$?
+}
+
+# find_path LOG: the directory argument of the logged find call (empty when there was none).
+find_path() {
+    local fl
+    fl="$(first_match "$1" "find${TAB}*")" || { print -r -- ""; return 0; }
+    fl="${fl#find${TAB}}"
+    print -r -- "${fl%%${TAB}*}"
+}
+
+# refused_detail RC LOG ERR: prints why a run is not a clean refusal (empty when it is one): exit 2, nothing in the shim
+# log, and (unless ERR is "-") stderr says it refuses to run outside CI and names both ways to allow it.
+refused_detail() {
+    local rc="$1" log="$2" err="$3" txt=""
+    local -a why
+    (( rc == 2 )) || why+=("exit ${rc}, want 2")
+    [[ -s "${log}" ]] && why+=("the shim log is not empty (something ran)")
+    if [[ "${err}" != "-" ]]; then
+        [[ -f "${err}" ]] && txt="$(<"${err}")"
+        txt="${(L)txt}"
+        [[ "${txt}" == *"outside ci"* ]] || why+=("stderr does not say it refuses to run outside CI")
+        [[ "${txt}" == *github_actions* ]] || why+=("stderr does not name GITHUB_ACTIONS")
+        [[ "${txt}" == *vde_ci_apt_allow_local* ]] || why+=("stderr does not name VDE_CI_APT_ALLOW_LOCAL")
+    fi
+    print -r -- "${(j:; :)why}"
+}
+
+test_start "G7 negative controls: refused_detail flags an accepted run, a run that ran something, and a bad message; it passes a clean refusal"
+why=()
+typeset g7="${SCRATCH}/G7"
+mkdir -p "${g7}"
+: > "${g7}/empty.log"
+print -r -- "update" > "${g7}/ran.log"
+print -r -- "Refusing to run outside CI: set GITHUB_ACTIONS=true or VDE_CI_APT_ALLOW_LOCAL=1 to allow it." > "${g7}/good.err"
+print -r -- "error: bad usage" > "${g7}/bad.err"
+[[ -n "$(refused_detail 0 "${g7}/empty.log" "${g7}/good.err")" ]] || why+=("control: an accepted run (exit 0) was not flagged")
+[[ -n "$(refused_detail 2 "${g7}/ran.log" "${g7}/good.err")" ]] || why+=("control: a run that ran something was not flagged")
+[[ -n "$(refused_detail 2 "${g7}/empty.log" "${g7}/bad.err")" ]] || why+=("control: a message without the CI wording was not flagged")
+[[ -z "$(refused_detail 2 "${g7}/empty.log" "${g7}/good.err")" ]] || why+=("control: a clean refusal was flagged (the checker is wrong)")
+[[ -n "$(refused_detail 0 "${g7}/empty.log" "-")" ]] || why+=("control: an accepted run was not flagged when stderr is skipped")
+report "G7 the refusal checker bites on violating fixtures and passes a clean refusal" "${(j:; :)why}"
+
+test_start "G1 outside CI (no GITHUB_ACTIONS, no VDE_CI_APT_ALLOW_LOCAL, clean env) refuses: exit 2, nothing ran, stderr names both ways to allow it"
+RUN_XENV=()
+run_guard "${SCRATCH}/G1" "${SCRATCH}/G1" zsh jq
+report "G1 outside CI refuses before running anything" "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "${RUN_ERR}")"
+
+test_start "G2 GITHUB_ACTIONS=true runs normally: update, install, clean, lists cleanup; exit 0"
+why=()
+RUN_XENV=(GITHUB_ACTIONS=true)
+run_guard "${SCRATCH}/G2" "${SCRATCH}/G2" zsh jq
+RUN_XENV=()
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install,clean,find" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
+report "G2 GITHUB_ACTIONS=true runs normally" "${(j:; :)why}"
+
+test_start "G3 VDE_CI_APT_ALLOW_LOCAL=1 runs normally: update, install, clean, lists cleanup; exit 0"
+why=()
+RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1)
+run_guard "${SCRATCH}/G3" "${SCRATCH}/G3" zsh jq
+RUN_XENV=()
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install,clean,find" ]] || why+=("calls [$(call_kinds "${RUN_LOG}")]")
+report "G3 VDE_CI_APT_ALLOW_LOCAL=1 runs normally" "${(j:; :)why}"
+
+test_start "G4 GITHUB_ACTIONS must be exactly true and VDE_CI_APT_ALLOW_LOCAL exactly 1: false, TRUE, yes, 0, empty (and true for the allow var) are refused"
+why=()
+typeset -i i4=0
+typeset gv d4
+for gv in false TRUE yes 0 ""; do
+    (( ++i4 ))
+    d4="${SCRATCH}/G4-gh-${i4}"
+    RUN_XENV=("GITHUB_ACTIONS=${gv}")
+    run_guard "${SCRATCH}/G4-gh-${i4}" "${d4}" zsh jq
+    RUN_XENV=()
+    [[ -n "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "${RUN_ERR}")" ]] && why+=("GITHUB_ACTIONS=[${gv}] not refused: $(refused_detail "${RUN_RC}" "${RUN_LOG}" "${RUN_ERR}")")
+done
+for gv in false TRUE yes 0 "" true; do
+    (( ++i4 ))
+    d4="${SCRATCH}/G4-allow-${i4}"
+    RUN_XENV=("VDE_CI_APT_ALLOW_LOCAL=${gv}")
+    run_guard "${SCRATCH}/G4-allow-${i4}" "${d4}" zsh jq
+    RUN_XENV=()
+    [[ -n "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "${RUN_ERR}")" ]] && why+=("VDE_CI_APT_ALLOW_LOCAL=[${gv}] not refused: $(refused_detail "${RUN_RC}" "${RUN_LOG}" "${RUN_ERR}")")
+done
+report "G4 the guard values are exact (exit 2, nothing ran)" "${(j:; :)why}"
+
+# has_scratch_component PATH: exit 0 when PATH has a component named exactly .scratch with at least one component below it.
+has_scratch_component() {
+    local -a parts
+    parts=("${(@s:/:)1}")
+    (( ${parts[(Ie).scratch]} > 0 && ${parts[(Ie).scratch]} < ${#parts} ))
+}
+
+test_start "G5 the cleanup dir is /var/lib/apt/lists by default; VDE_CI_APT_LISTS_DIR overrides it only with the allow var; in CI the override is ignored"
+why=()
+# The accepted override always carries its own .scratch component (the override is an allowlist), wherever TMPDIR points.
+typeset g5_override="${SCRATCH}/.scratch/G5/lists"
+mkdir -p "${g5_override}"
+has_scratch_component "${g5_override}" || why+=("the accepted override ${g5_override} has no .scratch component below it")
+RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1 "VDE_CI_APT_LISTS_DIR=${g5_override}")
+run_guard "${SCRATCH}/G5" "${SCRATCH}/G5-allow" zsh jq
+RUN_XENV=()
+(( RUN_RC == 0 )) || why+=("override with allow: exit ${RUN_RC}")
+[[ "$(find_path "${RUN_LOG}")" == "${g5_override}" ]] || why+=("override with allow: find targets [$(find_path "${RUN_LOG}")], want ${g5_override}")
+RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1)
+run_guard "${SCRATCH}/G5" "${SCRATCH}/G5-default" zsh jq
+RUN_XENV=()
+(( RUN_RC == 0 )) || why+=("default with allow: exit ${RUN_RC}")
+[[ "$(find_path "${RUN_LOG}")" == "/var/lib/apt/lists" ]] || why+=("default with allow: find targets [$(find_path "${RUN_LOG}")]")
+RUN_XENV=(GITHUB_ACTIONS=true "VDE_CI_APT_LISTS_DIR=${g5_override}")
+run_guard "${SCRATCH}/G5" "${SCRATCH}/G5-ci" zsh jq
+RUN_XENV=()
+(( RUN_RC == 0 )) || why+=("CI with override: exit ${RUN_RC}")
+[[ "$(find_path "${RUN_LOG}")" == "/var/lib/apt/lists" ]] || why+=("CI with override: the override was not ignored, find targets [$(find_path "${RUN_LOG}")]")
+report "G5 the lists dir: default, allow-var override honoured, CI override ignored" "${(j:; :)why}"
+
+test_start "G6 an unsafe VDE_CI_APT_LISTS_DIR (with the allow var) is a usage error: exit 2, nothing ran"
+why=()
+typeset -i i6=0
+typeset g6_home="/srv/gtest/home"
+typeset u
+for u in "" "relative/lists" "/" "/home" "/home/someuser" "/root" "/etc" "/usr" "/var" "/var/lib" "/a/b" \
+         "/srv/gtest/home" "/srv/gtest/home/user" "/srv/gtest/home/user/../../x/lists" "/srv/gtest/x/../etc/apt/lists"; do
+    (( ++i6 ))
+    RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1 "VDE_CI_APT_LISTS_DIR=${u}")
+    run_guard "${g6_home}" "${SCRATCH}/G6-${i6}" zsh jq
+    RUN_XENV=()
+    [[ -n "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "-")" ]] && why+=("[${u}] not refused: $(refused_detail "${RUN_RC}" "${RUN_LOG}" "-")")
+done
+report "G6 unsafe overrides are usage errors (exit 2, nothing ran)" "${(j:; :)why}"
+
+# accepted_detail RC LOG WANT_FIND: prints why a run is not an accepted override run (empty when it is one): exit 0, and
+# the logged find call targets exactly WANT_FIND.
+accepted_detail() {
+    local rc="$1" log="$2" want="$3" got
+    local -a why
+    (( rc == 0 )) || why+=("exit ${rc}, want 0")
+    got="$(find_path "${log}")"
+    if [[ -z "${got}" ]]; then
+        why+=("no find call was logged")
+    elif [[ "${got}" != "${want}" ]]; then
+        why+=("find targets [${got}], want ${want}")
+    fi
+    print -r -- "${(j:; :)why}"
+}
+
+test_start "G8c negative controls: accepted_detail flags a refusal, a run with no find, and a find on the wrong path; it passes a clean run"
+why=()
+typeset g8c="${SCRATCH}/G8c"
+typeset g8c_want="${SCRATCH}/G8/lists"
+mkdir -p "${g8c}"
+: > "${g8c}/empty.log"
+print -r -- "find${TAB}/usr/share/x" > "${g8c}/wrong.log"
+print -r -- "find${TAB}${g8c_want}" > "${g8c}/good.log"
+[[ -n "$(accepted_detail 2 "${g8c}/good.log" "${g8c_want}")" ]] || why+=("control: a refused run (exit 2) was not flagged")
+[[ -n "$(accepted_detail 0 "${g8c}/empty.log" "${g8c_want}")" ]] || why+=("control: a run with no find call was not flagged")
+[[ -n "$(accepted_detail 0 "${g8c}/wrong.log" "${g8c_want}")" ]] || why+=("control: a find on the wrong path was not flagged")
+[[ -z "$(accepted_detail 0 "${g8c}/good.log" "${g8c_want}")" ]] || why+=("control: a clean accepted run was flagged (the checker is wrong)")
+report "G8c the accepted-run checker bites on violating fixtures and passes a clean run" "${(j:; :)why}"
+
+test_start "G8 VDE_CI_APT_LISTS_DIR is an allowlist: the seven outside paths and the three home/.scratch look-alikes are usage errors (exit 2, nothing ran); a path below .scratch is accepted and targeted"
+why=()
+typeset -i i8=0
+typeset g8_home="/home/someone"
+typeset u8
+for u8 in /usr/share/x /opt/data /srv/x /mnt/disk/x /tmp/lists /var/log/x /media/u/disk \
+          /home/someone/.scratchy/x /home/someone/scratch/x /.scratch; do
+    (( ++i8 ))
+    RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1 "VDE_CI_APT_LISTS_DIR=${u8}")
+    run_guard "${g8_home}" "${SCRATCH}/G8-${i8}" zsh jq
+    RUN_XENV=()
+    [[ -n "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "-")" ]] && why+=("[${u8}] not refused: $(refused_detail "${RUN_RC}" "${RUN_LOG}" "-")")
+done
+typeset g8_ok="${SCRATCH}/.scratch/G8/lists"
+mkdir -p "${g8_ok}"
+has_scratch_component "${g8_ok}" || why+=("the accepted override ${g8_ok} has no .scratch component below it")
+RUN_XENV=(VDE_CI_APT_ALLOW_LOCAL=1 "VDE_CI_APT_LISTS_DIR=${g8_ok}")
+run_guard "${SCRATCH}/G8-home" "${SCRATCH}/G8-ok" zsh jq
+RUN_XENV=()
+[[ -n "$(accepted_detail "${RUN_RC}" "${RUN_LOG}" "${g8_ok}")" ]] && why+=("[${g8_ok}] not accepted: $(accepted_detail "${RUN_RC}" "${RUN_LOG}" "${g8_ok}")")
+report "G8 the override is an allowlist (.scratch component required; outside paths refused; scratch path accepted)" "${(j:; :)why}"
 
 echo "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
