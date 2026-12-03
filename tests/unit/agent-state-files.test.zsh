@@ -61,6 +61,8 @@ typeset -a HANDOFF_FRAGS=(
     '#832'
     '#833'
     '#830'
+    '#835'
+    '#836'
     'Use them every session'
     'last pull request of the session'
     'Working practice in detail'
@@ -69,9 +71,9 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -119,6 +121,8 @@ typeset -a STALE_MARKERS=(
     'until the gate itself enforces the words'
     'runs every suite under a scratch HOME'
     'PR 2 (tag position by format'
+    '#834**, the push gate enforces the private-word check: built and in review'
+    'NEXT ACTION: #834'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
@@ -235,6 +239,36 @@ if [[ -z "$snap_out" ]]; then
 else
     test_fail "C7" "${snap_out//$'\n'/ | }"
 fi
+
+# C8: the two state files that name the next work agree that #830 is worked before #833.
+# Prints the 0-based character offset of the first occurrence of NEEDLE in TEXT, or nothing when TEXT does not hold it.
+first_offset() {
+    local text="$1" needle="$2" before
+    [[ "$text" == *"$needle"* ]] || return 0
+    before="${text%%"${needle}"*}"
+    print -r -- "${#before}"
+}
+# Prints one PROBLEM line per defect of the order pin for TEXT (file NAME): a missing number, or #833 before #830.
+order_problems() {
+    local name="$1" text="$2" a b
+    a="$(first_offset "$text" '#830')"
+    b="$(first_offset "$text" '#833')"
+    [[ -n "$a" ]] || print -r -- "PROBLEM: ${name}: #830 is missing"
+    [[ -n "$b" ]] || print -r -- "PROBLEM: ${name}: #833 is missing"
+    if [[ -n "$a" && -n "$b" ]] && (( a > b )); then
+        print -r -- "PROBLEM: ${name}: #833 is first, #830 must be worked first"
+    fi
+}
+for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md; do
+    test_start "C8: ${order_rel} works #830 before #833"
+    read_doc "$order_rel" C8 || continue
+    order_out="$(order_problems "$order_rel" "$REPLY")"
+    if [[ -z "$order_out" ]]; then
+        test_pass "C8: ${order_rel} works #830 before #833"
+    else
+        test_fail "C8" "${order_out//$'\n'/ | }"
+    fi
+done
 
 # C4, C5: markers that must be absent from every state file.
 check_absent() {
@@ -370,6 +404,19 @@ expect_flag "a malformed date is flagged" "found 0" "$(snapshot_of "State snapsh
 expect_flag "differing dates are flagged" "different snapshot dates" "$(snapshot_problems $'a\t2026-01-02' $'b\t2026-01-03')"
 expect_flag "a bad file is named" "PROBLEM: b:" "$(snapshot_problems $'a\t2026-01-02' $'b\tPROBLEM: expected exactly one x')"
 [[ -z "$(snapshot_problems $'a\t2026-01-02' $'b\t2026-01-02')" ]] && test_pass "C6: equal snapshot dates are not flagged" || test_fail "C6: equal snapshot dates" "flagged"
+
+# C8 controls: the order pin flags #833 before #830 and a missing number, and passes the right order.
+typeset order_good="intro #830 first, then #833 last"
+typeset order_swapped="intro #833 first, then #830 last"
+typeset order_missing_833="${order_good//'#833'/XXXX}"
+typeset order_missing_830="${order_good//'#830'/XXXX}"
+expect_changed "swapped order sample" "$order_good" "$order_swapped" && \
+    expect_flag "a text with #833 before #830 is flagged" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$order_swapped")"
+expect_changed "missing #833 sample" "$order_good" "$order_missing_833" && \
+    expect_flag "a text missing #833 is flagged" "PROBLEM: sample: #833 is missing" "$(order_problems "sample" "$order_missing_833")"
+expect_changed "missing #830 sample" "$order_good" "$order_missing_830" && \
+    expect_flag "a text missing #830 is flagged" "PROBLEM: sample: #830 is missing" "$(order_problems "sample" "$order_missing_830")"
+[[ -z "$(order_problems "sample" "$order_good")" ]] && test_pass "C6: the right order (#830 before #833) is not flagged" || test_fail "C6: right order" "flagged: $(order_problems "sample" "$order_good")"
 
 typeset ok_all
 ok_all="$(missing_frags "$GOOD" "${HANDOFF_FRAGS[@]}")$(present_markers "$GOOD" "private marker" "${PRIVATE_MARKERS[@]}")"

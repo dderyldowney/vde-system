@@ -48,17 +48,17 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 - **1.5.7 is released** (tag `1.5.7` on `main`, GitHub Release live), the baseline of record. `develop` has moved on; read its tip with `git log -1 origin/develop`.
 - Test infrastructure (umbrella #782, still open) is largely in place: parallel unit suites, flake rerun and history, JUnit and CI job summary, delivery-health report, and a two-tier pre-push gate. What is still planned (coverage format, SARIF output, a pinned test environment, mutation checks, the coverage ratchet) is listed with its status in the layer table of `docs/development/testing.md`.
 - The security infrastructure program (umbrella #804) is under way: the pinned security-tool installer, ownership tags on every tracked file (#802 PRs 1 and 2), and the removal of the retired-code archive directory. Its findings and plans are private by design; public text stays neutral.
-- 2026-12-01 and 2026-12-02: #817 re-indented 17 shell scripts to the 4-space standard and widened the indentation check to every tracked shell script (#777 step 2; #777 stays open for step 3); #820 fixed `bin/generate_video` (#818: records zsh, handles its arguments, cleans up); #828 stated the test-first rule in the Testing Policy and every agent instruction file and pinned it with `tests/unit/test-first-commit-order.test.zsh` (#821).
+- 2026-12-01 and 2026-12-02: #817 re-indented 17 shell scripts to the 4-space standard and widened the indentation check to every tracked shell script (#777 step 2; #777 stays open for step 3); #820 fixed `bin/generate_video` (#818: records zsh, handles its arguments, cleans up); #828 stated the test-first rule in the Testing Policy and every agent instruction file and pinned it with `tests/unit/test-first-commit-order.test.zsh` (#821). #835 made the push gate enforce the private-word check under its scratch HOME and made every suite that runs the real gate hermetic (#834).
 - `vde upgrade [--dry-run]` (#679) and the earlier items are unchanged. Verify current state with `gh pr list` and `git log`.
 
 ## 5. What comes next, in order (as of 2026-12-02)
 
 Pull requests in flight are listed by `gh pr list`. The order of work, which the User sets (ask before changing it):
 
-1. **#834**, the push gate enforces the private-word check: built and in review. It carries a refresh of these state files as a separate commit.
-2. **#832**, "Well documented, empirically tested" as a binding principle in every file agents load: prove the issue and the remedy, document everything, a remedy is something that works.
+1. **#832**, "Well documented, empirically tested" as a binding principle in every file agents load: done in this refresh (see section 9).
+2. **#830**, one loud command that runs the suites that police the tree, with two standards: name no removed path anywhere, and run the suites that police the files you touched.
 3. **#833**, a stale-state report at session start (the snapshot date against the merges on `develop`).
-4. **#830**, one loud command that runs the suites that police the tree, with two standards: name no removed path anywhere, and run the suites that police the files you touched.
+4. **#836**, the reporting and file-format contract that the security scans share (findings, the SBOM, the self-audit report, the database-freshness record), before any scan is used.
 5. **A general private-information scan** (its own Strike, right after #834) covering every commit of a push range, message and diff, not only the tip.
 6. **A change of evidence format** (its own Strike): commits and pull requests carry the behaviour story per check (a table of the behaviour, RED and GREEN) and the full literal output sits in the pull request in a collapsed block.
 7. **#823**, the standards map, built as a system diagram: practice area, standard, where it is wired, enforced or memory-dependent, open loops; the yardstick is the classroom and onboarding use.
@@ -66,6 +66,8 @@ Pull requests in flight are listed by `gh pr list`. The order of work, which the
 9. **#815 the threat model** and **#801 the scanner and vulnerability scanning standard**, each in its OWN new session: their documents and output are private; issues and pull requests stay neutral.
 10. **#802** PRs 3 and 4, **#777** step 3 (the last pull request on it says `Closes`), **#814**, then the **#804** umbrella.
 11. **Roadmap:** 1.5.8 is the SECURITY release (its fixes resume only after the security preflight passes; nothing about them goes in public text before they ship), 1.5.9 the DOCS release (scope in `.gemini/STATE/session_handover.md`), 1.6.0 a major refactor, 1.6.x the rest, then VDE2, a complete rewrite in Rust with VDE1 as the reference and test oracle. Conforming to industry standards is a primary goal.
+
+Merged and closed: #834 (the push gate enforces the private-word check) in pull request #835, and #832 (the mantra) in the pull request that carries this refresh.
 
 ## 6. Release notes format (approved, standing)
 
@@ -104,6 +106,7 @@ Needs the User's approval to file. Security-related parked items (queued for 1.5
 
 Each is a binding rule, not a suggestion. The reason is given so you can apply it to a case this file does not name.
 
+- **The mantra:** "Well documented, empirically tested." It governs how you make your selection of what to do: document everything; prove the issue before choosing a remedy (a bot review, a CI result or a memory of an earlier session is a report to prove, not a fact), then prove the remedy; a remedy is something that works. What you have not checked is unverified and is never stated as fact. The full text, with its six domains, is the section "THE PRINCIPLE: WELL DOCUMENTED, EMPIRICALLY TESTED" in `.gemini/instructions.md`.
 - **Follow standard team practice**, even as a team of one. When we choose a practice, name the industry standard and where to read it; write every deviation down with its reason, in the repository (the rules must be readable by students and new developers, not only in an agent's memory). The standards map (#823) collects them.
 - **Test-first evidence.** Tests are written first and run on the current code (RED); the implementation is reworked until they pass, never by weakening or faking a test; tests are committed with the implementation they judge, so every pushed commit passes the gate (bisectable) and the tip is green; the full literal RED and GREEN runs go in the commit message AND the pull request. Why: the tests are the specification, and the history is the provenance for tracing and security audits. Source of truth: the subsection `Test-first evidence (binding)` in `docs/development/testing.md`.
 - The unit of work is **one problem per pull request**, with as many commits as the problem needs. You must never stack pull requests: GitHub closes a pull request whose base branch `--delete-branch` removed (this closed #819); open the follow-up against `develop` after the first merge.

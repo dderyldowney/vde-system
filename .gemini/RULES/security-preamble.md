@@ -8,5 +8,6 @@
 3. Every security-item branch is named `fix/sec-item-NN` (NN is the item number in the neutral issue title).
 4. Never commit, paste or quote the private ledger or an advisory draft into the repository.
 5. Every sub-agent prompt begins with this preamble, because sub-agents skip the startup reading.
+6. Well documented, empirically tested: select what you do by evidence. Prove the issue before you choose a remedy, prove the remedy works (a remedy is something that works), and label anything you did not check as unverified in your report; never present it as fact. The full principle is in `.gemini/instructions.md`.
 
 The full rules are in `.gemini/RULES/security.md`; the full process is in `docs/governance/security-process.md`.

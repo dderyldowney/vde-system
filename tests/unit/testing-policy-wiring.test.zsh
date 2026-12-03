@@ -943,10 +943,10 @@ wf_jobs() {
 typeset -r REVIEWER='.gemini/SKILLS/reviewer.md'
 typeset -r PR_SCRIPT='bin/vde-check-pr-evidence.zsh'
 typeset -r PR_WF='.github/workflows/pr-evidence.yml'
-typeset -r PR_VERDICT='DRY: CLEAN | FAKE TESTS: NONE | SPEC: COMPLIANT | ZSH: COMPLIANT | TESTING: COMPLIANT'
+typeset -r PR_VERDICT='DRY: CLEAN | FAKE TESTS: NONE | SPEC: COMPLIANT | ZSH: COMPLIANT | TESTING: COMPLIANT | EVIDENCE: VERIFIED'
 
 test_reviewer_step() {
-    test_start "19: (R1) the reviewer skill has a numbered step 6 for the Testing Policy, says Run all 6 review steps, and has the APPROVED verdict line with TESTING: COMPLIANT"
+    test_start "19: (R1) the reviewer skill has a numbered step 6 for the Testing Policy, says Run all 7 review steps, and has the APPROVED verdict line with TESTING: COMPLIANT | EVIDENCE: VERIFIED"
     local s6 appr_ln ver_ln
     s6="$(step_lines "${REVIEWER}" 6)"
     if [[ -n "${s6}" ]] && line_has_all "${s6}" 'Testing Policy' 'docs/development/testing.md'; then
@@ -954,7 +954,7 @@ test_reviewer_step() {
     else
         test_fail "${REVIEWER} has step 6 naming the Testing Policy and docs/development/testing.md" "no numbered step 6 with both"
     fi
-    expect_has "${REVIEWER} says Run all 6 review steps" "${REVIEWER}" 'Run all 6 review steps'
+    expect_has "${REVIEWER} says Run all 7 review steps" "${REVIEWER}" 'Run all 7 review steps'
     if has "${REVIEWER}" 'Run all 5 review steps'; then
         test_fail "${REVIEWER} has no Run all 5 review steps" "the old count remains"
     else
