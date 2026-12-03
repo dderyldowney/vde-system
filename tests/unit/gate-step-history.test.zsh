@@ -261,10 +261,24 @@ norm_times() {
     local -a outl=()
     for l in "${(@f)1}"; do
         if [[ "${l}" =~ '^(.*finished in )[0-9.]+s(.*)$' ]]; then l="${match[1]}<t>s${match[2]}"; fi
+        # The gate stamps its announcement lines with the wall-clock time of day ([HH:MM:SS]); two runs a second
+        # apart (any slow run, e.g. under kcov) must still compare equal.
+        while [[ "${l}" =~ '^(.*\[)[0-9]{2}:[0-9]{2}:[0-9]{2}(\].*)$' ]]; do l="${match[1]}<hh:mm:ss>${match[2]}"; done
         outl+=( "${l}" )
     done
     REPLY="${(F)outl}"
 }
+# Control (kcov flake, reproduced): two outputs that differ ONLY in the wall-clock stamp and the seconds compare equal
+# after normalising; a different step name does not.
+test_start "H10 C7 norm_times ignores the wall-clock stamp and the seconds but not a different line"
+c7_a=$'[SENTINEL ACTIVE] [10:00:01] Running Sovereign Audit (Rule A)...\n[gate] Sovereign Audit finished in 7.5s'
+c7_b=$'[SENTINEL ACTIVE] [10:00:02] Running Sovereign Audit (Rule A)...\n[gate] Sovereign Audit finished in 9.1s'
+c7_c=$'[SENTINEL ACTIVE] [10:00:02] Running Gospel Audit (Phase 32)...\n[gate] Sovereign Audit finished in 9.1s'
+norm_times "${c7_a}"; c7_na="${REPLY}"; norm_times "${c7_b}"; c7_nb="${REPLY}"; norm_times "${c7_c}"; c7_nc="${REPLY}"
+if [[ "${c7_a}" == "${c7_b}" ]]; then test_fail "H10 C7" "the control texts are identical (vacuous control)"
+elif [[ "${c7_na}" != "${c7_nb}" ]]; then test_fail "H10 C7" "outputs that differ only in the time of day and the seconds still differ after normalising: [${c7_na}] vs [${c7_nb}]"
+elif [[ "${c7_nb}" == "${c7_nc}" ]]; then test_fail "H10 C7" "a different line is not told apart after normalising"
+else test_pass "H10 C7 norm_times ignores the wall-clock stamp and the seconds but not a different line"; fi
 # gate_lines TEXT: REPLY is the lines of TEXT that start with "[gate] ".
 gate_lines() {
     local l
