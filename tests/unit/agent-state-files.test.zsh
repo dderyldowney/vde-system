@@ -130,9 +130,8 @@ typeset -a STALE_MARKERS=(
     'PR 2 (tag position by format'
     '#834**, the push gate enforces the private-word check: built and in review'
     'NEXT ACTION: #834'
-    'done in this refresh'
-    'carries this refresh'
-    '(this refresh)'
+    # Generic on purpose: a state file describes the tree AFTER its pull request merges, so any "this refresh" self-reference is false once it does.
+    'this refresh'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
