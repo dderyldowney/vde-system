@@ -8,23 +8,28 @@ typeset _ZSH_PURE=${(%):-%x}
 # Usage (the caller has sourced lib/vde-test-env, which provides vde_test_fmt1):
 #   source ./lib/vde-junit-timing
 #   vde_junit_timing_report DIR [TOP]
+#   vde_junit_timing_rows DIR
 #
-# Reads every *.xml file in DIR, prints one table of the slowest TOP scenarios (default 10),
-# slowest first, and a header with the scenario count and the total of ALL scenarios.
-# Pure zsh: no jq, python, sed or awk. Never evaluates the XML. Always returns 0.
+# vde_junit_timing_report reads every *.xml file in DIR, prints one table of the slowest TOP scenarios
+# (default 10), slowest first, and a header with the scenario count and the total of ALL scenarios.
+# vde_junit_timing_rows reads the same files and prints one line per testcase, in file order:
+# "<seconds><TAB><pass|fail><TAB><name>", seconds with a dot decimal in any locale. The name is last, so a tab
+# inside it survives; a testcase with a <failure> or <error> child is fail, one with a <skipped> child or
+# neither is pass; each newline or carriage return in a name becomes one space, so every testcase is one row.
+# Pure zsh: no jq, python, sed or awk. Never evaluates the XML. Both always return 0.
 
-vde_junit_timing_report() {
+# _vde_junit_collect DIR: the one parser both outputs use. It appends one entry per scenario to the arrays
+# mss (milliseconds), names (unescaped scenario names), rstats (status attribute, "unknown" when absent) and
+# pfs (pass or fail from the children: fail when a <failure> or <error> child is present) that the
+# CALLER declares local, so the helper itself leaves no parameter behind in the shell.
+_vde_junit_collect() {
     emulate -L zsh
     setopt localoptions
 
     local dir="${1:-}"
-    local top="${2:-10}"
-    local f text piece tag name rstat t key secs_str
-    local -i ms n=0 k idx shown=0 total_ms=0
-    local -a files parts keys names rstats mss sorted
-    local total_s total_str sec
-
-    [[ "${top}" == <-> ]] && (( top >= 1 )) || top=10
+    local f text piece tag name rstat t pf body
+    local -i ms k
+    local -a files parts
 
     if [[ -n "${dir}" && -d "${dir}" ]]; then
         files=("${dir}"/*.xml(N.))
@@ -62,13 +67,44 @@ vde_junit_timing_report() {
             name=${name//'&apos;'/"'"}
             name=${name//'&amp;'/'&'}
 
-            (( n++ ))
-            (( total_ms += ms ))
+            # the testcase body ends at its own </testcase> (a self-closing testcase has no body to search)
+            body="${piece}"
+            if [[ "${piece}" == *'</testcase>'* ]]; then
+                body="${piece%%'</testcase>'*}"
+            fi
+            pf=pass
+            if [[ "${body}" == *'<failure'* || "${body}" == *'<error'* ]]; then
+                pf=fail
+            fi
+
             mss+=("${ms}")
             names+=("${name}")
             rstats+=("${rstat}")
-            keys+=("${(l:12::0:)ms}${(l:6::0:)n}")
+            pfs+=("${pf}")
         done
+    done
+    return 0
+}
+
+vde_junit_timing_report() {
+    emulate -L zsh
+    setopt localoptions
+
+    local dir="${1:-}"
+    local top="${2:-10}"
+    local key secs_str
+    local -i ms n=0 k idx shown=0 total_ms=0
+    local -a mss names rstats pfs keys sorted
+    local total_s total_str sec
+
+    [[ "${top}" == <-> ]] && (( top >= 1 )) || top=10
+
+    _vde_junit_collect "${dir}"
+
+    for ms in "${mss[@]}"; do
+        (( n++ ))
+        (( total_ms += ms ))
+        keys+=("${(l:12::0:)ms}${(l:6::0:)n}")
     done
 
     if (( n == 0 )); then
@@ -89,6 +125,31 @@ vde_junit_timing_report() {
         (( sec = mss[idx] / 1000.0 ))
         secs_str="$(vde_test_fmt1 "${sec}")"
         print -r -- " ${(l:9:)secs_str}  ${(r:8:)rstats[idx]} ${names[idx]}"
+    done
+    return 0
+}
+
+vde_junit_timing_rows() {
+    emulate -L zsh
+    setopt localoptions extendedglob
+
+    local dir="${1:-}"
+    local -i ms i
+    local secs name
+    local -a mss names rstats pfs
+
+    _vde_junit_collect "${dir}"
+
+    for (( i = 1; i <= ${#mss}; i++ )); do
+        ms="${mss[i]}"
+        # whole seconds and milliseconds, printed with printf (no locale), then the trailing zeros removed
+        printf -v secs '%d.%03d' $(( ms / 1000 )) $(( ms % 1000 ))
+        secs="${secs%%0##}"
+        secs="${secs%.}"
+        # each newline or carriage return in the name becomes one space, so the testcase stays on one row
+        name="${names[i]//$'\n'/ }"
+        name="${name//$'\r'/ }"
+        print -r -- "${secs}"$'\t'"${pfs[i]}"$'\t'"${name}"
     done
     return 0
 }

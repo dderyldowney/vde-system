@@ -24,6 +24,8 @@ fi
 # fixture below write into the ENCLOSING repository.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TEMPLATE_DIR
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# Gate history isolation: the gate runs below must not write into the maintainer's real gate history.
+export VDE_GATE_HISTORY_FILE=off
 
 typeset TESTS_PASSED=0
 typeset TESTS_FAILED=0
@@ -70,6 +72,7 @@ cp "${GATE}" "${fix}/githooks/"
 cp "${VDE_ROOT_DIR}/lib/vde-test-env" "${fix}/lib/"
 cp "${VDE_ROOT_DIR}/lib/vde-gate-commits" "${fix}/lib/"
 cp "${VDE_ROOT_DIR}/lib/vde-junit-timing" "${fix}/lib/"
+cp "${VDE_ROOT_DIR}/lib/vde-gate-history" "${fix}/lib/"
 cp "${VDE_ROOT_DIR}/lib/vde-security-dir" "${fix}/lib/"
 print -r -- 'feature stub' > "${fix}/tests/features/core-infrastructure/proof-of-life-the-contract.feature"
 # The audit passes.
