@@ -25,15 +25,16 @@ jobs:
   pr-evidence:
     name: pr-evidence
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      # the runner has no zsh yet, and no foreign shell is allowed (Mandate C): this one step runs under python3, which is not a shell, to install zsh
+      # the runner has no zsh yet, and no foreign shell is allowed (Mandate C): this one step runs under python3, which is not a shell, and calls the install script; retries and a per-attempt timeout live in the script
       - name: Install zsh
         shell: python3 {0}
+        timeout-minutes: 10
         run: |
-          import subprocess
-          for cmd in (["sudo", "apt-get", "update"], ["sudo", "apt-get", "install", "-y", "zsh"]):
-              subprocess.run(cmd, check=True)
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh"]).returncode)
       - name: Check pull request evidence (Testing Policy)
         shell: zsh {0}
         env:

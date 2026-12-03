@@ -36,16 +36,20 @@ jobs:
   security:
     name: Security & Privacy Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
       - name: Install dependencies
-        shell: bash
-        run: sudo apt-get update && sudo apt-get install -y zsh && sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
+        shell: python3 {0}
+        timeout-minutes: 10
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh"]).returncode)
       - name: Run VDE Security Sentinel
         shell: zsh {0}
         env:
@@ -58,19 +62,25 @@ jobs:
   lint:
     name: Linting
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
       - name: Install dependencies
-        shell: bash
+        shell: python3 {0}
+        timeout-minutes: 10
         run: |
-          sudo apt-get update
-          sudo apt-get install -y zsh jq
-          sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
+
+      - name: Install lint tools
+        shell: zsh {0}
+        timeout-minutes: 10
+        run: |
+          setopt errexit pipefail
           wget -qO- "https://github.com/mvdan/sh/releases/download/v3.7.0/shfmt_v3.7.0_linux_amd64" > shfmt
           chmod +x shfmt
           sudo mv shfmt /usr/bin/
@@ -119,10 +129,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
       - name: Install dependencies
-        shell: bash
-        run: sudo apt-get update && sudo apt-get install -y zsh jq && sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
+        shell: python3 {0}
+        timeout-minutes: 10
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
 
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
@@ -164,13 +177,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
       - name: Install dependencies
-        shell: bash
+        shell: python3 {0}
+        timeout-minutes: 10
         run: |
-          sudo apt-get update
-          sudo apt-get install -y zsh jq cmake libcurl4-openssl-dev libelf-dev libdw-dev binutils-dev
-          sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq", "cmake", "libcurl4-openssl-dev", "libelf-dev", "libdw-dev", "binutils-dev"]).returncode)
 
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
@@ -178,7 +191,9 @@ jobs:
 
       - name: Install kcov
         shell: zsh {0}
+        timeout-minutes: 15
         run: |
+          setopt errexit pipefail
           git clone https://github.com/SimonKagstrom/kcov.git
           cd kcov
           cmake .
@@ -212,13 +227,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
       - name: Install dependencies
-        shell: bash
+        shell: python3 {0}
+        timeout-minutes: 10
         run: |
-          sudo apt-get update
-          sudo apt-get install -y zsh jq
-          sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
+
+      - name: Install docker-compose
+        shell: zsh {0}
+        timeout-minutes: 10
+        run: |
+          setopt errexit pipefail
           sudo curl -SL https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-x86_64 -o /usr/local/bin/docker-compose
           sudo chmod +x /usr/local/bin/docker-compose
 
@@ -256,6 +277,7 @@ jobs:
   summary:
     name: CI Summary
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [lint, sovereign-tests, coverage, image-build]
     if: always()
 
@@ -263,10 +285,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
       - name: Install dependencies
-        shell: bash
-        run: sudo apt-get update && sudo apt-get install -y zsh jq && sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
+        shell: python3 {0}
+        timeout-minutes: 10
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
 
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}

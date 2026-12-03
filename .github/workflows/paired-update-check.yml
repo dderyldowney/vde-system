@@ -21,14 +21,18 @@ jobs:
   paired-update:
     name: paired-update
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # Mandate C exception (CI bootstrap): zsh is not on the runner until this step installs it. See docs/governance/bash-exceptions.md, section "CI runner bootstrap".
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
       - name: Install dependencies
-        shell: bash
-        run: sudo apt-get update && sudo apt-get install -y zsh && sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
+        shell: python3 {0}
+        timeout-minutes: 10
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh"]).returncode)
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
         run: ./bin/vde-enforce-uap.zsh

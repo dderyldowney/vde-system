@@ -120,8 +120,9 @@ for hit in "${hits[@]}"; do
 done
 (( miss )) || test_pass "each call site references the governance doc"
 
-# CI runner bootstrap (docs/governance/bash-exceptions.md, section "CI runner bootstrap").
-# ci_bootstrap_scan FILE sets ci_viol (W1/W2 messages) and ci_steps (count of shell: bash lines).
+# CI workflows: no step may run bash, sh, dash or ksh. The CI bootstrap exception was
+# retired by Signet #842, so docs/governance/bash-exceptions.md has no workflow rows.
+# ci_bootstrap_scan FILE sets ci_viol (W1/W4 messages) and ci_steps (count of foreign-shell lines).
 ci_bootstrap_scan() {
     local wf="$1" i k s ss se r name prev block dz key has_shell nst ns=0 jobid=0 cur=0 zfile=0
     local job_re='^(  )?[A-Za-z_][A-Za-z0-9_-]*:[[:space:]]*$'
@@ -187,20 +188,7 @@ ci_bootstrap_scan() {
         for (( k = ss; k <= se; k++ )); do
             [[ "${lines[k]}" =~ ${shell_re} ]] || continue
             (( ci_steps += 1 ))
-            if [[ "${name}" != "Install dependencies" ]]; then
-                ci_viol+=("W1 ${wf}:${k} shell: bash or sh on step \"${name}\"; only an \"Install dependencies\" step may use bash or sh")
-                continue
-            fi
-            block=""
-            (( r )) && block="${(F)lines[r,se]}"
-            if (( ! r )) || [[ "${block}" != *"apt-get install"* || "${block}" != *zsh* ]]; then
-                ci_viol+=("W1 ${wf}:${k} \"Install dependencies\" step must install zsh with apt-get in its run: content")
-            fi
-            prev=""
-            (( ss > 1 )) && prev="${lines[ss-1]}"
-            if ! [[ "${prev}" =~ '^[[:space:]]*# Mandate C exception \(CI bootstrap\)' && "${prev}" == *"docs/governance/bash-exceptions.md"* ]]; then
-                ci_viol+=("W2 ${wf}:${ss} no \"# Mandate C exception (CI bootstrap)\" comment directly above this step, citing docs/governance/bash-exceptions.md")
-            fi
+            ci_viol+=("W1 ${wf}:${k} shell: bash, sh, dash or ksh on step \"${name}\"; no workflow step may use a foreign shell (Signet #842)")
         done
         # A run: step with no shell: key uses the runner's default bash unless zsh is the default.
         key=${st_job[s]}
@@ -215,65 +203,31 @@ ci_bootstrap_scan() {
         (( stepof[i] == 0 )) || continue
         [[ "${lines[i]}" =~ ${shell_re} ]] || continue
         (( ci_steps += 1 ))
-        ci_viol+=("W1 ${wf}:${i} shell: bash or sh outside any step (defaults or job level); only an \"Install dependencies\" step may use bash or sh")
+        ci_viol+=("W1 ${wf}:${i} shell: bash, sh, dash or ksh outside any step (defaults or job level); no workflow may use a foreign shell (Signet #842)")
     done
     return 0
 }
 
-test_start "CI bootstrap W1: shell: bash only on an Install dependencies step that installs zsh"
+test_start "CI W1: no workflow step runs bash, sh, dash or ksh"
 typeset w1_bad=0 ci_wf ci_v
 for ci_wf in .github/workflows/*.yml; do
     ci_bootstrap_scan "${ci_wf}"
     for ci_v in "${ci_viol[@]}"; do
         [[ "${ci_v}" == W1* ]] || continue
-        test_fail "bash/sh step outside the CI bootstrap rule" "${ci_v#W1 }"
+        test_fail "foreign shell step in a workflow" "${ci_v#W1 }"
         w1_bad=1
     done
 done
-(( w1_bad )) || test_pass "every shell: bash step is an Install dependencies step that installs zsh"
+(( w1_bad )) || test_pass "every workflow step runs zsh or python3"
 
-test_start "CI bootstrap W2: each Install dependencies bash step carries the exception comment"
-typeset w2_bad=0
-for ci_wf in .github/workflows/*.yml; do
-    ci_bootstrap_scan "${ci_wf}"
-    for ci_v in "${ci_viol[@]}"; do
-        [[ "${ci_v}" == W2* ]] || continue
-        test_fail "missing CI bootstrap exception comment" "${ci_v#W2 }"
-        w2_bad=1
-    done
-done
-(( w2_bad )) || test_pass "every bootstrap step has the Mandate C exception comment above it"
-
-test_start "CI bootstrap W3: the allowlist table has a row per workflow with bash steps, and each row matches its file"
-typeset w3_bad=0 w3_k w3_found w3_ln
-typeset -a w3_lines
-for ci_wf in .github/workflows/*.yml; do
-    ci_bootstrap_scan "${ci_wf}"
-    (( ci_steps )) || continue
-    w3_found=0
-    for (( w3_k = 1; w3_k <= ${#al_script}; w3_k++ )); do
-        [[ "${al_script[w3_k]}" == ".github/workflows/${ci_wf:t}" ]] && w3_found=1
-    done
-    if (( ! w3_found )); then
-        test_fail "workflow with shell: bash steps has no row in the table" "${ci_wf}"
-        w3_bad=1
-    fi
-done
+test_start "CI W3: the allowlist table has no workflow rows (the bootstrap exception was retired by Signet #842)"
+typeset w3_bad=0 w3_k
 for (( w3_k = 1; w3_k <= ${#al_script}; w3_k++ )); do
     [[ "${al_script[w3_k]}" == .github/workflows/* ]] || continue
-    w3_found=0
-    if [[ -f "${al_script[w3_k]}" ]]; then
-        w3_lines=("${(@f)$(<${al_script[w3_k]})}")
-        for w3_ln in "${w3_lines[@]}"; do
-            [[ "${w3_ln}" == *"${al_match[w3_k]}"* ]] && { w3_found=1; break; }
-        done
-    fi
-    if (( ! w3_found )); then
-        test_fail "table row matches no line of its workflow file" "${al_script[w3_k]} :: ${al_match[w3_k]}"
-        w3_bad=1
-    fi
+    test_fail "workflow row in the allowlist table" "${al_script[w3_k]} :: ${al_match[w3_k]}"
+    w3_bad=1
 done
-(( w3_bad )) || test_pass "every workflow with bash steps has a table row, and every workflow row matches its file"
+(( w3_bad )) || test_pass "the allowlist table has no workflow rows"
 
 test_start "CI bootstrap self-check: the W1 check reports a bash step named Run yamllint"
 typeset ci_tmp ci_hit=0
@@ -284,7 +238,7 @@ for ci_v in "${ci_viol[@]}"; do
     [[ "${ci_v}" == "W1 ${ci_tmp}/wf.yml:5 "* ]] && ci_hit=1
 done
 rm -rf -- "${ci_tmp}"
-if (( ci_hit )); then test_pass "the check reports Run yamllint (wf.yml:5) as a bash step outside Install dependencies"
+if (( ci_hit )); then test_pass "the check reports Run yamllint (wf.yml:5) as a foreign-shell step (W1)"
 else test_fail "self-check" "W1 did not report the Run yamllint bash step"; fi
 
 test_start "CI bootstrap W4: every run: step sets a shell or inherits zsh from a defaults block"
@@ -322,15 +276,12 @@ print -rl -- \
     "  lint:" \
     "    steps:" \
     "      - uses: actions/checkout@v4" \
-    "      # Mandate C exception (CI bootstrap): see docs/governance/bash-exceptions.md" \
-    "      - name: Install dependencies" \
-    "        shell: bash" \
-    "        run: |" \
-    "          sudo apt-get update" \
-    "          sudo apt-get install -y zsh" \
     "      - name: Run lint" \
     "        shell: zsh {0}" \
-    "        run: make lint" > "${ci_sc_tmp}/clean.yml"
+    "        run: make lint" \
+    "      - name: Run check" \
+    "        shell: python3 {0}" \
+    "        run: print('ok')" > "${ci_sc_tmp}/clean.yml"
 
 ci_sc_check "shell: /bin/bash on a build step" "${ci_sc_tmp}/abs.yml" "W1 ${ci_sc_tmp}/abs.yml:5 "
 ci_sc_check 'shell: "bash" (quoted) on a build step' "${ci_sc_tmp}/quoted.yml" "W1 ${ci_sc_tmp}/quoted.yml:5 "
@@ -344,6 +295,18 @@ print -rl -- "jobs:" "  build:" "    steps:" "      - name: Run build" '        
 ci_sc_check "shell: /usr/bin/env bash {0} (env wrapper)" "${ci_sc_tmp}/env-bash.yml" "W1 ${ci_sc_tmp}/env-bash.yml:5 "
 ci_sc_check "shell: env bash (bare env wrapper)" "${ci_sc_tmp}/env-bare.yml" "W1 ${ci_sc_tmp}/env-bare.yml:5 "
 ci_sc_check "shell: bash # comment" "${ci_sc_tmp}/bash-comment.yml" "W1 ${ci_sc_tmp}/bash-comment.yml:5 "
+print -rl -- \
+    "jobs:" \
+    "  lint:" \
+    "    steps:" \
+    "      - uses: actions/checkout@v4" \
+    "      # Mandate C exception (CI bootstrap): see docs/governance/bash-exceptions.md" \
+    "      - name: Install dependencies" \
+    "        shell: bash" \
+    "        run: |" \
+    "          sudo apt-get update" \
+    "          sudo apt-get install -y zsh" > "${ci_sc_tmp}/retired-exception.yml"
+ci_sc_check "retired exception shape (Install dependencies, shell: bash, exception comment)" "${ci_sc_tmp}/retired-exception.yml" "W1 ${ci_sc_tmp}/retired-exception.yml:7 "
 
 # ci_sc_absent LABEL FILE: the scan must report nothing for FILE.
 ci_sc_absent() {
@@ -356,10 +319,22 @@ ci_sc_absent() {
 ci_sc_absent "shell: zsh {0} is not bash" "${ci_sc_tmp}/zsh-args.yml"
 ci_sc_absent "shell: /usr/bin/env zsh {0} is not bash" "${ci_sc_tmp}/env-zsh.yml"
 
-test_start "CI bootstrap self-check: a clean bootstrap (exception comment, then zsh steps) is not reported"
+# Plain foreign shells (bash, sh, dash, ksh) on a build step are each flagged.
+for ci_sh in bash sh dash ksh; do
+    print -rl -- "jobs:" "  build:" "    steps:" "      - name: Run build" "        shell: ${ci_sh}" "        run: make" > "${ci_sc_tmp}/plain-${ci_sh}.yml"
+    ci_sc_check "shell: ${ci_sh} on a build step" "${ci_sc_tmp}/plain-${ci_sh}.yml" "W1 ${ci_sc_tmp}/plain-${ci_sh}.yml:5 "
+done
+print -rl -- "jobs:" "  build:" "    defaults:" "      run:" "        shell: bash" "    steps:" "      - name: Run build" "        run: make" > "${ci_sc_tmp}/defaults-bash.yml"
+ci_sc_check "defaults.run.shell: bash" "${ci_sc_tmp}/defaults-bash.yml" "W1 ${ci_sc_tmp}/defaults-bash.yml:5 "
+print -rl -- "jobs:" "  build:" "    steps:" "      - name: Run build" "        shell: zsh -e {0}" "        run: make" > "${ci_sc_tmp}/zsh-e.yml"
+print -rl -- "jobs:" "  build:" "    steps:" "      - name: Run build" "        shell: python3 {0}" "        run: print('ok')" > "${ci_sc_tmp}/python3.yml"
+ci_sc_absent "shell: zsh -e {0} is not bash" "${ci_sc_tmp}/zsh-e.yml"
+ci_sc_absent "shell: python3 {0} is not bash" "${ci_sc_tmp}/python3.yml"
+
+test_start "CI bootstrap self-check: a clean workflow (zsh and python3 steps only) is not reported"
 ci_bootstrap_scan "${ci_sc_tmp}/clean.yml"
-if (( ${#ci_viol} )); then test_fail "clean bootstrap" "reported: ${(j:; :)ci_viol}"
-else test_pass "clean bootstrap is not reported"; fi
+if (( ${#ci_viol} )); then test_fail "clean workflow" "reported: ${(j:; :)ci_viol}"
+else test_pass "clean workflow is not reported"; fi
 rm -rf -- "${ci_sc_tmp}"
 
 echo "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
