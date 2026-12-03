@@ -1,0 +1,171 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Wiring test for the project-wide principle "Clean as you go and stay isolated" (issue #844). Every agent cleans up
+# what it creates outside the files it was asked to edit, keeps scratch in one mktemp directory under /tmp/vde-XXXXXX,
+# never runs (by hand or as a probe) a script that installs, deletes or changes anything outside scratch, and a
+# sub-agent removes what it created and reports anything it left. The rule must be recorded for every agent, in the
+# files each agent loads, and the retired rule "Scratch work never goes in /tmp" must be gone.
+#
+# Cases (each reads files; a missing file or a directory in its place is a FAIL naming it):
+#   C1  .gemini/instructions.md holds the heading CLEAN AS YOU GO AND STAY ISOLATED (any case) and the phrases.
+#   C2  AGENTS.md holds Clean as you go and points at .gemini/RULES/scratch.md.
+#   C3  .gemini/RULES/testing-preamble.md holds Clean as you go and the never-run rule.
+#   C4  .gemini/RULES/security-preamble.md (every sub-agent prompt begins with it) holds Clean as you go and the never-run rule.
+#   C5  .gemini/RULES/scratch.md holds Clean as you go and the mktemp directory, and no longer holds the retired sentence.
+#   C6  .gemini/STATE/handoff.md holds Clean as you go and the /tmp/vde-XXXXXX scratch pattern.
+#   C7  negative controls on in-memory texts: each defect has its own diagnostic, each substitution is checked to have
+#       changed the text (no vacuous pass), a fully correct sample is not flagged, and a missing file or a directory in
+#       its place is reported as unreadable.
+#
+# Read-only: it reads the listed files and never writes.
+
+if [[ -z "${VDE_ROOT_DIR}" ]]; then
+    export VDE_ROOT_DIR="${0:A:h:h:h}"
+fi
+typeset ROOT="${VDE_ROOT_DIR}"
+
+typeset -i TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; (( ++TESTS_FAILED )); }
+
+typeset -r ANCHOR='Clean as you go'
+typeset -r HEADING='CLEAN AS YOU GO AND STAY ISOLATED'
+typeset -r MKTEMP='mktemp -d /tmp/vde-XXXXXX'
+typeset -r NEVER_RUN='never run, by hand or as a probe'
+typeset -r NEVER_RUN_FULL='never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch'
+typeset -r SUBAGENT='a sub-agent removes what it created and reports anything it left'
+typeset -r RETIRED='Scratch work never goes in `/tmp`'
+typeset -a REQUIRED_CS=("$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$NEVER_RUN" "$SUBAGENT" '.gemini/RULES/scratch.md' '/tmp/vde-XXXXXX')
+
+# Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
+missing_frags() {
+    local text="$1" frag
+    shift
+    for frag in "$@"; do
+        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: fragment missing: $frag"
+    done
+    return 0
+}
+# Prints one PROBLEM line per fragment that TEXT does not hold, ignoring case.
+missing_frags_ci() {
+    local text="${(L)1}" frag
+    shift
+    for frag in "$@"; do
+        [[ "$text" == *"${(L)frag}"* ]] || print -r -- "PROBLEM: fragment missing (any case): $frag"
+    done
+    return 0
+}
+# Prints one PROBLEM line per retired fragment that TEXT still holds.
+present_frags() {
+    local text="$1" frag
+    shift
+    for frag in "$@"; do
+        [[ "$text" == *"$frag"* ]] && print -r -- "PROBLEM: retired rule still present: $frag"
+    done
+    return 0
+}
+# Prints a problem and returns 1 when a file cannot be read (missing, or a directory in its place). Counts nothing.
+doc_problem() {
+    local rel="$1"
+    if [[ -f "${ROOT}/${rel}" && -r "${ROOT}/${rel}" ]]; then
+        return 0
+    fi
+    print -r -- "cannot read ${rel}"
+    return 1
+}
+# Reads a file into REPLY; a missing file, or a directory in its place, is a FAIL naming it.
+read_doc() {
+    local rel="$1" case_id="$2" problem
+    if ! problem="$(doc_problem "$rel")"; then
+        test_fail "$case_id" "$problem"
+        return 1
+    fi
+    REPLY="$(<"${ROOT}/${rel}")"
+}
+# check <case id> <file> <behaviour sentence> <mode: frags|fragsci|absent> <items...>
+check() {
+    local case_id="$1" rel="$2" story="$3" mode="$4" out text
+    shift 4
+    test_start "${case_id}: ${story}"
+    read_doc "$rel" "$case_id" || return 0
+    text="$REPLY"
+    case "$mode" in
+        frags)   out="$(missing_frags "$text" "$@")" ;;
+        fragsci) out="$(missing_frags_ci "$text" "$@")" ;;
+        absent)  out="$(present_frags "$text" "$@")" ;;
+    esac
+    if [[ -z "$out" ]]; then
+        test_pass "${case_id}: ${rel} ${story}"
+    else
+        test_fail "$case_id" "${rel}: ${out//$'\n'/ | }"
+    fi
+}
+
+check C1 .gemini/instructions.md "states the heading CLEAN AS YOU GO AND STAY ISOLATED (any case)" fragsci "$HEADING"
+check C1 .gemini/instructions.md "states the phrases Clean as you go, the mktemp scratch directory, the never-run rule and the sub-agent cleanup rule" frags "$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$SUBAGENT"
+check C2 AGENTS.md "holds Clean as you go and points at .gemini/RULES/scratch.md" frags "$ANCHOR" '.gemini/RULES/scratch.md'
+check C3 .gemini/RULES/testing-preamble.md "holds Clean as you go and the never-run rule for every sub-agent prompt" frags "$ANCHOR" "$NEVER_RUN"
+check C4 .gemini/RULES/security-preamble.md "holds Clean as you go and the never-run rule for every sub-agent prompt" frags "$ANCHOR" "$NEVER_RUN"
+check C5 .gemini/RULES/scratch.md "holds Clean as you go and the mktemp scratch directory" frags "$ANCHOR" "$MKTEMP"
+check C5 .gemini/RULES/scratch.md "no longer holds the retired sentence that scratch work never goes in /tmp" absent "$RETIRED"
+check C6 .gemini/STATE/handoff.md "holds Clean as you go and the /tmp/vde-XXXXXX scratch pattern" frags "$ANCHOR" '/tmp/vde-XXXXXX'
+
+# C7: negative controls on in-memory texts.
+expect_flag() {
+    local label="$1" needle="$2" out="$3"
+    if [[ "$out" == *"$needle"* ]]; then test_pass "C7: ${label}"; else test_fail "C7: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"; fi
+}
+expect_changed() {
+    local label="$1" before="$2" after="$3"
+    if [[ "$before" == "$after" ]]; then test_fail "C7: ${label}" "substitution did not change the text (vacuous control)"; return 1; fi
+}
+test_start "C7: each pinned fragment, the heading and the retired sentence are each detected"
+typeset GOOD="${HEADING} ${(j: :)REQUIRED_CS} ${RETIRED:+}"
+typeset GOOD_CLEAN="${GOOD}"
+typeset frag mutated
+for frag in "${REQUIRED_CS[@]}"; do
+    mutated="${GOOD//${(b)frag}/XXXX}"
+    expect_changed "no-'${frag}' sample" "$GOOD" "$mutated" && \
+        expect_flag "text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${REQUIRED_CS[@]}")"
+done
+mutated="${GOOD//${(b)HEADING}/XXXX}"
+expect_changed "no-heading sample" "$GOOD" "$mutated" && \
+    expect_flag "text without the heading (any case) is flagged" "fragment missing (any case): $HEADING" "$(missing_frags_ci "$mutated" "$HEADING")"
+typeset LOWER_HEADING="## clean as you go and stay isolated"
+[[ -z "$(missing_frags_ci "$LOWER_HEADING" "$HEADING")" ]] && test_pass "C7: a lower-case heading is accepted (any case)" || test_fail "C7: lower-case heading" "flagged"
+typeset RETIRED_TEXT="Old rule: ${RETIRED}."
+expect_flag "a surviving retired sentence is detected" "retired rule still present: $RETIRED" "$(present_frags "$RETIRED_TEXT" "$RETIRED")"
+mutated="${RETIRED_TEXT/${(b)RETIRED}/XXXX}"
+expect_changed "no-retired sample" "$RETIRED_TEXT" "$mutated" && \
+    [[ -z "$(present_frags "$mutated" "$RETIRED")" ]] && test_pass "C7: text without the retired sentence is not flagged" || test_fail "C7: text without the retired sentence" "flagged"
+[[ -z "$(missing_frags "$GOOD" "${REQUIRED_CS[@]}")" && -z "$(missing_frags_ci "$GOOD" "$HEADING")" ]] && test_pass "C7: a fully correct sample is not flagged" || test_fail "C7: fully correct sample" "flagged"
+typeset miss_out miss_rc
+miss_out="$(doc_problem .gemini/clean-as-you-go-no-such-file.md)"
+miss_rc=$?
+if [[ "$miss_out" == *'cannot read .gemini/clean-as-you-go-no-such-file.md'* ]] && (( miss_rc != 0 )); then
+    test_pass "C7: a missing file is reported unreadable"
+else
+    test_fail "C7: a missing file" "rc=${miss_rc}, output: ${miss_out:-<nothing>}"
+fi
+typeset dir_out dir_rc
+dir_out="$(doc_problem .gemini)"
+dir_rc=$?
+if [[ "$dir_out" == *'cannot read .gemini'* ]] && (( dir_rc != 0 )); then
+    test_pass "C7: a directory in place of a file is reported unreadable"
+else
+    test_fail "C7: directory in place of a file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
+fi
+
+print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+(( TESTS_FAILED == 0 ))

@@ -6,12 +6,14 @@ typeset _zsh_compliance_flag=${(z):-"zsh native parameter expansion"}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 
-# Unit tests for the scratch-in-project policy (Signet #760).
+# Unit tests for the scratch policy (Signet #760, rewritten for Issue #844).
 #
-# Scratch work (a scratch HOME, a scratch projects directory, logs and test
-# evidence) lives under <project root>/.scratch/, not in /tmp or a tool's own
-# scratch area. The rule file .gemini/RULES/scratch.md states it; the entry
-# .gitignore keeps the directory out of git. This suite pins both.
+# Scratch work lives OUTSIDE the repository, in one per-run root made with
+# mktemp -d /tmp/vde-XXXXXX. A run removes its own root when it is done, and a
+# sub-agent removes what it created and reports anything it left. The rule file
+# .gemini/RULES/scratch.md states it. The entry .gitignore keeps the retired
+# <project root>/.scratch/ directory out of git until #843 moves the existing
+# scratch; this suite pins that entry too.
 
 typeset REPO="${0:A:h:h:h}"
 typeset RULE=".gemini/RULES/scratch.md"
@@ -42,37 +44,89 @@ check() {
     fi
 }
 
+# Phrases the new rule must state. Each is pinned as its own case.
+typeset P_HEADING='# Scratch Work Lives Outside The Project'
+typeset P_MKTEMP='mktemp -d /tmp/vde-XXXXXX'
+typeset P_CLEAN='Clean as you go'
+typeset P_NOT_PROJECT='never inside the project'
+typeset P_VAR_TMP='/var/tmp'
+typeset P_SUBAGENT='a sub-agent removes what it created and reports anything it left'
+typeset P_NO_INSTALL='never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch'
+typeset P_REAPER='the age-based reaper is a backstop'
+typeset P_OWN_ROOT='a run removes its own root when it is done'
+typeset P_PERMANENT='is a separate, permanent location and is not scratch'
+typeset P_PRIVATE='Anything private to a security item goes in the private security directory'
+
+# Retired sentences the rule must no longer state (the old .scratch/ rule).
+typeset R_TMP='Scratch work never goes in `/tmp`'
+typeset R_LAYOUT='Scratch work lives under `<project root>/.scratch/`'
+typeset R_RUN_HOME='.scratch/<run>/h'
+typeset R_RUN_PROJ='.scratch/<run>/p'
+
+# contains <text> <fixed string>: in-memory fixed-string match.
+contains() { [[ "$1" == *"$2"* ]] }
+
 # file_has <relpath> <string>: the repository file exists and contains the fixed string.
 file_has() {
     [[ -f "${REPO}/$1" ]] && grep -qF -- "$2" "${REPO}/$1"
 }
 
-# --- the rule file ---------------------------------------------------------------------
+# rule_has <string>: the rule file exists and its text contains the string (phrase checker).
+rule_has() {
+    [[ -f "${REPO}/${RULE}" ]] && contains "$(<"${REPO}/${RULE}")" "$1"
+}
+
+# rule_lacks <string>: the rule file exists and its text does NOT contain the string (absence checker).
+rule_lacks() {
+    [[ -f "${REPO}/${RULE}" ]] && ! contains "$(<"${REPO}/${RULE}")" "$1"
+}
+
+# --- controls: the checkers on in-memory text; each substitution must change the text ---
+typeset CTRL_NEW="${P_HEADING}"$'\n'"${P_MKTEMP}"$'\n'"${P_CLEAN}"
+check "control: the phrase checker finds a phrase that is present" 'contains "$CTRL_NEW" "$P_MKTEMP"' "phrase checker missed a present phrase"
+check "control: the phrase checker misses a phrase once it is removed" 'typeset CTRL_CUT="${CTRL_NEW//"$P_MKTEMP"/}"; [[ "$CTRL_CUT" != "$CTRL_NEW" ]] && ! contains "$CTRL_CUT" "$P_MKTEMP"' "phrase checker still finds a removed phrase, or the substitution changed nothing"
+
+typeset CTRL_OLD="${R_TMP}"$'\n'"${P_CLEAN}"
+check "control: the absence checker sees a retired sentence that is present" 'contains "$CTRL_OLD" "$R_TMP"' "absence checker missed a present retired sentence"
+check "control: the absence checker clears once the retired sentence is removed" 'typeset CTRL_GONE="${CTRL_OLD//"$R_TMP"/}"; [[ "$CTRL_GONE" != "$CTRL_OLD" ]] && ! contains "$CTRL_GONE" "$R_TMP"' "absence checker still sees a removed sentence, or the substitution changed nothing"
+
+# --- the rule file: new phrases ----------------------------------------------------------
 check "the rule file exists" '[[ -f "${REPO}/${RULE}" ]]' "missing ${RULE}"
 check "the rule carries the Forge header comment" 'file_has "${RULE}" "<!-- @forge (Governance Sentinel) -->"' "no @forge header"
-check "the rule names the scratch root" 'file_has "${RULE}" ".scratch/"' "no .scratch/"
-check "the rule names the per-run scratch HOME location" 'file_has "${RULE}" ".scratch/<run>/h"' "no .scratch/<run>/h"
-check "the rule names the per-run scratch projects location" 'file_has "${RULE}" ".scratch/<run>/p"' "no .scratch/<run>/p"
-check "a run deletes only its own directory" 'file_has "${RULE}" "only its own"' "no own-directory clause"
+check "the rule has the heading that places scratch outside the project" 'rule_has "$P_HEADING"' "heading missing: ${P_HEADING}"
+check "the rule names the mktemp root" 'rule_has "$P_MKTEMP"' "mktemp root missing: ${P_MKTEMP}"
+check "the rule says clean as you go" 'rule_has "$P_CLEAN"' "missing: ${P_CLEAN}"
+check "the rule says scratch is never inside the project" 'rule_has "$P_NOT_PROJECT"' "missing: ${P_NOT_PROJECT}"
+check "the rule names /var/tmp" 'rule_has "$P_VAR_TMP"' "missing: ${P_VAR_TMP}"
+check "the rule makes a sub-agent remove what it created" 'rule_has "$P_SUBAGENT"' "missing: ${P_SUBAGENT}"
+check "the rule forbids running an outside-changing script as a probe" 'rule_has "$P_NO_INSTALL"' "missing: ${P_NO_INSTALL}"
+check "the rule says the age-based reaper is a backstop" 'rule_has "$P_REAPER"' "missing: ${P_REAPER}"
+check "the rule says a run removes its own root when done" 'rule_has "$P_OWN_ROOT"' "missing: ${P_OWN_ROOT}"
+
+# --- the rule file: kept facts (still true under the new rule) ---------------------------
 check "the rule names no failing component" '[[ -f "${REPO}/${RULE}" ]] && ! grep -qiE "ssh agent|agent socket" "${REPO}/${RULE}"' "the rule names a component and its failure"
-check "the rule forbids /tmp and tool scratch areas" 'file_has "${RULE}" "/tmp"' "/tmp not named"
 check "the rule states the unix socket path limit" 'file_has "${RULE}" "104"' "limit 104 not stated"
 check "the rule protects the real HOME, ssh and projects" 'file_has "${RULE}" "~/.ssh" && file_has "${RULE}" "~/.zshrc"' "real-user paths not named"
-check "the rule says to delete scratch when done" 'file_has "${RULE}" "deleted"' "no deletion duty"
 check "the rule says it is never the user's data" 'file_has "${RULE}" "never"' "no never-clause"
-
 check "the rule keeps the private security directory out of the project" 'file_has "${RULE}" "VDE_SECURITY_DIR"' "VDE_SECURITY_DIR exception not stated"
-check "the rule says the private directory is permanent, not scratch" 'file_has "${RULE}" "is a separate, permanent location and is not scratch"' "split not explicit"
+check "the rule says the private directory is permanent, not scratch" 'rule_has "$P_PERMANENT"' "missing: ${P_PERMANENT}"
 check "the rule routes ledger and weakness evidence to the private directory" 'file_has "${RULE}" "evidence that names an unfixed weakness"' "evidence routing not stated"
-check "the rule routes private security items away from .scratch/ in the layout" 'file_has "${RULE}" "Anything private to a security item goes in the private security directory"' "layout bullet missing"
+check "the rule routes private security items to the private security directory" 'rule_has "$P_PRIVATE"' "missing: ${P_PRIVATE}"
+
+# --- the rule file: retired sentences must be gone ---------------------------------------
+check "the rule no longer says scratch never goes in /tmp" 'rule_lacks "$R_TMP"' "retired sentence still present: ${R_TMP}"
+check "the rule no longer places scratch under the project .scratch/ directory" 'rule_lacks "$R_LAYOUT"' "retired sentence still present: ${R_LAYOUT}"
+check "the rule no longer names the per-run .scratch/<run>/h HOME" 'rule_lacks "$R_RUN_HOME"' "retired location still present: ${R_RUN_HOME}"
+check "the rule no longer names the per-run .scratch/<run>/p projects directory" 'rule_lacks "$R_RUN_PROJ"' "retired location still present: ${R_RUN_PROJ}"
 
 # --- the ignore entry --------------------------------------------------------------------
+# The /.scratch/ entry stays until #843 moves the existing scratch.
 check ".gitignore has the exact /.scratch/ entry" 'grep -qxF "/.scratch/" "${REPO}/.gitignore"' "no /.scratch/ line"
 # The next two checks run in an isolated temporary repository that carries only this repo's
 # .gitignore, with global and system Git config and excludes switched off, so a user's own
-# excludes can neither hide nor create a result.
-mkdir -p "${REPO}/.scratch"
-typeset ISO; ISO="$(mktemp -d "${REPO}/.scratch/ignore-check.XXXXXX")"
+# excludes can neither hide nor create a result. The isolated repository lives in its own
+# mktemp root under /tmp, never inside the project.
+typeset ISO; ISO="$(mktemp -d /tmp/vde-XXXXXX)"
 trap 'rm -rf -- "${ISO}"' EXIT
 cp "${REPO}/.gitignore" "${ISO}/.gitignore"
 git -C "${ISO}" init -q
@@ -84,5 +138,5 @@ check "git does not ignore a look-alike outside it" '! iso_ignored lib/.scratch-
 check "AGENTS.md names the scratch rule" 'file_has "AGENTS.md" ".gemini/RULES/scratch.md"' "AGENTS.md does not reference the rule"
 check ".gemini/instructions.md names the scratch rule" 'file_has ".gemini/instructions.md" ".gemini/RULES/scratch.md"' "instructions.md does not reference the rule"
 
-print -P "\nTests passed: ${TESTS_PASSED}  failed: ${TESTS_FAILED}"
+print -P "\nPassed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
