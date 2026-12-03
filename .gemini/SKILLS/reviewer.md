@@ -1,7 +1,7 @@
 ---
 # @forge (Governance Sentinel)
 name: reviewer
-description: "Reviewer audit under the Universal Agent Protocol: runs six checks (DRY, fake tests, spec alignment, security, ZSH, testing policy) and returns APPROVED or BLOCKED. Run on every invocation, before any commit."
+description: "Reviewer audit under the Universal Agent Protocol: runs seven checks (DRY, fake tests, spec alignment, security, ZSH, testing policy, evidence of claims) and returns APPROVED or BLOCKED. Run on every invocation, before any commit."
 ---
 # Reviewer Agent (UAP Edition)
 <!-- @forge (Governance Sentinel) -->

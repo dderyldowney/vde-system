@@ -14,13 +14,15 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   M1  .gemini/instructions.md holds the principle, its selection rules and each of its six domains.
 #   M2  AGENTS.md has a rule that names the principle and the word unverified.
 #   M3  docs/development/testing.md, inside "Testing Policy (binding)", names the principle and says to prove the issue.
-#   M4  .gemini/SKILLS/reviewer.md BLOCKs an unverified claim presented as fact.
+#   M4  .gemini/SKILLS/reviewer.md BLOCKs an unverified claim presented as fact and says it runs seven checks.
 #   M5  .gemini/RULES/testing-preamble.md (every sub-agent prompt starts with it) carries the principle.
 #   M6  .gemini/STATE/handoff.md states the principle among the standing decisions.
 #   M7  .gemini/STATE/MEMORY.md, .gemini/STATE/session_handover.md and plans/session_handover_remediation.md keep a short
 #       pointer and no longer carry the old long copy.
 #   M8  negative controls on in-memory texts: each defect has its own diagnostic, each substitution is checked to have
 #       changed the text (no vacuous pass), and a fully correct sample is not flagged.
+#   M9  .gemini/RULES/testing.md and .gemini/RULES/security-preamble.md each name the principle and point at
+#       .gemini/instructions.md.
 #
 # Read-only: it reads the listed files and never writes.
 
@@ -54,8 +56,14 @@ typeset -a PRINCIPLE_FRAGS=(
     '**Methods of operation**'
     '**Security**'
     '**Unverified**'
+    'executed in the order printed'
+    'what was run, what appeared'
 )
-typeset -a OLD_COPY_MARKERS=('It includes correct commands AND correct orderings')
+typeset -a OLD_COPY_MARKERS=(
+    'It includes correct commands AND correct orderings'
+    'A step that was never run does not go in a doc'
+    'a page is done only when its steps were executed'
+)
 
 # Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
 missing_frags() {
@@ -117,12 +125,14 @@ check() {
 check M1 .gemini/instructions.md "states the principle, its selection rules and its six domains" frags "${PRINCIPLE_FRAGS[@]}"
 check M2 AGENTS.md "has a rule that names the principle and the word unverified" frags "$ANCHOR" 'unverified'
 check M3 docs/development/testing.md "names the principle inside the Testing Policy and says to prove the issue" policy "$ANCHOR" 'prove the issue'
-check M4 .gemini/SKILLS/reviewer.md "BLOCKs an unverified claim presented as fact" frags "$ANCHOR" 'BLOCK an unverified claim presented as fact'
+check M4 .gemini/SKILLS/reviewer.md "BLOCKs an unverified claim presented as fact and runs seven checks" frags "$ANCHOR" 'BLOCK an unverified claim presented as fact' 'runs seven checks'
 check M5 .gemini/RULES/testing-preamble.md "carries the principle into every sub-agent prompt" frags "$ANCHOR" 'prove the issue' 'unverified'
 check M6 .gemini/STATE/handoff.md "states the principle among the standing decisions" frags "$ANCHOR" 'selection' 'a remedy is something that works' '**The mantra:**'
 check M7 .gemini/STATE/MEMORY.md "keeps a pointer and no longer carries the old long copy" absent
 check M7 .gemini/STATE/session_handover.md "keeps a pointer and no longer carries the old long copy" absent
 check M7 plans/session_handover_remediation.md "keeps a pointer and no longer carries the old long copy" absent
+check M9 .gemini/RULES/testing.md "points at the principle" frags "$ANCHOR" '.gemini/instructions.md'
+check M9 .gemini/RULES/security-preamble.md "points at the principle" frags "$ANCHOR" '.gemini/instructions.md'
 
 # M8: negative controls on in-memory texts.
 expect_flag() {
@@ -142,7 +152,12 @@ for frag in "${PRINCIPLE_FRAGS[@]}"; do
         expect_flag "text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${PRINCIPLE_FRAGS[@]}")"
 done
 typeset GOOD_TESTING=$'## Testing Policy (binding)\n\nWell documented, empirically tested: prove the issue.\n\n## Next section\n\nelsewhere'
-expect_flag "the policy section is read in" "" "$(missing_frags "$(policy_section "$GOOD_TESTING")" "$ANCHOR" 'prove the issue')"
+typeset GOOD_POLICY="$(policy_section "$GOOD_TESTING")"
+if [[ "$GOOD_POLICY" == *"$ANCHOR"* && "$GOOD_POLICY" == *'prove the issue'* && "$GOOD_POLICY" != *elsewhere* ]]; then
+    test_pass "M8: the policy section is read in (anchor and 'prove the issue' present, next section excluded)"
+else
+    test_fail "M8: the policy section is read in" "policy_section returned: ${GOOD_POLICY:-<nothing>}"
+fi
 mutated="${GOOD_TESTING/Testing Policy \(binding\)/Other}"
 expect_changed "no-policy-section sample" "$GOOD_TESTING" "$mutated" && \
     expect_flag "a principle outside the policy section is not counted" "fragment missing: $ANCHOR" "$(missing_frags "$(policy_section "$mutated")" "$ANCHOR")"
@@ -150,6 +165,10 @@ mutated="${GOOD_TESTING/prove the issue/prove something}"
 expect_changed "no-prove sample" "$GOOD_TESTING" "$mutated" && \
     expect_flag "a policy section without 'prove the issue' is flagged" "fragment missing: prove the issue" "$(missing_frags "$(policy_section "$mutated")" "$ANCHOR" 'prove the issue')"
 expect_flag "the old long copy is detected" "old copy still present" "$(present_markers "x. IT INCLUDES CORRECT COMMANDS AND CORRECT ORDERINGS: y" "${OLD_COPY_MARKERS[@]}")"
+typeset SECOND_ONLY='Old copy: a page is done only when its steps were executed.'
+typeset WITHOUT_SECOND="${SECOND_ONLY/a page is done only when its steps were executed/XXXX}"
+expect_changed "no-second-marker sample" "$SECOND_ONLY" "$WITHOUT_SECOND" && \
+    expect_flag "text holding only the second old-copy marker is flagged" "old copy still present: a page is done only when its steps were executed" "$(present_markers "$SECOND_ONLY" "${OLD_COPY_MARKERS[@]}")"
 [[ -z "$(present_markers "a short pointer to .gemini/instructions.md" "${OLD_COPY_MARKERS[@]}")" ]] && test_pass "M8: a short pointer is not flagged" || test_fail "M8: a short pointer" "flagged"
 [[ -z "$(missing_frags "$GOOD" "${PRINCIPLE_FRAGS[@]}")" ]] && test_pass "M8: a fully correct sample is not flagged" || test_fail "M8: fully correct sample" "flagged"
 typeset dir_out

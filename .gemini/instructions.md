@@ -32,8 +32,8 @@ The mantra is "Well documented, empirically tested." It governs how every agent 
 Its domains are all binding:
 
 - **Code**: behaviour is claimed only after it was run, or after the code that proves it was read.
-- **Documentation**: every command, flag, path and ordering is run, or traced through the code that parses it, before it is written down.
-- **Tests**: a test is shown failing before the change and passing after it, with the evidence in the pull request; a rule that guards behaviour is shown to bite on a violating fixture.
+- **Documentation**: every command, flag, path and ordering is run, or traced through the code that parses it, before it is written down; a page is done only when its steps were executed in the order printed and produced what the page says, and a step that was never run does not go in a doc.
+- **Tests**: a test is shown failing before the change and passing after it, with the literal output in the pull request (what was run, what appeared); a rule that guards behaviour is shown to bite on a violating fixture.
 - **Methods of operation**: status, state and process claims (what is merged, what passed, what is running, what is open) are checked against the live source (`git`, `gh`, the run output) before they are stated or written into a handoff.
 - **Security**: a control is claimed only after it was shown to stop what it is meant to stop; a written rule is not evidence that it is enforced. Findings and evidence stay private as the security rules require.
 - **Unverified** is a stated status: a fact that has not been checked is labelled unverified wherever it is written and is never presented as fact. The reviewer BLOCKs an unverified claim presented as fact in a commit, a pull request or a status report.

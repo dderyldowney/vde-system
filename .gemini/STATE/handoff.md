@@ -56,8 +56,8 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 Pull requests in flight are listed by `gh pr list`. The order of work, which the User sets (ask before changing it):
 
 1. **#832**, "Well documented, empirically tested" as a binding principle in every file agents load: done in this refresh (see section 9).
-2. **#833**, a stale-state report at session start (the snapshot date against the merges on `develop`).
-3. **#830**, one loud command that runs the suites that police the tree, with two standards: name no removed path anywhere, and run the suites that police the files you touched.
+2. **#830**, one loud command that runs the suites that police the tree, with two standards: name no removed path anywhere, and run the suites that police the files you touched.
+3. **#833**, a stale-state report at session start (the snapshot date against the merges on `develop`).
 4. **#836**, the reporting and file-format contract that the security scans share (findings, the SBOM, the self-audit report, the database-freshness record), before any scan is used.
 5. **A general private-information scan** (its own Strike, right after #834) covering every commit of a push range, message and diff, not only the tip.
 6. **A change of evidence format** (its own Strike): commits and pull requests carry the behaviour story per check (a table of the behaviour, RED and GREEN) and the full literal output sits in the pull request in a collapsed block.
