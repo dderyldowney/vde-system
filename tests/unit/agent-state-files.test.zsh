@@ -61,6 +61,8 @@ typeset -a HANDOFF_FRAGS=(
     '#832'
     '#833'
     '#830'
+    '#835'
+    '#836'
     'Use them every session'
     'last pull request of the session'
     'Working practice in detail'
@@ -69,9 +71,9 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -119,6 +121,8 @@ typeset -a STALE_MARKERS=(
     'until the gate itself enforces the words'
     'runs every suite under a scratch HOME'
     'PR 2 (tag position by format'
+    'built and in review'
+    'NEXT ACTION: #834'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.

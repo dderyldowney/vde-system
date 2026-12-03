@@ -11,6 +11,8 @@ The integrity and security stance of the test infrastructure, with the file that
 
 ### Scope and authority
 
+The principle behind every rule in this policy is **Well documented, empirically tested** (the section "THE PRINCIPLE: WELL DOCUMENTED, EMPIRICALLY TESTED" in `.gemini/instructions.md`): prove the issue before choosing a remedy, then prove the remedy, document everything, and call anything not checked unverified. The rules below are how that principle is applied to tests, evidence and the gate.
+
 This policy binds every maintainer and every agent, sub-agents included. It governs every change to code, tests, the gate and the test tooling. The agent-facing obligations are in `.gemini/RULES/testing.md`, and the preamble every sub-agent prompt for code work begins with is `.gemini/RULES/testing-preamble.md`. Those files are derived summaries of this section for agents: they point here and restate no rule values, and where one of them differs from this section, this section wins.
 
 The numbers are in `tests/test-policy.conf`, which mirrors the tooling defaults: the tooling does not read the file, and `tests/unit/testing-policy-wiring.test.zsh` fails if they drift. The table under "Policy numbers" below mirrors that file. The layer that enforces each rule is shown under "Which layer enforces which rule". A rule that is marked Planned is not yet enforced by the tooling, and the pull request that changes code must not claim otherwise.

@@ -20,6 +20,28 @@ MANDATE: In VDE workspace, follow instructions in AGENTS.md.
 
 ---
 
+## THE PRINCIPLE: WELL DOCUMENTED, EMPIRICALLY TESTED
+
+The mantra is "Well documented, empirically tested." It governs how every agent makes its selection of what to do, not only how it words a claim. It is the foundation under every rule in this file and it applies to everything done in this project.
+
+- **Well documented:** document everything you do. Every action leaves a record of what was done, why it was selected and the evidence for it (commit message, pull request, issue, state files).
+- **The issue is proven first:** before choosing a remedy, prove the issue. A problem is acted on only after it has been demonstrated (reproduced, measured, shown failing), whoever reported it: a person, a bot review, a CI result, or a memory of an earlier session. An unproven report is investigated first; it is not fixed or dismissed on reading alone.
+- **The remedy is proven second:** then prove the remedy. Remember: a remedy is something that works. The demonstration that showed the issue now shows it gone, and the original symptom no longer reproduces. A change that has not been shown to work is not yet a remedy and is not described as one.
+- **Selection follows evidence:** when several actions are possible, select the one whose problem is demonstrated and whose effect can be demonstrated; record anything else as unverified or park it.
+
+Its domains are all binding:
+
+- **Code**: behaviour is claimed only after it was run, or after the code that proves it was read.
+- **Documentation**: every command, flag, path and ordering is run, or traced through the code that parses it, before it is written down.
+- **Tests**: a test is shown failing before the change and passing after it, with the evidence in the pull request; a rule that guards behaviour is shown to bite on a violating fixture.
+- **Methods of operation**: status, state and process claims (what is merged, what passed, what is running, what is open) are checked against the live source (`git`, `gh`, the run output) before they are stated or written into a handoff.
+- **Security**: a control is claimed only after it was shown to stop what it is meant to stop; a written rule is not evidence that it is enforced. Findings and evidence stay private as the security rules require.
+- **Unverified** is a stated status: a fact that has not been checked is labelled unverified wherever it is written and is never presented as fact. The reviewer BLOCKs an unverified claim presented as fact in a commit, a pull request or a status report.
+
+The evidence format and the test rules are in `docs/development/testing.md`, section "Testing Policy (binding)".
+
+---
+
 ## THE CONTRACT & THE CREED
 
 **THE SWORN SERVITUDE (MANDATORY ACKNOWLEDGEMENT)**:
