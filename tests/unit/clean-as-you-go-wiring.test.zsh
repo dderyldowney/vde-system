@@ -14,13 +14,15 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 # Cases (each reads files; a missing file or a directory in its place is a FAIL naming it):
 #   C1  .gemini/instructions.md holds the heading CLEAN AS YOU GO AND STAY ISOLATED (any case) and the phrases.
 #   C2  AGENTS.md holds Clean as you go and points at .gemini/RULES/scratch.md.
-#   C3  .gemini/RULES/testing-preamble.md holds Clean as you go and the never-run rule.
-#   C4  .gemini/RULES/security-preamble.md (every sub-agent prompt begins with it) holds Clean as you go and the never-run rule.
-#   C5  .gemini/RULES/scratch.md holds Clean as you go and the mktemp directory, and no longer holds the retired sentence.
+#   C3  .gemini/RULES/testing-preamble.md holds Clean as you go, the full never-run rule and its exception.
+#   C4  .gemini/RULES/security-preamble.md (every sub-agent prompt begins with it) holds Clean as you go, the full never-run
+#       rule and its exception.
+#   C5  .gemini/RULES/scratch.md holds Clean as you go, the mktemp directory, the full never-run rule, its exception and the
+#       VDE_SECURITY_DIR sentence, and no longer holds the retired sentence.
 #   C6  .gemini/STATE/handoff.md holds Clean as you go and the /tmp/vde-XXXXXX scratch pattern.
 #   C7  negative controls on in-memory texts: each defect has its own diagnostic, each substitution is checked to have
-#       changed the text (no vacuous pass), a fully correct sample is not flagged, and a missing file or a directory in
-#       its place is reported as unreadable.
+#       changed the text (no vacuous pass), a fully correct sample is not flagged, a missing file or a directory in
+#       its place is reported as unreadable, a failed read is a FAIL naming the file, and an empty document is a FAIL.
 #
 # Read-only: it reads the listed files and never writes.
 
@@ -44,9 +46,11 @@ typeset -r HEADING='CLEAN AS YOU GO AND STAY ISOLATED'
 typeset -r MKTEMP='mktemp -d /tmp/vde-XXXXXX'
 typeset -r NEVER_RUN='never run, by hand or as a probe'
 typeset -r NEVER_RUN_FULL='never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch'
+typeset -r EXCEPTION="other than the project's own startup ritual, push gate and test runner"
 typeset -r SUBAGENT='a sub-agent removes what it created and reports anything it left'
 typeset -r RETIRED='Scratch work never goes in `/tmp`'
-typeset -a REQUIRED_CS=("$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$NEVER_RUN" "$SUBAGENT" '.gemini/RULES/scratch.md' '/tmp/vde-XXXXXX')
+typeset -r SECURITY_DIR_SENTENCE='set VDE_SECURITY_DIR to the permanent private security directory when HOME is a scratch HOME'
+typeset -ar REQUIRED_CS=("$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$NEVER_RUN" "$EXCEPTION" "$SUBAGENT" '.gemini/RULES/scratch.md' '/tmp/vde-XXXXXX' "$SECURITY_DIR_SENTENCE")
 
 # Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
 missing_frags() {
@@ -84,14 +88,28 @@ doc_problem() {
     print -r -- "cannot read ${rel}"
     return 1
 }
+# Prints a problem when TEXT is empty: a document with no text must never pass an absence check.
+empty_problem() {
+    [[ -n "$1" ]] || print -r -- "empty document"
+    return 0
+}
 # Reads a file into REPLY; a missing file, or a directory in its place, is a FAIL naming it.
 read_doc() {
-    local rel="$1" case_id="$2" problem
+    local rel="$1" case_id="$2" problem text
     if ! problem="$(doc_problem "$rel")"; then
         test_fail "$case_id" "$problem"
         return 1
     fi
-    REPLY="$(<"${ROOT}/${rel}")"
+    if ! text="$(<"${ROOT}/${rel}")"; then
+        test_fail "$case_id" "${rel}: cannot read it, the read failed"
+        return 1
+    fi
+    problem="$(empty_problem "$text")"
+    if [[ -n "$problem" ]]; then
+        test_fail "$case_id" "${rel}: ${problem}"
+        return 1
+    fi
+    REPLY="$text"
 }
 # check <case id> <file> <behaviour sentence> <mode: frags|fragsci|absent> <items...>
 check() {
@@ -113,11 +131,11 @@ check() {
 }
 
 check C1 .gemini/instructions.md "states the heading CLEAN AS YOU GO AND STAY ISOLATED (any case)" fragsci "$HEADING"
-check C1 .gemini/instructions.md "states the phrases Clean as you go, the mktemp scratch directory, the never-run rule and the sub-agent cleanup rule" frags "$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$SUBAGENT"
+check C1 .gemini/instructions.md "states the phrases Clean as you go, the mktemp scratch directory, the full never-run rule, its exception and the sub-agent cleanup rule" frags "$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$EXCEPTION" "$SUBAGENT"
 check C2 AGENTS.md "holds Clean as you go and points at .gemini/RULES/scratch.md" frags "$ANCHOR" '.gemini/RULES/scratch.md'
-check C3 .gemini/RULES/testing-preamble.md "holds Clean as you go and the never-run rule for every sub-agent prompt" frags "$ANCHOR" "$NEVER_RUN"
-check C4 .gemini/RULES/security-preamble.md "holds Clean as you go and the never-run rule for every sub-agent prompt" frags "$ANCHOR" "$NEVER_RUN"
-check C5 .gemini/RULES/scratch.md "holds Clean as you go and the mktemp scratch directory" frags "$ANCHOR" "$MKTEMP"
+check C3 .gemini/RULES/testing-preamble.md "holds Clean as you go, the full never-run rule and its exception for every sub-agent prompt" frags "$ANCHOR" "$NEVER_RUN_FULL" "$EXCEPTION"
+check C4 .gemini/RULES/security-preamble.md "holds Clean as you go, the full never-run rule and its exception for every sub-agent prompt" frags "$ANCHOR" "$NEVER_RUN_FULL" "$EXCEPTION"
+check C5 .gemini/RULES/scratch.md "holds Clean as you go, the mktemp scratch directory, the full never-run rule, its exception and the VDE_SECURITY_DIR sentence" frags "$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$EXCEPTION" "$SECURITY_DIR_SENTENCE"
 check C5 .gemini/RULES/scratch.md "no longer holds the retired sentence that scratch work never goes in /tmp" absent "$RETIRED"
 check C6 .gemini/STATE/handoff.md "holds Clean as you go and the /tmp/vde-XXXXXX scratch pattern" frags "$ANCHOR" '/tmp/vde-XXXXXX'
 
@@ -166,6 +184,29 @@ if [[ "$dir_out" == *'cannot read .gemini'* ]] && (( dir_rc != 0 )); then
 else
     test_fail "C7: directory in place of a file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
 fi
+
+# A document with no text cannot pass an absence check: the empty-text checker is pinned on samples.
+expect_fail_naming() {
+    local label="$1" needle="$2" out="$3"
+    if [[ "$out" == *"[FAIL]"*"$needle"* && "$out" != *"rc=0"* ]]; then
+        test_pass "C7: ${label}"
+    else
+        test_fail "C7: ${label}" "expected a FAIL naming '${needle}' with a nonzero status, got: ${out:-<nothing>}"
+    fi
+}
+expect_changed "emptied sample" "$GOOD" "" && \
+    expect_flag "empty text is flagged" "empty document" "$(empty_problem "")"
+[[ -z "$(empty_problem "$GOOD")" ]] && test_pass "C7: a non-empty sample is not flagged as empty" || test_fail "C7: non-empty sample" "flagged as empty"
+
+# A read that fails after the readability check (a directory standing in, with the -r/-f check bypassed) must FAIL
+# naming the file; an empty file (/dev/null, read-only) must FAIL. Each runs in a subshell so the parent counts stay honest.
+typeset rf_out rd_out
+rf_out="$( doc_problem() { return 0 }; read_doc .gemini C7; print -r -- "rc=$?" )"
+expect_fail_naming "a failed read after the readability check is a FAIL naming the file" ".gemini: cannot read" "$rf_out"
+rd_out="$( ROOT=/; doc_problem() { return 0 }; read_doc dev/null C7; print -r -- "rc=$?" )"
+expect_fail_naming "an empty document is a FAIL naming the file" "dev/null: empty document" "$rd_out"
+rd_out="$( read_doc AGENTS.md C7; print -r -- "rc=$?:${#REPLY}" )"
+[[ "$rd_out" == "rc=0:"[1-9]* ]] && test_pass "C7: a readable non-empty document is read" || test_fail "C7: readable document" "got: ${rd_out:-<nothing>}"
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))

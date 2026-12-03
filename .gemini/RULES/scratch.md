@@ -22,8 +22,8 @@ Clean as you go: leaving scratch behind is a security and health problem, not on
 ## Stay isolated
 - Never touch the real user's `~/.ssh`, `~/.zshrc`, real HOME or real projects directory from a test or a run.
 - Point HOME at `<root>/h` and VDE_PROJECTS_DIR at `<root>/p` instead.
-- Rule for probes: never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch on a real path. Tests drive PATH shims. Probes run in a sandbox that hides the real home and mounts the system read-only. That sandbox tool is issue #843: it is planned and not yet built.
-- The private security directory (`VDE_SECURITY_DIR`, default `~/.vde-security`) is a separate, permanent location and is not scratch. Ledger entries, issue maps and evidence that names an unfixed weakness go there, never in scratch or the repository.
+- Rule for probes: never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch on a real path, other than the project's own startup ritual, push gate and test runner (they are designed to run on a real machine and are governed by their own gates). Tests drive PATH shims. Probes run in a sandbox that hides the real home and mounts the system read-only. That sandbox tool is issue #843: it is planned and not yet built.
+- The private security directory (`VDE_SECURITY_DIR`, default `~/.vde-security`) is a separate, permanent location and is not scratch. Under a scratch HOME the default `$HOME/.vde-security` would be created inside the per-run root and removed with it, deleting private records, so a run must set VDE_SECURITY_DIR to the permanent private security directory when HOME is a scratch HOME. The private directory is never scratch and never created or removed by a run. Ledger entries, issue maps and evidence that names an unfixed weakness go there, never in scratch or the repository.
 
 ## Retired
 The earlier in-repo `.scratch/` rule is retired. The `/.scratch/` entry in `.gitignore` stays until the tools are moved (#843), and an old `.scratch/` is removed by its owner.

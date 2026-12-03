@@ -45,23 +45,25 @@ check() {
 }
 
 # Phrases the new rule must state. Each is pinned as its own case.
-typeset P_HEADING='# Scratch Work Lives Outside The Project'
-typeset P_MKTEMP='mktemp -d /tmp/vde-XXXXXX'
-typeset P_CLEAN='Clean as you go'
-typeset P_NOT_PROJECT='never inside the project'
-typeset P_VAR_TMP='/var/tmp'
-typeset P_SUBAGENT='a sub-agent removes what it created and reports anything it left'
-typeset P_NO_INSTALL='never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch'
-typeset P_REAPER='the age-based reaper is a backstop'
-typeset P_OWN_ROOT='a run removes its own root when it is done'
-typeset P_PERMANENT='is a separate, permanent location and is not scratch'
-typeset P_PRIVATE='Anything private to a security item goes in the private security directory'
+typeset -r P_HEADING='# Scratch Work Lives Outside The Project'
+typeset -r P_MKTEMP='mktemp -d /tmp/vde-XXXXXX'
+typeset -r P_CLEAN='Clean as you go'
+typeset -r P_NOT_PROJECT='never inside the project'
+typeset -r P_VAR_TMP='/var/tmp'
+typeset -r P_SUBAGENT='a sub-agent removes what it created and reports anything it left'
+typeset -r P_NO_INSTALL='never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch'
+typeset -r P_REAPER='the age-based reaper is a backstop'
+typeset -r P_OWN_ROOT='a run removes its own root when it is done'
+typeset -r P_PERMANENT='is a separate, permanent location and is not scratch'
+typeset -r P_PRIVATE='Anything private to a security item goes in the private security directory'
+typeset -r P_SECDIR='set VDE_SECURITY_DIR to the permanent private security directory when HOME is a scratch HOME'
+typeset -r P_EXCEPT='other than the project'"'"'s own startup ritual, push gate and test runner'
 
 # Retired sentences the rule must no longer state (the old .scratch/ rule).
-typeset R_TMP='Scratch work never goes in `/tmp`'
-typeset R_LAYOUT='Scratch work lives under `<project root>/.scratch/`'
-typeset R_RUN_HOME='.scratch/<run>/h'
-typeset R_RUN_PROJ='.scratch/<run>/p'
+typeset -r R_TMP='Scratch work never goes in `/tmp`'
+typeset -r R_LAYOUT='Scratch work lives under `<project root>/.scratch/`'
+typeset -r R_RUN_HOME='.scratch/<run>/h'
+typeset -r R_RUN_PROJ='.scratch/<run>/p'
 
 # contains <text> <fixed string>: in-memory fixed-string match.
 contains() { [[ "$1" == *"$2"* ]] }
@@ -81,6 +83,17 @@ rule_lacks() {
     [[ -f "${REPO}/${RULE}" ]] && ! contains "$(<"${REPO}/${RULE}")" "$1"
 }
 
+# cp_log_clean <log text> <scratch prefix>: succeeds when every argument that starts with / lies
+# under the scratch prefix or under the repository (a read-only source). A destination such as /.gitignore fails.
+cp_log_clean() {
+    typeset word
+    for word in ${(z)1}; do
+        [[ "${word}" == /* ]] || continue
+        [[ "${word}" == "$2"/* || "${word}" == "${REPO}"/* ]] || return 1
+    done
+    return 0
+}
+
 # --- controls: the checkers on in-memory text; each substitution must change the text ---
 typeset CTRL_NEW="${P_HEADING}"$'\n'"${P_MKTEMP}"$'\n'"${P_CLEAN}"
 check "control: the phrase checker finds a phrase that is present" 'contains "$CTRL_NEW" "$P_MKTEMP"' "phrase checker missed a present phrase"
@@ -89,6 +102,8 @@ check "control: the phrase checker misses a phrase once it is removed" 'typeset 
 typeset CTRL_OLD="${R_TMP}"$'\n'"${P_CLEAN}"
 check "control: the absence checker sees a retired sentence that is present" 'contains "$CTRL_OLD" "$R_TMP"' "absence checker missed a present retired sentence"
 check "control: the absence checker clears once the retired sentence is removed" 'typeset CTRL_GONE="${CTRL_OLD//"$R_TMP"/}"; [[ "$CTRL_GONE" != "$CTRL_OLD" ]] && ! contains "$CTRL_GONE" "$R_TMP"' "absence checker still sees a removed sentence, or the substitution changed nothing"
+check "control: the copy-log checker accepts a destination under the scratch prefix" 'cp_log_clean "${REPO}/.gitignore /control-scratch/iso/.gitignore" /control-scratch' "copy-log checker rejected a scratch destination"
+check "control: the copy-log checker rejects a destination outside the scratch prefix" '! cp_log_clean "${REPO}/.gitignore /.gitignore" /control-scratch' "copy-log checker accepted /.gitignore"
 
 # --- the rule file: new phrases ----------------------------------------------------------
 check "the rule file exists" '[[ -f "${REPO}/${RULE}" ]]' "missing ${RULE}"
@@ -112,6 +127,8 @@ check "the rule keeps the private security directory out of the project" 'file_h
 check "the rule says the private directory is permanent, not scratch" 'rule_has "$P_PERMANENT"' "missing: ${P_PERMANENT}"
 check "the rule routes ledger and weakness evidence to the private directory" 'file_has "${RULE}" "evidence that names an unfixed weakness"' "evidence routing not stated"
 check "the rule routes private security items to the private security directory" 'rule_has "$P_PRIVATE"' "missing: ${P_PRIVATE}"
+check "the rule sets VDE_SECURITY_DIR to the permanent private security directory when HOME is a scratch HOME" 'rule_has "$P_SECDIR"' "missing: ${P_SECDIR}"
+check "the rule states the exception for the project's own startup ritual, push gate and test runner" 'rule_has "$P_EXCEPT"' "missing: ${P_EXCEPT}"
 
 # --- the rule file: retired sentences must be gone ---------------------------------------
 check "the rule no longer says scratch never goes in /tmp" 'rule_lacks "$R_TMP"' "retired sentence still present: ${R_TMP}"
@@ -126,13 +143,70 @@ check ".gitignore has the exact /.scratch/ entry" 'grep -qxF "/.scratch/" "${REP
 # .gitignore, with global and system Git config and excludes switched off, so a user's own
 # excludes can neither hide nor create a result. The isolated repository lives in its own
 # mktemp root under /tmp, never inside the project.
-typeset ISO; ISO="$(mktemp -d /tmp/vde-XXXXXX)"
+# The fixture lives under this run's own scratch root (lib/vde-test-env), never a second top-level directory.
+typeset SCRATCH_ROOT=""
+SCRATCH_ROOT="$(vde_test_env_dir)" || { print -u2 -r -- "[TEST] refused: no scratch root"; exit 1; }
+typeset ISO=""
+ISO="$(mktemp -d "${SCRATCH_ROOT}/iso.XXXXXX" 2>/dev/null)" || ISO=""
+if [[ -z "${ISO}" || ! -d "${ISO}" || -L "${ISO}" || "${ISO}" != "${SCRATCH_ROOT}"/* ]]; then
+    print -u2 -r -- "[TEST] refused: the fixture directory could not be created under the scratch root"
+    exit 1
+fi
+# The cleanup is registered right after the successful creation, and it also runs on INT and TERM.
 trap 'rm -rf -- "${ISO}"' EXIT
-cp "${REPO}/.gitignore" "${ISO}/.gitignore"
+trap 'rm -rf -- "${ISO}"; exit 130' INT
+trap 'rm -rf -- "${ISO}"; exit 143' TERM
+cp "${REPO}/.gitignore" "${ISO}/.gitignore" || exit 1
 git -C "${ISO}" init -q
 iso_ignored() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "${ISO}" -c core.excludesFile=/dev/null check-ignore -q "$1"; }
 check "git ignores a file under .scratch/<run>/" 'iso_ignored .scratch/run1/h/.ssh/probe' "check-ignore says not ignored"
 check "git does not ignore a look-alike outside it" '! iso_ignored lib/.scratch-notes' "over-broad ignore"
+
+# --- a failing mktemp must stop the suite before anything is copied outside scratch ---------
+# A PATH shim makes this suite's own mktemp fail (the library's root template passes through), and
+# cp only logs its arguments. The suite runs as a child with the shim first on PATH; the child skips
+# this section (VDE_SCRATCH_SHIM_NESTED), so the nesting stops at one level.
+if [[ -z "${VDE_SCRATCH_SHIM_NESTED:-}" ]]; then
+    typeset SHIM_ROOT="" SHIM_RC=0 SHIM_CP_LOG="" SHIM_CP_TEXT="" REAL_MKTEMP="${commands[mktemp]:-}"
+    SHIM_ROOT="$(mktemp -d "${SCRATCH_ROOT}/shim.XXXXXX" 2>/dev/null)" || SHIM_ROOT=""
+    if [[ -z "${SHIM_ROOT}" || ! -d "${SHIM_ROOT}" || "${SHIM_ROOT}" != "${SCRATCH_ROOT}"/* || -z "${REAL_MKTEMP}" ]]; then
+        print -u2 -r -- "[TEST] refused: the shim directory could not be created under the scratch root"
+        exit 1
+    fi
+    SHIM_CP_LOG="${SHIM_ROOT}/cp.log"
+    mkdir -p -- "${SHIM_ROOT}/bin" "${SHIM_ROOT}/tmp" "${SHIM_ROOT}/home" "${SHIM_ROOT}/cwd"
+    {
+        print -r -- '#!/usr/bin/env zsh'
+        print -r -- 'case "$*" in'
+        print -r -- "    */vde-test-projects.XXXXXX) exec \"${REAL_MKTEMP}\" \"\$@\" ;;"
+        print -r -- '    *) exit 1 ;;'
+        print -r -- 'esac'
+    } > "${SHIM_ROOT}/bin/mktemp"
+    {
+        print -r -- '#!/usr/bin/env zsh'
+        print -r -- "print -r -- \"\$*\" >> \"${SHIM_CP_LOG}\""
+        print -r -- 'exit 0'
+    } > "${SHIM_ROOT}/bin/cp"
+    chmod +x -- "${SHIM_ROOT}/bin/mktemp" "${SHIM_ROOT}/bin/cp"
+
+    # The suite runs as a child with the shim first on PATH, its cwd and HOME and TMPDIR inside the shim root.
+    (
+        cd -- "${SHIM_ROOT}/cwd" || exit 1
+        env PATH="${SHIM_ROOT}/bin:${PATH}" HOME="${SHIM_ROOT}/home" TMPDIR="${SHIM_ROOT}/tmp" \
+            VDE_SCRATCH_SHIM_NESTED=1 zsh "${REPO}/tests/unit/scratch-in-project.test.zsh" > "${SHIM_ROOT}/child.log" 2>&1
+    )
+    SHIM_RC=$?
+    if [[ -f "${SHIM_CP_LOG}" ]]; then
+        SHIM_CP_TEXT="$(<"${SHIM_CP_LOG}")"
+    fi
+
+    # Controls: the shim really fails the suite's template and passes the library's template through.
+    check "control: the mktemp shim refuses the suite's own root template" '! env PATH="${SHIM_ROOT}/bin:${PATH}" mktemp -d "${SHIM_ROOT}/vde-XXXXXX" >/dev/null 2>&1' "the mktemp shim created a directory for the suite's template"
+    check "control: the mktemp shim passes the library's root template through" 'env PATH="${SHIM_ROOT}/bin:${PATH}" mktemp -d "${SHIM_ROOT}/tmp/vde-test-projects.XXXXXX" >/dev/null 2>&1' "the mktemp shim blocked the library's template"
+
+    check "a failing mktemp makes the suite exit non-zero" '(( SHIM_RC != 0 ))' "the suite exited 0 with mktemp failing (rc ${SHIM_RC})"
+    check "with mktemp failing the suite copies nothing outside the scratch prefix" 'cp_log_clean "${SHIM_CP_TEXT}" "${SHIM_ROOT}/tmp"' "a copy targeted a path outside scratch: ${SHIM_CP_TEXT}"
+fi
 
 # --- the entry points name the rule ---------------------------------------------------------
 check "AGENTS.md names the scratch rule" 'file_has "AGENTS.md" ".gemini/RULES/scratch.md"' "AGENTS.md does not reference the rule"
