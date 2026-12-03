@@ -9,6 +9,7 @@ MANDATE: In VDE workspace, follow instructions in AGENTS.md.
 
 - **Project state (read at session start):** `.gemini/STATE/MEMORY.md` (standing watch, baseline, recent Strikes) and `.gemini/STATE/session_handover.md` (current session goals and constraints).
 - **Project rules:** `.gemini/RULES/` (one file per rule family), `STYLE_GUIDE.md` (repository root) and `.gemini/instructions.md`. Scratch work follows `.gemini/RULES/scratch.md`.
+- Scratch and isolation (binding): `.gemini/RULES/scratch.md`
 - **Security (binding):** `.gemini/RULES/security.md` (the rules every agent follows) and `docs/governance/security-process.md` (the full process from a report to the public advisory). A suspected vulnerability never goes into public text.
 - **Testing (binding):** `docs/development/testing.md` (section "Testing Policy (binding)", the single source of truth for how we test) and `.gemini/RULES/testing.md` (the rules every agent follows); every sub-agent prompt for code work begins with `.gemini/RULES/security-preamble.md` and then `.gemini/RULES/testing-preamble.md`.
 - **Design principle:** free mixing, set out in `docs/governance/vde-spec.md` section 6.1: every Spoke on `vde-net` uses every other freely, with no setup, and security work never adds a gate between Spokes.
@@ -39,6 +40,19 @@ Its domains are all binding:
 - **Unverified** is a stated status: a fact that has not been checked is labelled unverified wherever it is written and is never presented as fact. The reviewer BLOCKs an unverified claim presented as fact in a commit, a pull request or a status report.
 
 The evidence format and the test rules are in `docs/development/testing.md`, section "Testing Policy (binding)".
+
+---
+
+## CLEAN AS YOU GO AND STAY ISOLATED
+
+This binds every agent, however activated (main agent, sub-agent, skill or command). Leaving stuff behind is a project security and health issue, so clean as you go, not later.
+
+- **Clean as you go:** whatever a run creates, the run removes when it is done, on every exit path (success, failure and interruption).
+- **Scratch lives outside the repository:** one per-run root, made with `mktemp -d /tmp/vde-XXXXXX`, never inside the project and never in the user's real home. The rule file is `.gemini/RULES/scratch.md`.
+- **Sub-agents:** a sub-agent removes what it created and reports anything it left. Every sub-agent prompt for work that creates scratch ends with that duty.
+- **Isolation:** never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch on a real path, other than the project's own startup ritual, push gate and test runner (they are designed to run on a real machine and are governed by their own gates): tests drive PATH shims, probes run in a sandbox that hides the real home and mounts the system read-only (the tool is planned: issue #843, unverified).
+- A scratch HOME does not move the private security directory: set `VDE_SECURITY_DIR` to the permanent private security directory when HOME is a scratch HOME, so a run never creates private records inside its own root.
+- **Backstop, not plan:** the reaper that removes stale scratch is a backstop, never the plan.
 
 ---
 

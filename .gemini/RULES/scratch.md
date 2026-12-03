@@ -1,28 +1,32 @@
-# Scratch Work Lives In The Project
+# Scratch Work Lives Outside The Project
 <!-- @forge (Governance Sentinel) -->
 
 ## Where Scratch Work Goes
-Scratch work lives under `<project root>/.scratch/`. This covers a scratch HOME, a scratch projects directory, and logs and test evidence.
-Scratch work never goes in `/tmp` or in a tool's own scratch area.
+Scratch work lives outside the repository: never inside the project and never in the user's real home. Each run makes ONE scratch root with `mktemp -d /tmp/vde-XXXXXX` (mode 700). The path is kept short because unix socket paths are limited to about `104` characters.
+`/var/tmp` is used only for something that must survive a reboot, and nothing in scratch should.
 
 ## Layout
-- Each run uses its own directory, `.scratch/<run>/`, where `<run>` is a short name for that run (for example the issue number).
-- `.scratch/<run>/h` is the scratch HOME.
-- `.scratch/<run>/p` is the scratch projects directory.
-- Logs and evidence go directly in `.scratch/<run>/`.
+- `<root>/h` is the scratch HOME.
+- `<root>/p` is the scratch projects directory.
+- Worktrees, sandbox work directories, logs and evidence go in `<root>`, one subdirectory per task.
 - Anything private to a security item goes in the private security directory instead, not here.
 
-## Why
-Every write outside the project crosses the project/local-user boundary. Those crossings are kept rare and deliberate.
-Long system scratch paths can exceed the unix socket path limit of about `104` characters, so scratch paths are kept short.
+## Clean as you go
+Clean as you go: leaving scratch behind is a security and health problem, not only untidiness. A leftover directory can hold private output or a copy of a tree, and piles of them hide isolation leaks.
+- Rule for runs: a run removes its own root when it is done, on every exit path, a failing one included.
+- Rule for sub-agents: a sub-agent removes what it created and reports anything it left.
+- Rule for killed runs: the age-based reaper is a backstop for runs that were killed, never the plan.
+- Removal is by the exact path that was created, never through a variable that could be empty, and never the whole of `/tmp`.
+- A test suite or tool that leaves anything in its private temporary directory is a defect.
 
-## Rules
-1. Never touch the real user's `~/.ssh`, `~/.zshrc`, real HOME or real projects directory from a test or a run.
-2. Point HOME at `.scratch/<run>/h` and VDE_PROJECTS_DIR at `.scratch/<run>/p` instead.
-3. `.scratch/` is untracked and ignored by `.gitignore`.
-4. When the work is done a run's directory is deleted: a run deletes only its own `.scratch/<run>/` directory, never the whole `.scratch/`, because other runs may be using it.
-5. Never use `.scratch/` to hold anything the user must keep.
-6. The private security directory (`VDE_SECURITY_DIR`, default `~/.vde-security`) is a separate, permanent location and is not scratch. Ledger entries, issue maps and any evidence that names an unfixed weakness go there, never in `.scratch/` or the repository, and the Forge refuses an in-repository location. When HOME points at `.scratch/<run>/h`, set `VDE_SECURITY_DIR` to the real private directory.
+## Stay isolated
+- Never touch the real user's `~/.ssh`, `~/.zshrc`, real HOME or real projects directory from a test or a run.
+- Point HOME at `<root>/h` and VDE_PROJECTS_DIR at `<root>/p` instead.
+- Rule for probes: never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch on a real path, other than the project's own startup ritual, push gate and test runner (they are designed to run on a real machine and are governed by their own gates). Tests drive PATH shims. Probes run in a sandbox that hides the real home and mounts the system read-only. That sandbox tool is issue #843: it is planned and not yet built.
+- The private security directory (`VDE_SECURITY_DIR`, default `~/.vde-security`) is a separate, permanent location and is not scratch. Under a scratch HOME the default `$HOME/.vde-security` would be created inside the per-run root and removed with it, deleting private records, so a run must set VDE_SECURITY_DIR to the permanent private security directory when HOME is a scratch HOME. The private directory is never scratch and never created or removed by a run. Ledger entries, issue maps and evidence that names an unfixed weakness go there, never in scratch or the repository.
+
+## Retired
+The earlier in-repo `.scratch/` rule is retired. The `/.scratch/` entry in `.gitignore` stays until the tools are moved (#843), and an old `.scratch/` is removed by its owner.
 
 ## Applies to
 Every agent and every test run in this repository.
