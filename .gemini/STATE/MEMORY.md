@@ -19,9 +19,10 @@ State snapshot: 2026-12-02
 - #817 (Signet #777, step 2): 17 shell scripts re-indented to the 4-space standard and the indentation check widened to every tracked shell script. #777 stays open for step 3.
 - #820 (Signet #818): `bin/generate_video` records zsh, handles its arguments and cleans up.
 - #828 (Signet #821): the test-first evidence rule is stated in the Testing Policy and every agent instruction file, and pinned by `tests/unit/test-first-commit-order.test.zsh`.
-- Signet #829 (this refresh): the agent state files were brought to the 2026-12-02 state and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
+- Signet #829 (PR #831): the agent state files were brought to the 2026-12-02 state and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
 - #834 (merged in #835): the push gate resolves the private word list from the real home before it scrubs HOME and hands its path to the suites; every suite that runs the real gate is hermetic against the list variables; the state-files suite fails closed on an unusable list.
-- #832 (this refresh): "Well documented, empirically tested" is a binding principle in every file agents load (`.gemini/instructions.md`, `AGENTS.md`, the Testing Policy, the reviewer, the testing preamble, the handoff), pinned by `tests/unit/mantra-wiring.test.zsh`; #836 (the reporting and file-format contract the security scans share) is open.
+- #832 (merged in PR #838): "Well documented, empirically tested" is a binding principle in every file agents load (`.gemini/instructions.md`, `AGENTS.md`, the Testing Policy, the reviewer, the testing preamble, the handoff), pinned by `tests/unit/mantra-wiring.test.zsh`; #836 (the reporting and file-format contract the security scans share) is open.
+- #837 (open): the push gate records every step's time (audit, Proof of Life total and each scenario, documentation audit) in the run history, after #830 in the order of work; #839 refreshed these state files after #838.
 - Where to continue: `.gemini/STATE/handoff.md` (section 5, the order of work; section 9, the standing decisions; section 10, how these files are kept in sync with an agent's private memory without copying anything private).
 
 ## 2026-05-06

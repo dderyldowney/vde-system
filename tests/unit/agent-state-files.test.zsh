@@ -63,6 +63,9 @@ typeset -a HANDOFF_FRAGS=(
     '#830'
     '#835'
     '#836'
+    '#838'
+    '#837'
+    'vde-test-history.jsonl'
     'Use them every session'
     'last pull request of the session'
     'Working practice in detail'
@@ -71,9 +74,9 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -123,6 +126,9 @@ typeset -a STALE_MARKERS=(
     'PR 2 (tag position by format'
     '#834**, the push gate enforces the private-word check: built and in review'
     'NEXT ACTION: #834'
+    'done in this refresh'
+    'carries this refresh'
+    '(this refresh)'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
@@ -248,15 +254,27 @@ first_offset() {
     before="${text%%"${needle}"*}"
     print -r -- "${#before}"
 }
-# Prints one PROBLEM line per defect of the order pin for TEXT (file NAME): a missing number, or #833 before #830.
+# Prints one PROBLEM line per defect of the order pin for TEXT (file NAME): a missing number, or NUM_B before NUM_A.
+# NUM_A (default #830) must be worked before NUM_B (default #833). When one LINE holds both numbers (the queue line), their
+# positions are compared within the FIRST such line; otherwise the first occurrence of each number in TEXT is compared.
 order_problems() {
-    local name="$1" text="$2" a b
-    a="$(first_offset "$text" '#830')"
-    b="$(first_offset "$text" '#833')"
-    [[ -n "$a" ]] || print -r -- "PROBLEM: ${name}: #830 is missing"
-    [[ -n "$b" ]] || print -r -- "PROBLEM: ${name}: #833 is missing"
+    local name="$1" text="$2" num_a="${3:-#830}" num_b="${4:-#833}" a b line
+    local -a lines=("${(@f)text}")
+    for line in "${lines[@]}"; do
+        if [[ "$line" == *"$num_a"* && "$line" == *"$num_b"* ]]; then
+            a="$(first_offset "$line" "$num_a")"
+            b="$(first_offset "$line" "$num_b")"
+            break
+        fi
+    done
+    if [[ -z "$a" || -z "$b" ]]; then
+        a="$(first_offset "$text" "$num_a")"
+        b="$(first_offset "$text" "$num_b")"
+    fi
+    [[ -n "$a" ]] || print -r -- "PROBLEM: ${name}: ${num_a} is missing"
+    [[ -n "$b" ]] || print -r -- "PROBLEM: ${name}: ${num_b} is missing"
     if [[ -n "$a" && -n "$b" ]] && (( a > b )); then
-        print -r -- "PROBLEM: ${name}: #833 is first, #830 must be worked first"
+        print -r -- "PROBLEM: ${name}: ${num_b} is first, ${num_a} must be worked first"
     fi
 }
 for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md; do
@@ -267,6 +285,19 @@ for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md; do
         test_pass "C8: ${order_rel} works #830 before #833"
     else
         test_fail "C8" "${order_out//$'\n'/ | }"
+    fi
+done
+
+# C9: the three files that name the next work (handoff, session handover and the remediation plan) also work #830 before
+# #837 (the pin added with #839). A plan without #830 or #837 fails here, naming the file.
+for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plans/session_handover_remediation.md; do
+    test_start "C9: ${order_rel} works #830 before #837"
+    read_doc "$order_rel" C9 || continue
+    order_out="$(order_problems "$order_rel" "$REPLY" '#830' '#837')"
+    if [[ -z "$order_out" ]]; then
+        test_pass "C9: ${order_rel} works #830 before #837"
+    else
+        test_fail "C9" "${order_out//$'\n'/ | }"
     fi
 done
 
@@ -416,7 +447,26 @@ expect_changed "missing #833 sample" "$order_good" "$order_missing_833" && \
     expect_flag "a text missing #833 is flagged" "PROBLEM: sample: #833 is missing" "$(order_problems "sample" "$order_missing_833")"
 expect_changed "missing #830 sample" "$order_good" "$order_missing_830" && \
     expect_flag "a text missing #830 is flagged" "PROBLEM: sample: #830 is missing" "$(order_problems "sample" "$order_missing_830")"
+typeset order_good_837="intro #830 first, then #837 last"
+typeset order_swapped_837="intro #837 first, then #830 last"
+typeset order_missing_837="${order_good_837//'#837'/XXXX}"
+expect_changed "swapped #837 order sample" "$order_good_837" "$order_swapped_837" && \
+    expect_flag "a text with #837 before #830 is flagged" "#837 is first, #830 must be worked first" "$(order_problems "sample" "$order_swapped_837" '#830' '#837')"
+expect_changed "missing #837 sample" "$order_good_837" "$order_missing_837" && \
+    expect_flag "a text missing #837 is flagged" "PROBLEM: sample: #837 is missing" "$(order_problems "sample" "$order_missing_837" '#830' '#837')"
+[[ -z "$(order_problems "sample" "$order_good_837" '#830' '#837')" ]] && test_pass "C6: the right #837 order (#830 before #837) is not flagged" || test_fail "C6: right #837 order" "flagged: $(order_problems "sample" "$order_good_837" '#830' '#837')"
 [[ -z "$(order_problems "sample" "$order_good")" ]] && test_pass "C6: the right order (#830 before #833) is not flagged" || test_fail "C6: right order" "flagged: $(order_problems "sample" "$order_good")"
+
+# C9 controls: a queue line (the line that holds both numbers) decides the order, even when an earlier line names #830 alone.
+typeset queue_head="NEXT ACTION: #830"
+typeset queue_swapped_837="${queue_head}"$'\n'"1. #837 x, #830 y, #833 z"
+typeset queue_good_837="${queue_head}"$'\n'"1. #830 x, #837 y, #833 z"
+typeset queue_swapped_833="${queue_head}"$'\n'"1. #833 x, #830 y, #837 z"
+expect_changed "queue line with #837 before #830 sample" "$queue_good_837" "$queue_swapped_837" && \
+    expect_flag "a queue line with #837 before #830 is flagged for the pair (#830,#837)" "#837 is first, #830 must be worked first" "$(order_problems "sample" "$queue_swapped_837" '#830' '#837')"
+[[ -z "$(order_problems "sample" "$queue_good_837" '#830' '#837')" ]] && test_pass "C6: a queue line with #830 before #837 is not flagged" || test_fail "C6: queue line right order" "flagged: $(order_problems "sample" "$queue_good_837" '#830' '#837')"
+expect_changed "queue line with #833 before #830 sample" "$queue_good_837" "$queue_swapped_833" && \
+    expect_flag "a queue line with #833 before #830 is flagged for the pair (#830,#833)" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$queue_swapped_833" '#830' '#833')"
 
 typeset ok_all
 ok_all="$(missing_frags "$GOOD" "${HANDOFF_FRAGS[@]}")$(present_markers "$GOOD" "private marker" "${PRIVATE_MARKERS[@]}")"

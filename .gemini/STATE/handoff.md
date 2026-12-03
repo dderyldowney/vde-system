@@ -55,8 +55,8 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 
 Pull requests in flight are listed by `gh pr list`. The order of work, which the User sets (ask before changing it):
 
-1. **#832**, "Well documented, empirically tested" as a binding principle in every file agents load: done in this refresh (see section 9).
-2. **#830**, one loud command that runs the suites that police the tree, with two standards: name no removed path anywhere, and run the suites that police the files you touched.
+1. **#830**, one loud command that runs the suites that police the tree, with two standards: name no removed path anywhere, and run the suites that police the files you touched.
+2. **#837**, the push gate records every step's time (audit, Proof of Life total and each scenario, documentation audit) in the run history, so the Proof of Life estimate and a time-remaining countdown read data instead of a hand-copied baseline.
 3. **#833**, a stale-state report at session start (the snapshot date against the merges on `develop`).
 4. **#836**, the reporting and file-format contract that the security scans share (findings, the SBOM, the self-audit report, the database-freshness record), before any scan is used.
 5. **A general private-information scan** (its own Strike, right after #834) covering every commit of a push range, message and diff, not only the tip.
@@ -67,7 +67,7 @@ Pull requests in flight are listed by `gh pr list`. The order of work, which the
 10. **#802** PRs 3 and 4, **#777** step 3 (the last pull request on it says `Closes`), **#814**, then the **#804** umbrella.
 11. **Roadmap:** 1.5.8 is the SECURITY release (its fixes resume only after the security preflight passes; nothing about them goes in public text before they ship), 1.5.9 the DOCS release (scope in `.gemini/STATE/session_handover.md`), 1.6.0 a major refactor, 1.6.x the rest, then VDE2, a complete rewrite in Rust with VDE1 as the reference and test oracle. Conforming to industry standards is a primary goal.
 
-Merged and closed: #834 (the push gate enforces the private-word check) in pull request #835, and #832 (the mantra) in the pull request that carries this refresh.
+Merged and closed: #834 (the push gate enforces the private-word check) in pull request #835, and #832 (the mantra) in pull request #838.
 
 ## 6. Release notes format (approved, standing)
 
@@ -165,6 +165,7 @@ Read this as if the agent who wrote it will never run again: nothing here depend
 - No early release: never ship a partial release, or release to escape a failed gate or red CI. Stop, tell the User, fix on `develop`, and wait.
 
 **Tools you may need**
+- **What already measures what.** The run history is `vde-test-history.jsonl` in the git common directory, one line per suite per run (#779). `bin/vde-test-report.zsh` reads it for the slowest suites, the flakiest ones, the run-time trend and the pipeline duration. The gate prints a line per step and a PROOF OF LIFE TIMING table; the table is printed, not yet saved (#837). Timing facts (#774): on 2026-12-02 a full-tier gate took about 1100 s and the Proof of Life about 930 to 944 s of that; the suites run in parallel, so their wall time is far below the sum of their seconds. Rule: before you say a measurement does not exist, check the repository and `docs/development/testing.md`.
 - `bin/generate_video` makes GIFs of terminal sessions with VHS (installed from the Charm apt repository, with `ttyd` and `ffmpeg`; the User runs the apt steps). Check a GIF by extracting several frames (`ffmpeg -i x.gif -vsync 0 f_%03d.png`), never only the first.
 - The role skills in `.gemini/SKILLS/` (reviewer, coder, tester, planner, scout and the rest) are procedures; run the reviewer before every commit.
 
