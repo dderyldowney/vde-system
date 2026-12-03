@@ -2,6 +2,8 @@
 # @forge (Governance Sentinel)
 # ZSH-native shibboleth (Rule 1)
 typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 
 # Tests for issue #842: CI apt installs run through one script, .github/scripts/ci-apt-install.py, called from a
 # `shell: python3 {0}` step. The script retries apt-get update and install with a timeout per step, kills a stalled
@@ -52,7 +54,6 @@ typeset _ZSH_PURE=${(%):-%x}
 # and a fake apt-get and find that never run the real tools. Timeouts are tiny so the file stays fast. No sleep: the hung
 # fakes wait with zselect.
 
-source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 
 typeset ROOT="${0:A:h:h:h}"
 cd "${ROOT}" || exit 1
