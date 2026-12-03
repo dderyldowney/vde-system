@@ -1,0 +1,749 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# The gate exports the private word list path and the maintainer may set the require flag; this suite builds its own fixtures.
+vde_test_env_clear_private_list
+
+# Unit Tests for Signet #837: the gate records every step's time in its own history file (vde-gate-history.jsonl).
+#
+#   lib/vde-gate-history   vde_gate_history_init sets GATE_HISTORY_FILE (from VDE_GATE_HISTORY_FILE; "off" = none; else
+#                          <git common dir>/vde-gate-history.jsonl), GATE_HISTORY_RUN_ID, GATE_HISTORY_TREE, GATE_HISTORY_DIRTY.
+#                          vde_gate_history_note <tier> <step> <seconds> <pass|fail> appends ONE JSON line and ALWAYS returns 0;
+#                          a write failure prints one warning (once per process) on stderr and the caller goes on.
+#   lib/vde-junit-timing   vde_junit_timing_rows <dir> prints "<seconds>TAB<testcase name>" per testcase of the JUnit XML files.
+#   githooks/gate-tree.zsh _gate_timed records every step; the Proof of Life records one line per scenario ("pol: <name>").
+#   bin/vde-test-report.zsh  section "(5) GATE STEPS" (mean, longest, runs per step) and json key "gate_steps"; the suite
+#                          history numbers (sections 1-4) do not change when the gate history is present.
+#
+# Cases:
+#   H1   a note writes exactly one line with every field, and the line matches the v1 shape
+#   H2   a step name with a quote, a backslash and a tab stays ONE physical line, escaped
+#   H3   a history path that cannot be written (a directory) still returns 0 for each note, prints ONE warning for two
+#        notes, and the caller's own exit status is unchanged
+#   H4   VDE_GATE_HISTORY_FILE=off writes nothing and returns 0
+#   H5   the seconds field is a dot decimal under a comma-decimal locale (de_DE.UTF-8; SKIP when the locale is absent)
+#   H6   the real gate (a stub fixture, as tests/unit/pre-push-gate-suite.test.zsh drives it) writes one line per step with the
+#        expected names, and its exit status is identical when the history path is unwritable
+#   H5b  a seconds value given with a comma ("1,5") is never written with a comma (locale-independent)
+#   H7   vde_junit_timing_rows on a fixture JUnit directory prints "<seconds>TAB<pass|fail>TAB<name>" per testcase (dot decimal,
+#        a failing child = fail, a skipped child = pass, a newline in a name = one row)
+#   H12  the gate with a failing behave stub records "pol: <name>" with fail for the failing scenario and pass for the passing one
+#   H13  a step with a DEL character is written escaped (no raw DEL) and section (5) of the report reads it back
+#   H8   the report: a fixture gate history of three runs gives section (5) with the right mean, longest and runs, and the
+#        json key; with no gate history section (5) says (none recorded) and sections 1-4 equal the embedded golden text
+#   H9   the suite history numbers (sections 1-4) do NOT change when a gate history with large values is present
+#   H10  negative controls: each defect (missing field, unescaped quote, nonzero note status, wrong mean) is flagged by its
+#        own checker on in-memory text; each control proves the mutation changed the text and the original passes
+#   H11  the gate does not depend on the history library: with lib/vde-gate-history removed, the passing and the failing
+#        gate keep the same exit status and the same [gate] step lines, write no history, and print at most one notice
+#        line mentioning the history (none when the library is present)
+#
+# Timestamps are checked by shape only (no clock is read). Nothing here waits, and no network or container is used.
+# Logs and fixtures go under the scratch area of lib/vde-test-env (run with TMPDIR inside the worktree's .scratch).
+
+# Fixture isolation (Signet #656): the GIT_* variables that select a repository would make the fixtures write into the enclosing one.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TEMPLATE_DIR
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+
+if [[ -z "${VDE_ROOT_DIR}" ]]; then
+    export VDE_ROOT_DIR="${0:A:h:h:h}"
+fi
+typeset ROOT="${VDE_ROOT_DIR}"
+typeset LIB="${ROOT}/lib/vde-gate-history"
+typeset GATE="${ROOT}/githooks/gate-tree.zsh"
+typeset REPORT_NEW="${ROOT}/bin/vde-test-report.zsh"
+
+typeset -i TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -r -- "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -r -- "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -r -- "${RED}[FAIL]${RESET} $1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+# test_skip counts as a pass with a visible SKIP line, like the other suites.
+test_skip()  { print -r -- "[SKIP] $1: $2"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+# check LABEL DETAIL STATUS: passes when STATUS is 0, else fails with DETAIL.
+check() { if (( $3 == 0 )); then test_pass "$1"; else test_fail "$1" "$2"; fi }
+
+# The v1 shape of a gate-history line (issue #837): run id, ts, tree (40 lowercase hex), dirty, tier, step (JSON string), seconds
+# (one decimal, dot), result. The step is a JSON string: no raw quote or control character, only valid escapes.
+typeset GATE_RE='^\{"v":1,"run":"[0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5}","ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z","tree":"[0-9a-f]{40}","dirty":(true|false),"tier":"(fast|full)","step":"([^"\\]|\\.)*","seconds":[0-9]+\.[0-9]+,"result":"(pass|fail)"\}$'
+typeset STEP_RE='"step":"([^"\\]|\\.)*","seconds":'
+typeset ZTREE="$(printf '%040d' 0)"
+
+# --- checkers (pure functions over text; used by the real cases and by the H10 controls) ---------------------------
+gate_line_ok()  { [[ "$1" =~ $GATE_RE ]] }
+step_escape_ok() { [[ "$1" =~ $STEP_RE ]] }
+note_rc_ok()    { [[ "$1" == *'r1=0 r2=0'* ]] }
+# row_ok TEXT NAME MEAN MAX RUNS: the first line of TEXT holding NAME holds MEAN and MAX as substrings and RUNS as a word.
+row_ok() {
+    local line
+    local -a words
+    for line in "${(@f)1}"; do
+        [[ "${line}" == *"$2"* ]] || continue
+        [[ "${line}" == *"$3"* && "${line}" == *"$4"* ]] || return 1
+        words=( ${=line} )
+        (( ${words[(Ie)$5]} )) || return 1
+        return 0
+    done
+    return 1
+}
+# The H10 checker for the mean case: Proof of Life must show mean 20.0, longest 30.0 and 3 runs.
+c4_row_ok() { row_ok "$1" "Proof of Life" "20.0" "30.0" "3" }
+
+# control LABEL ORIGINAL MUTANT CHECK: the checker passes the original, the mutant differs from the original, and the
+# checker flags the mutant. A control whose mutation changed nothing is vacuous and fails.
+control() {
+    local label="$1" orig="$2" mut="$3" chk="$4"
+    if [[ "${orig}" == "${mut}" ]]; then test_fail "${label}" "the mutation changed nothing (vacuous control)"; return 0; fi
+    if ! "${chk}" "${orig}"; then test_fail "${label}" "the checker rejects the original, so the control has no baseline"; return 0; fi
+    if "${chk}" "${mut}"; then test_fail "${label}" "the checker accepts the defective text"; return 0; fi
+    test_pass "${label}"
+}
+
+# line_count FILE: the number of physical lines in FILE (0 when it is missing or empty).
+line_count() {
+    local t
+    local -a ls
+    if [[ -f "$1" ]]; then
+        t="$(<"$1")"
+        if [[ -n "${t}" ]]; then ls=("${(@f)t}"); print -r -- "${#ls}"; else print -r -- 0; fi
+    else
+        print -r -- 0
+    fi
+}
+
+# nonempty_lines TEXT: the number of non-empty lines of TEXT.
+nonempty_lines() {
+    local l
+    typeset -i n=0
+    for l in "${(@f)1}"; do [[ -n "${l}" ]] && n+=1; done
+    print -r -- "${n}"
+}
+
+# ---------------------------------------------------------------------------------------------------- the scratch area
+typeset SCRATCH
+SCRATCH="$(vde_test_env_dir)" && [[ -n "${SCRATCH}" ]] || { print -r -- "no scratch directory"; exit 1; }
+SCRATCH="$(mktemp -d "${SCRATCH}/gate-history.XXXXXX")" || exit 1
+trap 'rm -rf -- "${SCRATCH}"' EXIT
+mkdir -p "${SCRATCH}/home" || exit 1
+
+# The git fixture every library case runs in (the history file lives in its git common directory).
+typeset REPO="${SCRATCH}/repo"
+mkdir -p "${REPO}" || exit 1
+if ! ( cd -- "${REPO}" && git init -q . && git -c user.name=fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m fixture ); then
+    print -r -- "cannot build the git fixture under ${REPO}"
+    exit 1
+fi
+
+# lib_script HIST SNIPPET: runs SNIPPET in a fresh zsh, inside the fixture repository, after sourcing lib/vde-gate-history and
+# vde_gate_history_init. Extra environment (LIB_ENV) is passed last, so it can override the locale. Sets OUT, ERR and RC.
+typeset -a LIB_ENV=()
+lib_script() {
+    local hist="$1" snippet="$2"
+    ( cd -- "${REPO}" && env -i HOME="${REPO}/home" PATH="${PATH}" LC_ALL=C VDE_GATE_HISTORY_FILE="${hist}" "${LIB_ENV[@]}" \
+        zsh -c "source \"${LIB}\" && vde_gate_history_init && ${snippet}" ) > "${SCRATCH}/lib.out" 2> "${SCRATCH}/lib.err"
+    RC=$?
+    OUT="$(<"${SCRATCH}/lib.out")"
+    ERR="$(<"${SCRATCH}/lib.err")"
+}
+
+# ---------------------------------------------------------------------------------------------------- helper control
+test_start "control: line_count counts physical lines (one 7-character line = 1, three lines = 3, empty = 0)"
+typeset LC1="${SCRATCH}/lc-one.txt" LC3="${SCRATCH}/lc-three.txt" LC0="${SCRATCH}/lc-empty.txt"
+print -r -- "abcdefg" > "${LC1}"
+printf 'a\nb\nc\n' > "${LC3}"
+: > "${LC0}"
+typeset lc_detail="" lc_status=0
+if (( $(line_count "${LC1}") != 1 )); then lc_status=1; lc_detail="one 7-character line counts $(line_count "${LC1}"), expected 1"; fi
+if (( $(line_count "${LC3}") != 3 )); then lc_status=1; lc_detail="${lc_detail}; three lines count $(line_count "${LC3}"), expected 3"; fi
+if (( $(line_count "${LC0}") != 0 )); then lc_status=1; lc_detail="${lc_detail}; empty counts $(line_count "${LC0}"), expected 0"; fi
+check "control line_count: 1 / 3 / 0" "${lc_detail}" ${lc_status}
+
+# ---------------------------------------------------------------------------------------------------- H1
+test_start "H1 a note writes exactly one line with every field, in the v1 shape"
+HIST1="${SCRATCH}/h1.jsonl"
+rm -f -- "${HIST1}"
+lib_script "${HIST1}" 'vde_gate_history_note full "Sovereign Audit" 1.5 pass'
+L1="$(<"${HIST1}" 2>/dev/null)"
+h1_status=0; h1_detail=''
+if (( RC != 0 )); then h1_status=1; h1_detail="the note exited ${RC} (${ERR[1,200]})"
+elif (( $(line_count "${HIST1}") != 1 )); then h1_status=1; h1_detail="the file has $(line_count "${HIST1}") lines, expected 1"
+elif ! gate_line_ok "${L1}"; then h1_status=1; h1_detail="the line does not match the v1 shape: ${L1[1,200]}"
+elif [[ "${L1}" != *'"tier":"full"'* || "${L1}" != *'"step":"Sovereign Audit"'* || "${L1}" != *'"seconds":1.5,"result":"pass"}'* ]]; then
+    h1_status=1; h1_detail="tier, step or seconds/result is not as written: ${L1[1,200]}"
+fi
+check "H1 one line, every field, v1 shape" "${h1_detail}" ${h1_status}
+
+# ---------------------------------------------------------------------------------------------------- H2
+test_start "H2 a step name with a quote, a backslash and a tab stays one physical line, escaped"
+HIST2="${SCRATCH}/h2.jsonl"
+rm -f -- "${HIST2}"
+LIB_ENV=( "GT_STEP=say \"hi\" \\ back	tab" )
+rm -f -- "${HIST2}"
+lib_script "${HIST2}" 'vde_gate_history_note full "$GT_STEP" 2.0 pass'
+LIB_ENV=()
+L2="$(<"${HIST2}" 2>/dev/null)"
+h2_status=0; h2_detail=''
+if (( $(line_count "${HIST2}") != 1 )); then h2_status=1; h2_detail="the file has $(line_count "${HIST2}") physical lines, expected 1"
+elif [[ "${L2}" != *'"step":"say \"hi\" \\ back\ttab"'* ]]; then h2_status=1; h2_detail="the step is not escaped as written: ${L2[1,200]}"
+elif ! gate_line_ok "${L2}"; then h2_status=1; h2_detail="the line does not match the v1 shape: ${L2[1,200]}"
+fi
+check "H2 one physical line, step escaped (quote, backslash, tab)" "${h2_detail}" ${h2_status}
+
+# ---------------------------------------------------------------------------------------------------- H3
+test_start "H3 an unwritable history path: each note returns 0, one warning for two notes, the caller's status unchanged"
+HIST3="${SCRATCH}/h3-is-a-directory.jsonl"
+mkdir -p -- "${HIST3}"
+lib_script "${HIST3}" 'vde_gate_history_note full a 1.0 pass; r1=$?; vde_gate_history_note full b 2.0 pass; r2=$?; print -r -- "r1=$r1 r2=$r2"; exit 3'
+h3_status=0; h3_detail=''
+if ! note_rc_ok "${OUT}"; then h3_status=1; h3_detail="the notes did not both return 0: [${OUT[1,200]}]"
+elif (( RC != 3 )); then h3_status=1; h3_detail="the caller's exit status changed: ${RC}, expected 3 (${ERR[1,200]})"
+elif (( $(nonempty_lines "${ERR}") != 1 )); then h3_status=1; h3_detail="stderr has $(nonempty_lines "${ERR}") lines, expected exactly one warning: ${ERR[1,200]}"
+fi
+check "H3 both notes return 0, one warning, caller exit 3 kept" "${h3_detail}" ${h3_status}
+
+# ---------------------------------------------------------------------------------------------------- H4
+test_start "H4 VDE_GATE_HISTORY_FILE=off writes nothing and returns 0"
+lib_script "off" 'vde_gate_history_note full a 1.0 pass; print -r -- "r=$? f=[${GATE_HISTORY_FILE}] literal=$([[ -e off ]] && print yes || print no)"; rm -f -- off'
+h4_status=0; h4_detail=''
+if [[ "${OUT}" != *'r=0'* ]]; then h4_status=1; h4_detail="the note did not return 0: [${OUT[1,200]}] (${ERR[1,200]})"
+elif [[ "${OUT}" != *'f=[]'* ]]; then h4_status=1; h4_detail="off left a history file set: [${OUT[1,200]}]"
+elif [[ "${OUT}" == *'literal=yes'* ]]; then h4_status=1; h4_detail="off was taken as a file name and a file called off was written"
+elif [[ -e "${REPO}/.git/vde-gate-history.jsonl" ]]; then h4_status=1; h4_detail="a history file was written under off"
+elif (( $(nonempty_lines "${ERR}") != 0 )); then h4_status=1; h4_detail="off printed on stderr: ${ERR[1,200]}"
+fi
+check "H4 off: nothing written, return 0, silent" "${h4_detail}" ${h4_status}
+
+# ---------------------------------------------------------------------------------------------------- H5
+test_start "H5 the seconds field is a dot decimal under a comma-decimal locale"
+if locale -a 2>/dev/null | grep -qi '^de_DE\.utf-\{0,1\}8$'; then
+    HIST5="${SCRATCH}/h5.jsonl"
+    rm -f -- "${HIST5}"
+    LIB_ENV=( LC_ALL=de_DE.UTF-8 LC_NUMERIC=de_DE.UTF-8 )
+    lib_script "${HIST5}" 'vde_gate_history_note full "Gospel Audit" 1.5 pass'
+    LIB_ENV=()
+    L5="$(<"${HIST5}" 2>/dev/null)"
+    h5_status=0; h5_detail=''
+    if (( RC != 0 )); then h5_status=1; h5_detail="the note exited ${RC} (${ERR[1,200]})"
+    elif [[ "${L5}" != *'"seconds":1.5,'* ]]; then h5_status=1; h5_detail="the seconds field is not a dot decimal: ${L5[1,200]}"
+    elif ! gate_line_ok "${L5}"; then h5_status=1; h5_detail="the line does not match the v1 shape: ${L5[1,200]}"
+    fi
+    check "H5 dot decimal under de_DE.UTF-8" "${h5_detail}" ${h5_status}
+else
+    test_skip "H5 comma-decimal locale" "UNVERIFIED on this machine: no comma-decimal locale installed (de_DE.UTF-8 is not in locale -a)"
+fi
+
+# ---------------------------------------------------------------------------------------------------- H5b
+test_start "H5b an invalid seconds value (1,5 / abc / empty / -1) is never written, warns once, returns 0; a valid one after it is written"
+HIST5B="${SCRATCH}/h5b.jsonl"
+rm -f -- "${HIST5B}"
+lib_script "${HIST5B}" 'vde_gate_history_note full "Comma Step" "1,5" pass; r1=$?; vde_gate_history_note full "Text Step" "abc" pass; r2=$?; vde_gate_history_note full "Empty Step" "" pass; r3=$?; vde_gate_history_note full "Negative Step" "-1" pass; r4=$?; vde_gate_history_note full "Good Step" "1.5" pass; r5=$?; print -r -- "rc=$r1$r2$r3$r4$r5"'
+L5B=""; [[ -f "${HIST5B}" ]] && L5B="$(<"${HIST5B}")"
+h5b_status=0; h5b_detail=''
+if [[ "${OUT}" != *'rc=00000'* ]]; then h5b_status=1; h5b_detail="a note did not return 0: [${OUT[1,120]}] (${ERR[1,200]})"
+elif (( $(line_count "${HIST5B}") != 1 )); then h5b_status=1; h5b_detail="expected exactly ONE written line (the valid one), got $(line_count "${HIST5B}"): ${L5B[1,300]}"
+elif [[ "${L5B}" != *'"step":"Good Step"'* || "${L5B}" != *'"seconds":1.5'* ]]; then h5b_status=1; h5b_detail="the one written line is not the valid step: ${L5B[1,200]}"
+elif [[ "${L5B}" == *'Comma Step'* || "${L5B}" == *'Text Step'* || "${L5B}" == *'Empty Step'* || "${L5B}" == *'Negative Step'* ]]; then h5b_status=1; h5b_detail="an invalid-seconds step was written: ${L5B[1,200]}"
+elif (( $(nonempty_lines "${ERR}") != 1 )) || [[ "${ERR}" != *'invalid seconds'* ]]; then h5b_status=1; h5b_detail="expected exactly one stderr warning naming invalid seconds, got: ${ERR[1,300]}"
+fi
+check "H5b invalid seconds never written, one warning, returns 0" "${h5b_detail}" ${h5b_status}
+
+# ---------------------------------------------------------------------------------------------------- H6
+# norm_times TEXT: REPLY is TEXT with only the seconds of each "finished in <n>.<d>s" line replaced by <t>.
+norm_times() {
+    local l
+    local -a outl=()
+    for l in "${(@f)1}"; do
+        if [[ "${l}" =~ '^(.*finished in )[0-9.]+s(.*)$' ]]; then l="${match[1]}<t>s${match[2]}"; fi
+        outl+=( "${l}" )
+    done
+    REPLY="${(F)outl}"
+}
+# gate_lines TEXT: REPLY is the lines of TEXT that start with "[gate] ".
+gate_lines() {
+    local l
+    local -a g=()
+    for l in "${(@f)1}"; do [[ "${l}" == "[gate] "* ]] && g+=( "${l}" ); done
+    REPLY="${(F)g}"
+}
+
+test_start "H6 the real gate writes one line per step; its exit status does not depend on the history path"
+GFIX="${SCRATCH}/gate-fix"
+mkdir -p "${GFIX}/githooks" "${GFIX}/lib" "${GFIX}/bin" "${GFIX}/tests/features/core-infrastructure" "${GFIX}/tests" "${GFIX}/stubs" "${GFIX}/callerhome" || exit 1
+cp "${GATE}" "${GFIX}/githooks/" || exit 1
+for f in vde-test-env vde-gate-commits vde-junit-timing vde-security-dir; do cp "${ROOT}/lib/${f}" "${GFIX}/lib/" || exit 1; done
+h6_lib_status=0
+if [[ -f "${LIB}" ]]; then cp "${LIB}" "${GFIX}/lib/" || exit 1; else h6_lib_status=1; fi
+print -r -- 'feature stub' > "${GFIX}/tests/features/core-infrastructure/proof-of-life-the-contract.feature"
+print -r -- '#!/usr/bin/env zsh
+exit 0' > "${GFIX}/bin/vde-enforce-uap.zsh"
+print -r -- '#!/usr/bin/env zsh
+print -r -- "all suites passed"
+exit 0' > "${GFIX}/tests/run-sovereign-tests.zsh"
+# The behave stand-in writes a one-scenario JUnit report into the directory given after --junit-directory.
+cat > "${GFIX}/stubs/python3" <<'STUB'
+#!/usr/bin/env zsh
+if [[ "$1" == -c ]]; then exit 0; fi
+typeset d="" i
+for (( i = 1; i <= $#; i++ )); do
+    if [[ "${argv[i]}" == --junit-directory ]]; then d="${argv[i+1]}"; fi
+done
+if [[ -n "${d}" ]]; then
+    print -r -- '<?xml version="1.0"?>' '<testsuite name="pol"><testcase classname="pol" name="Scenario one" status="passed" time="0.5"/></testsuite>' > "${d}/behave.xml"
+fi
+exit 0
+STUB
+chmod +x "${GFIX}/stubs/python3" "${GFIX}/bin/vde-enforce-uap.zsh" "${GFIX}/tests/run-sovereign-tests.zsh" || exit 1
+( cd -- "${GFIX}" && git init -q . && git -c user.name=fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m fixture ) || exit 1
+
+# run_fixture_gate HIST: the full tier in the fixture with the stubs first on PATH. Sets OUT and RC.
+run_fixture_gate() {
+    OUT="$( cd -- "${GFIX}" && env -i HOME="${GFIX}/callerhome" PATH="${GFIX}/stubs:${PATH}" TMPDIR="${SCRATCH}" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null VDE_GATE_HISTORY_FILE="$1" \
+        zsh githooks/gate-tree.zsh full < /dev/null 2>&1 )"
+    RC=$?
+}
+
+HOK="${SCRATCH}/gate-ok.jsonl"
+rm -f -- "${HOK}"
+run_fixture_gate "${HOK}"
+RC_OK=${RC}
+OUT_OK="${OUT}"
+HBAD="${SCRATCH}/gate-unwritable.jsonl"
+mkdir -p -- "${HBAD}"
+run_fixture_gate "${HBAD}"
+RC_BAD=${RC}
+OUT_BAD="${OUT}"
+
+if (( h6_lib_status != 0 )); then
+    test_fail "H6 the library is in the gate fixture" "lib/vde-gate-history does not exist yet (the gate cannot record steps)"
+fi
+for name in "Sovereign Audit" "Sovereign suite" "Proof of Life" "pol: Scenario one" "Gospel Audit"; do
+    test_start "H6 one line for the step: ${name}"
+    typeset -i cnt=0
+    needle="\"step\":\"${name}\""
+    for l in "${(@f)$(<"${HOK}" 2>/dev/null)}"; do [[ "${l}" == *"${needle}"* ]] && cnt+=1; done
+    if (( cnt == 1 )); then test_pass "one line for '${name}'"; else test_fail "H6 step ${name}" "${cnt} lines in ${HOK} (the gate ended with ${RC_OK}; ${OUT_OK[1,200]})"; fi
+done
+test_start "H6 every line of the full tier says tier full"
+typeset -i not_full=0
+for l in "${(@f)$(<"${HOK}" 2>/dev/null)}"; do [[ -z "${l}" || "${l}" == *'"tier":"full"'* ]] || not_full+=1; done
+check "H6 tier full on every line" "${not_full} line(s) without tier full" $(( not_full == 0 ? 0 : 1 ))
+test_start "H6 the printed [gate] lines are identical with a writable and an unwritable history path (times normalised)"
+norm_times "${OUT_OK}"; GN_OK="${REPLY}"
+norm_times "${OUT_BAD}"; GN_BAD="${REPLY}"
+gate_lines "${GN_OK}"; GL_OK="${REPLY}"
+gate_lines "${GN_BAD}"; GL_BAD="${REPLY}"
+h6_lines_status=0
+if [[ -z "${GL_OK}" || "${GL_OK}" != "${GL_BAD}" ]]; then h6_lines_status=1; fi
+check "H6 [gate] lines identical (writable vs unwritable)" "writable: ${GL_OK[1,200]} | unwritable: ${GL_BAD[1,200]}" ${h6_lines_status}
+test_start "H6 the exit status is identical with a writable and an unwritable history path (certified: 0)"
+check "H6 exit status identical and 0 (writable ${RC_OK}, unwritable ${RC_BAD})" "writable ${RC_OK}, unwritable ${RC_BAD}; the unwritable run: ${OUT[1,200]}" $(( RC_OK == RC_BAD && RC_BAD == 0 ? 0 : 1 ))
+
+# ---------------------------------------------------------------------------------------------------- H12
+test_start "H12 the gate with a failing behave stub: pol: Scenario bad is fail, pol: Scenario one is pass"
+H12F="${SCRATCH}/gate-h12"
+rm -rf -- "${H12F}" && cp -R -- "${GFIX}" "${H12F}" || exit 1
+cat > "${H12F}/stubs/python3" <<'STUB'
+#!/usr/bin/env zsh
+if [[ "$1" == -c ]]; then exit 0; fi
+typeset d="" i
+for (( i = 1; i <= $#; i++ )); do
+    if [[ "${argv[i]}" == --junit-directory ]]; then d="${argv[i+1]}"; fi
+done
+if [[ -n "${d}" ]]; then
+    print -r -- '<?xml version="1.0"?>' '<testsuite name="pol">' '<testcase classname="pol" name="Scenario one" status="passed" time="0.5"/>' '<testcase classname="pol" name="Scenario bad" status="failed" time="0.7"><failure message="boom"/></testcase>' '</testsuite>' > "${d}/behave.xml"
+fi
+exit 1
+STUB
+chmod +x "${H12F}/stubs/python3" || exit 1
+H12HIST="${SCRATCH}/gate-h12.jsonl"
+rm -f -- "${H12HIST}"
+( cd -- "${H12F}" && env -i HOME="${H12F}/callerhome" PATH="${H12F}/stubs:${PATH}" TMPDIR="${SCRATCH}" \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null VDE_GATE_HISTORY_FILE="${H12HIST}" \
+    zsh githooks/gate-tree.zsh full < /dev/null > "${SCRATCH}/h12.out" 2>&1 )
+H12RC=$?
+H12OUT="$(<"${SCRATCH}/h12.out")"
+typeset -i bad_ok=0 one_ok=0
+for l in "${(@f)$(<"${H12HIST}" 2>/dev/null)}"; do
+    [[ "${l}" == *'"step":"pol: Scenario bad"'* && "${l}" == *'"result":"fail"'* ]] && bad_ok+=1
+    [[ "${l}" == *'"step":"pol: Scenario one"'* && "${l}" == *'"result":"pass"'* ]] && one_ok+=1
+done
+h12_detail="failing scenario lines with fail: ${bad_ok}, passing scenario lines with pass: ${one_ok} (gate exit ${H12RC}: ${H12OUT[1,200]})"
+h12_status=0
+if (( bad_ok != 1 || one_ok != 1 )); then h12_status=1; fi
+check "H12 pol: Scenario bad is fail and pol: Scenario one is pass" "${h12_detail}" ${h12_status}
+
+# ---------------------------------------------------------------------------------------------------- H11
+test_start "H11 the gate does not depend on the history library: without it the gate behaves the same"
+# h11_fixture DIR WITH_LIB FAIL_SUITE: a copy of the H6 gate fixture in DIR; lib/vde-gate-history is removed unless WITH_LIB is 1;
+# the Sovereign suite exits 3 when FAIL_SUITE is 1.
+h11_fixture() {
+    local dir="$1" with_lib="$2" fail_suite="$3"
+    rm -rf -- "${dir}" && cp -R -- "${GFIX}" "${dir}" || return 1
+    if (( with_lib == 0 )); then rm -f -- "${dir}/lib/vde-gate-history" || return 1; fi
+    if (( fail_suite == 1 )); then
+        print -r -- '#!/usr/bin/env zsh
+exit 3' > "${dir}/tests/run-sovereign-tests.zsh" || return 1
+        chmod +x "${dir}/tests/run-sovereign-tests.zsh" || return 1
+    fi
+    return 0
+}
+# h11_run DIR HIST OUT ERR: the full tier in DIR with the stubs first on PATH; sets H11_RC.
+h11_run() {
+    ( cd -- "$1" && env -i HOME="$1/callerhome" PATH="$1/stubs:${PATH}" TMPDIR="${SCRATCH}" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null VDE_GATE_HISTORY_FILE="$2" \
+        zsh githooks/gate-tree.zsh full < /dev/null > "$3" 2> "$4" )
+    H11_RC=$?
+}
+# h11_steps FILE: the [gate] step names of FILE (the timing after "finished in" removed, so runs compare).
+h11_steps() {
+    local l
+    for l in "${(@f)$(<"$1")}"; do
+        [[ "${l}" == "[gate] "*" finished in "* ]] && print -r -- "${l%% finished in*}"
+    done
+    return 0
+}
+# h11_history_notices FILE: the number of lines of FILE that mention the history (case-insensitive).
+h11_history_notices() {
+    local l
+    typeset -i n=0
+    for l in "${(@f)$(<"$1")}"; do [[ "${(L)l}" == *history* ]] && n+=1; done
+    print -r -- "${n}"
+}
+
+H11_PRESENT_OK="${SCRATCH}/h11-present-ok" ; H11_ABSENT_OK="${SCRATCH}/h11-absent-ok"
+H11_PRESENT_FAIL="${SCRATCH}/h11-present-fail" ; H11_ABSENT_FAIL="${SCRATCH}/h11-absent-fail"
+H11_HIST_P="${SCRATCH}/h11-present.jsonl" ; H11_HIST_A="${SCRATCH}/h11-absent.jsonl"
+H11_HIST_PF="${SCRATCH}/h11-present-fail.jsonl" ; H11_HIST_AF="${SCRATCH}/h11-absent-fail.jsonl"
+h11_fixture "${H11_PRESENT_OK}" 1 0 || exit 1
+h11_fixture "${H11_ABSENT_OK}" 0 0 || exit 1
+h11_fixture "${H11_PRESENT_FAIL}" 1 1 || exit 1
+h11_fixture "${H11_ABSENT_FAIL}" 0 1 || exit 1
+rm -f -- "${H11_HIST_P}" "${H11_HIST_A}" "${H11_HIST_PF}" "${H11_HIST_AF}"
+
+h11_run "${H11_PRESENT_OK}" "${H11_HIST_P}" "${SCRATCH}/h11-p-ok.out" "${SCRATCH}/h11-p-ok.err"; RC_P_OK=${H11_RC}
+h11_run "${H11_ABSENT_OK}" "${H11_HIST_A}" "${SCRATCH}/h11-a-ok.out" "${SCRATCH}/h11-a-ok.err"; RC_A_OK=${H11_RC}
+h11_run "${H11_PRESENT_FAIL}" "${H11_HIST_PF}" "${SCRATCH}/h11-p-fail.out" "${SCRATCH}/h11-p-fail.err"; RC_P_FAIL=${H11_RC}
+h11_run "${H11_ABSENT_FAIL}" "${H11_HIST_AF}" "${SCRATCH}/h11-a-fail.out" "${SCRATCH}/h11-a-fail.err"; RC_A_FAIL=${H11_RC}
+
+# Passing gate: the same exit status and the same [gate] step lines with or without the library.
+h11_pass_detail="present exit ${RC_P_OK}, absent exit ${RC_A_OK}; present steps: $(h11_steps "${SCRATCH}/h11-p-ok.out" | tr '\n' ' ')"
+h11_pass_status=0
+if (( RC_P_OK != 0 || RC_A_OK != RC_P_OK )); then h11_pass_status=1; fi
+if [[ "$(h11_steps "${SCRATCH}/h11-p-ok.out")" != "$(h11_steps "${SCRATCH}/h11-a-ok.out")" ]] || [[ -z "$(h11_steps "${SCRATCH}/h11-p-ok.out")" ]]; then h11_pass_status=1; h11_pass_detail="${h11_pass_detail}; [gate] step lines differ or are empty"; fi
+if [[ -e "${H11_HIST_A}" ]]; then h11_pass_status=1; h11_pass_detail="${h11_pass_detail}; a history file was written without the library"; fi
+norm_times "$(<"${SCRATCH}/h11-p-ok.out")"; H11_NP="${REPLY}"
+norm_times "$(<"${SCRATCH}/h11-a-ok.out")"; H11_NA="${REPLY}"
+if [[ "${H11_NP}" != "${H11_NA}" ]]; then h11_pass_status=1; h11_pass_detail="${h11_pass_detail}; the full stdout differs with and without the library (times normalised)"; fi
+check "H11 passing gate: same exit status, same [gate] steps, same stdout, no history without the library" "${h11_pass_detail}" ${h11_pass_status}
+
+test_start "H11 failing gate: the failing step's exit code is unchanged without the library"
+h11_fail_detail="present exit ${RC_P_FAIL}, absent exit ${RC_A_FAIL}"
+h11_fail_status=0
+if (( RC_P_FAIL == 0 || RC_A_FAIL != RC_P_FAIL )); then h11_fail_status=1; fi
+if [[ "$(h11_steps "${SCRATCH}/h11-p-fail.out")" != "$(h11_steps "${SCRATCH}/h11-a-fail.out")" ]]; then h11_fail_status=1; h11_fail_detail="${h11_fail_detail}; [gate] step lines differ"; fi
+if [[ -e "${H11_HIST_AF}" ]]; then h11_fail_status=1; h11_fail_detail="${h11_fail_detail}; a history file was written without the library"; fi
+norm_times "$(<"${SCRATCH}/h11-p-fail.out")"; H11_FP="${REPLY}"
+norm_times "$(<"${SCRATCH}/h11-a-fail.out")"; H11_FA="${REPLY}"
+if [[ "${H11_FP}" != "${H11_FA}" ]]; then h11_fail_status=1; h11_fail_detail="${h11_fail_detail}; the full stdout differs with and without the library (times normalised)"; fi
+check "H11 failing gate: exit code unchanged (present ${RC_P_FAIL}, absent ${RC_A_FAIL}), same stdout, no history without the library" "${h11_fail_detail}" ${h11_fail_status}
+
+# h11_gate_prefixed FILE: the number of lines of FILE that mention the history and start with "[gate]" (a step-line look-alike).
+h11_gate_prefixed() {
+    local l
+    typeset -i n=0
+    for l in "${(@f)$(<"$1")}"; do [[ "${(L)l}" == *history* && "${l}" == "[gate]"* ]] && n+=1; done
+    print -r -- "${n}"
+}
+
+test_start "H11 stderr: exactly one notice mentioning the history without the library, not a [gate] line; none with it; stdout silent about it"
+H11_N_A="$(h11_history_notices "${SCRATCH}/h11-a-ok.err")"
+H11_N_AF="$(h11_history_notices "${SCRATCH}/h11-a-fail.err")"
+H11_N_P="$(h11_history_notices "${SCRATCH}/h11-p-ok.err")"
+H11_N_PF="$(h11_history_notices "${SCRATCH}/h11-p-fail.err")"
+H11_G_A="$(h11_gate_prefixed "${SCRATCH}/h11-a-ok.err")"
+H11_G_AF="$(h11_gate_prefixed "${SCRATCH}/h11-a-fail.err")"
+H11_O_A="$(h11_history_notices "${SCRATCH}/h11-a-ok.out")"
+H11_O_AF="$(h11_history_notices "${SCRATCH}/h11-a-fail.out")"
+h11_note_status=0
+if (( H11_N_A != 1 || H11_N_AF != 1 )); then h11_note_status=1; fi
+if (( H11_G_A != 0 || H11_G_AF != 0 )); then h11_note_status=1; fi
+if (( H11_N_P != 0 || H11_N_PF != 0 || H11_O_A != 0 || H11_O_AF != 0 )); then h11_note_status=1; fi
+check "H11 history notice: absent ${H11_N_A}/${H11_N_AF} (exactly 1), [gate]-prefixed ${H11_G_A}/${H11_G_AF} (0), present ${H11_N_P}/${H11_N_PF} (0), stdout ${H11_O_A}/${H11_O_AF} (0)" "absent-library ok run: ${H11_N_A}, absent-library fail run: ${H11_N_AF}, [gate]-prefixed: ${H11_G_A}/${H11_G_AF}, present: ${H11_N_P}/${H11_N_PF}, stdout: ${H11_O_A}/${H11_O_AF}" ${h11_note_status}
+
+# ---------------------------------------------------------------------------------------------------- H7
+test_start "H7 vde_junit_timing_rows prints seconds TAB pass|fail TAB name per testcase (dot decimal, name last, newline-safe)"
+JD="${SCRATCH}/junit"
+mkdir -p "${JD}" || exit 1
+cat > "${JD}/behave.xml" <<'XML'
+<?xml version="1.0"?>
+<testsuite name="pol" tests="6">
+  <testcase classname="pol" name="Scenario A" status="passed" time="0.5"/>
+  <testcase classname="pol" name="Scenario B" status="passed" time="1.25"/>
+  <testcase classname="pol" name="Scenario C" time="2.5"><failure message="boom"/></testcase>
+  <testcase classname="pol" name="Scenario D" time="3.75"><skipped/></testcase>
+  <testcase classname="pol" name="Scenario E
+two" time="0.25"/>
+  <testcase classname="pol" name="Scenario F" status="passed" time="4.0"/>
+</testsuite>
+XML
+OUT7="$( ( source "${ROOT}/lib/vde-junit-timing" && vde_junit_timing_rows "${JD}" ) 2>&1 )"
+RC7=$?
+WANT7=$'0.5\tpass\tScenario A\n1.25\tpass\tScenario B\n2.5\tfail\tScenario C\n3.75\tpass\tScenario D\n0.25\tpass\tScenario E two\n4\tpass\tScenario F'
+h7_status=0; h7_detail=''
+if (( RC7 != 0 )); then h7_status=1; h7_detail="exit ${RC7}: ${OUT7[1,200]}"
+elif [[ "${OUT7}" != "${WANT7}" ]]; then h7_status=1; h7_detail="the rows are not as expected (a failing child = fail, a skipped child = pass, a newline in a name = one row): ${OUT7[1,300]}"
+fi
+check "H7 six rows: seconds TAB pass|fail TAB name, failing child = fail, skipped = pass, newline = one row" "${h7_detail}" ${h7_status}
+
+# ---------------------------------------------------------------------------------------------------- report fixtures
+typeset M5='(5) GATE STEPS'
+mkrun() {  # mkrun N: sets RID and RTS, a run id and a ts N seconds after 2026-12-03T00:00:00Z (N in 1..86399)
+    local -i n="$1"
+    printf -v RID '20261203T%02d%02d%02dZ-%d-%05d' $(( n / 3600 )) $(( n % 3600 / 60 )) $(( n % 60 )) $(( 4000 + n )) 1
+    printf -v RTS '2026-12-03T%02d:%02d:%02dZ' $(( n / 3600 )) $(( n % 3600 / 60 )) $(( n % 60 ))
+}
+sline() {  # sline RUN TS SUITE SECONDS RESULT: one v1 suite-history line (tree 40 zeros, containers n/a, flaky false)
+    print -r -- "{\"v\":1,\"run\":\"$1\",\"ts\":\"$2\",\"tree\":\"${ZTREE}\",\"dirty\":false,\"suite\":\"$3\",\"seconds\":$4,\"containers\":\"n/a\",\"result\":\"$5\",\"flaky\":false}"
+}
+gline() {  # gline RUN TS STEP SECONDS RESULT: one v1 gate-history line (tier full, tree 40 zeros)
+    print -r -- "{\"v\":1,\"run\":\"$1\",\"ts\":\"$2\",\"tree\":\"${ZTREE}\",\"dirty\":false,\"tier\":\"full\",\"step\":\"$3\",\"seconds\":$4,\"result\":\"$5\"}"
+}
+# The suite history: three runs of two suites (the same for every case).
+SH="${SCRATCH}/suite-history.jsonl"
+{
+    mkrun 1; sline "${RID}" "${RTS}" alpha.test.zsh 10.0 pass; sline "${RID}" "${RTS}" beta.test.zsh 5.0 pass
+    mkrun 2; sline "${RID}" "${RTS}" alpha.test.zsh 20.0 pass; sline "${RID}" "${RTS}" beta.test.zsh 6.0 pass
+    mkrun 3; sline "${RID}" "${RTS}" alpha.test.zsh 30.0 pass; sline "${RID}" "${RTS}" beta.test.zsh 7.0 fail
+} > "${SH}"
+# The gate history for H8: Proof of Life 10.0 20.0 30.0 (mean 20.0, longest 30.0, 3 runs); Gospel Audit 1.0 3.0 (mean 2.0, longest 3.0, 2 runs).
+GH8="${SCRATCH}/gate-h8.jsonl"
+{
+    mkrun 1; gline "${RID}" "${RTS}" "Proof of Life" 10.0 pass; gline "${RID}" "${RTS}" "Gospel Audit" 1.0 pass
+    mkrun 2; gline "${RID}" "${RTS}" "Proof of Life" 20.0 pass; gline "${RID}" "${RTS}" "Gospel Audit" 3.0 pass
+    mkrun 3; gline "${RID}" "${RTS}" "Proof of Life" 30.0 pass
+} > "${GH8}"
+# The gate history for H9: large values that must not reach sections 1-4.
+GH9="${SCRATCH}/gate-h9.jsonl"
+{
+    mkrun 1; gline "${RID}" "${RTS}" "Proof of Life" 999.9 pass
+    mkrun 2; gline "${RID}" "${RTS}" "Proof of Life" 888.8 pass
+    mkrun 3; gline "${RID}" "${RTS}" "Proof of Life" 777.7 pass
+} > "${GH9}"
+ABSENT="${SCRATCH}/absent-gate.jsonl"
+EMPTY="${SCRATCH}/empty-gate.jsonl"
+: > "${EMPTY}"
+# strip_trailing_newlines TEXT: sets REPLY to TEXT with every trailing newline removed (one at a time, no global options).
+# Embedded blank lines are kept. Used wherever a golden text is compared, so the comparison does not depend on EXTENDED_GLOB.
+strip_trailing_newlines() {
+    local t="$1"
+    while [[ "${t}" == *$'\n' ]]; do t="${t%$'\n'}"; done
+    REPLY="${t}"
+}
+
+# The golden text for sections 1-4: the output of the report BEFORE the gate-steps section existed, run on the H8/H9 suite history
+# (gate-h8.jsonl). It is embedded here, not read from git, so it does not change when the report changes (a HEAD baseline would
+# be circular once the new report is committed). The only normalised text is the fixture path, shown as <FIXTURE> (see s14_ok).
+read -r -d '' GOLDEN_S14 <<'GOLDEN_EOF' || true
+VDE test run history
+file: <FIXTURE>
+runs in window: 3 of 3 recorded
+window dates: 2026-12-03T00:00:01Z to 2026-12-03T00:00:03Z
+window runs on a dirty tree: 0
+lines skipped as unreadable: 0
+
+(1) SLOWEST SUITES (top 10: mean seconds over the runs in which the suite appears)
+    mean      max  runs  suite
+    20.0     30.0     3  alpha.test.zsh
+     6.0      7.0     3  beta.test.zsh
+
+(2) FLAKIEST SUITES (top 10: runs in the window with a flaky or a failed result)
+flaky  fail  runs  suite
+    0     1     3  beta.test.zsh
+
+(3) RUN TIME TREND (oldest first: the sum of the suite seconds of each run)
+run                              seconds  flaky   fail
+20261203T000001Z-4001-00001         15.0      0      0
+20261203T000002Z-4002-00001         26.0      0      0
+20261203T000003Z-4003-00001         37.0      0      1
+trend: not enough runs (need 4)
+
+(4) DELIVERY HEALTH (the DORA measures that test runs can show)
+pipeline duration: mean 26.0 s, longest 37.0 s over 3 runs
+change failure rate: 1 of 3 runs had a failed suite (33.3%)
+recovery time: no recovery in the window
+currently failing: yes (the newest run has a failed suite)
+deployment frequency and lead time: not measured here (they need deployment data, not test runs)
+GOLDEN_EOF
+strip_trailing_newlines "${GOLDEN_S14}"
+GOLDEN_S14="${REPLY}"
+
+# rep_run GATE_FILE SCRIPT ARGS...: runs SCRIPT with a clean environment and VDE_GATE_HISTORY_FILE=GATE_FILE. Sets OUT, ERR, RC.
+rep_run() {
+    local gf="$1" script="$2"
+    shift 2
+    ( cd -- "${SCRATCH}" && env -i HOME="${SCRATCH}/home" PATH="${PATH}" LC_ALL=C VDE_GATE_HISTORY_FILE="${gf}" \
+        zsh "${script}" "$@" ) > "${SCRATCH}/rep.out" 2> "${SCRATCH}/rep.err"
+    RC=$?
+    OUT="$(<"${SCRATCH}/rep.out")"
+    ERR="$(<"${SCRATCH}/rep.err")"
+}
+
+# before_marker TEXT MARK: REPLY is the lines of TEXT before the first line holding MARK, trailing newlines removed; status 1 when MARK is absent.
+before_marker() {
+    local line
+    local -a keep=()
+    local found=0
+    for line in "${(@f)1}"; do
+        if [[ "${line}" == *"$2"* ]]; then found=1; break; fi
+        keep+=( "${line}" )
+    done
+    REPLY="${(F)keep}"
+    strip_trailing_newlines "${REPLY}"
+    (( found ))
+}
+# after_marker TEXT MARK: REPLY is the lines of TEXT after the first line holding MARK.
+after_marker() {
+    local line
+    local -a keep=()
+    local on=0
+    for line in "${(@f)1}"; do
+        if (( on )); then keep+=( "${line}" ); continue; fi
+        [[ "${line}" == *"$2"* ]] && on=1
+    done
+    REPLY="${(F)keep}"
+}
+
+# s14_ok TEXT: passes when TEXT (the report's sections 1-4, trailing newlines removed) equals the golden text once the suite-history
+# path is shown as <FIXTURE>. Used by the real cases and by the H10 control.
+s14_ok() {
+    local t="${1//${SH}/<FIXTURE>}"
+    strip_trailing_newlines "${t}"
+    [[ "${REPLY}" == "${GOLDEN_S14}" ]]
+}
+
+# ---------------------------------------------------------------------------------------------------- H8
+test_start "H8 the report: section (5) with the right mean, longest and runs, and the json key"
+rep_run "${GH8}" "${REPORT_NEW}" --file "${SH}"
+RC8=${RC}
+OUT8="${OUT}"
+after_marker "${OUT8}" "${M5}"
+SEC8="${REPLY}"
+h8_status=0; h8_detail=''
+if (( RC8 != 0 )); then h8_status=1; h8_detail="the report exited ${RC8} (${ERR[1,200]})"
+elif ! before_marker "${OUT8}" "${M5}"; then h8_status=1; h8_detail="section ${M5} is missing"
+elif ! s14_ok "${REPLY}"; then h8_status=1; h8_detail="sections 1-4 differ from the golden text"
+elif ! row_ok "${SEC8}" "Proof of Life" "20.0" "30.0" "3"; then h8_status=1; h8_detail="no Proof of Life row with mean 20.0, longest 30.0, runs 3: ${SEC8[1,200]}"
+elif ! row_ok "${SEC8}" "Gospel Audit" "2.0" "3.0" "2"; then h8_status=1; h8_detail="no Gospel Audit row with mean 2.0, longest 3.0, runs 2: ${SEC8[1,200]}"
+elif [[ "${SEC8}" != *"Proof of Life"*"Gospel Audit"* ]]; then h8_status=1; h8_detail="the slowest step is not first: ${SEC8[1,200]}"
+fi
+check "H8 section (5) values, and sections 1-4 equal the golden text" "${h8_detail}" ${h8_status}
+test_start "H8 the json report has the gate_steps key with the same numbers, on one line"
+rep_run "${GH8}" "${REPORT_NEW}" --file "${SH}" --format json
+RCJ=${RC}
+OUTJ="${OUT}"
+want_json='"gate_steps":[{"step":"Proof of Life","mean":20.0,"max":30.0,"runs":3},{"step":"Gospel Audit","mean":2.0,"max":3.0,"runs":2}]'
+jh_status=0; jh_detail=''
+if (( RCJ != 0 )); then jh_status=1; jh_detail="the json report exited ${RCJ} (${ERR[1,200]})"
+elif (( $(nonempty_lines "${OUTJ}") != 1 )); then jh_status=1; jh_detail="the json report is not one line"
+elif [[ "${OUTJ}" != *"${want_json}"* ]]; then jh_status=1; jh_detail="gate_steps is not as expected: ${OUTJ[1,200]}"
+fi
+check "H8 json gate_steps key" "${jh_detail}" ${jh_status}
+test_start "H8 with no gate history section (5) says (none recorded), and sections 1-4 equal the golden text"
+rep_run "${ABSENT}" "${REPORT_NEW}" --file "${SH}"
+RCA=${RC}; OUTA="${OUT}"
+rep_run "${EMPTY}" "${REPORT_NEW}" --file "${SH}"
+RCE=${RC}; OUTE="${OUT}"
+after_marker "${OUTA}" "${M5}"; SECA="${REPLY}"
+after_marker "${OUTE}" "${M5}"; SECE="${REPLY}"
+hn_status=0; hn_detail=''
+if (( RCA != 0 || RCE != 0 )); then hn_status=1; hn_detail="the report exited ${RCA}/${RCE} without a gate history"
+elif [[ "${SECA}" != *'(none recorded)'* ]]; then hn_status=1; hn_detail="an absent gate history does not say (none recorded): ${SECA[1,200]}"
+elif [[ "${SECE}" != *'(none recorded)'* ]]; then hn_status=1; hn_detail="an empty gate history does not say (none recorded): ${SECE[1,200]}"
+elif ! before_marker "${OUTA}" "${M5}"; then hn_status=1; hn_detail="section ${M5} is missing"
+elif ! s14_ok "${REPLY}"; then hn_status=1; hn_detail="sections 1-4 differ from the golden text"
+fi
+check "H8 (none recorded) for absent and empty history; sections 1-4 equal the golden text" "${hn_detail}" ${hn_status}
+
+# ---------------------------------------------------------------------------------------------------- H9
+test_start "H9 the suite history numbers do not change when a gate history is present"
+rep_run "${GH9}" "${REPORT_NEW}" --file "${SH}"
+OUT9="${OUT}"
+h9_status=0; h9_detail=''
+if (( RC != 0 )); then h9_status=1; h9_detail="the report exited ${RC} (${ERR[1,200]})"
+elif ! before_marker "${OUT9}" "${M5}"; then h9_status=1; h9_detail="section ${M5} is missing"
+elif ! s14_ok "${REPLY}"; then h9_status=1; h9_detail="sections 1-4 changed when the gate history was present"
+else
+    after_marker "${OUT9}" "${M5}"
+    if [[ "${REPLY}" != *"999.9"* ]]; then h9_status=1; h9_detail="section (5) does not show the gate values: ${REPLY[1,200]}"; fi
+fi
+check "H9 sections 1-4 unchanged with large gate values; section (5) shows them" "${h9_detail}" ${h9_status}
+
+# ---------------------------------------------------------------------------------------------------- H13
+test_start "H13 a step with a DEL character is written escaped (no raw DEL) and section (5) reads it back"
+HIST13="${SCRATCH}/h13.jsonl"
+rm -f -- "${HIST13}"
+DEL13=$'\x7f'
+LIB_ENV=( "GT_STEP=dl${DEL13}x" )
+lib_script "${HIST13}" 'vde_gate_history_note full "$GT_STEP" 1.0 pass'
+LIB_ENV=()
+L13="$(<"${HIST13}" 2>/dev/null)"
+h13_status=0; h13_detail=''
+if (( RC != 0 )); then h13_status=1; h13_detail="the note exited ${RC} (${ERR[1,200]})"
+elif [[ "${L13}" == *"${DEL13}"* ]]; then h13_status=1; h13_detail="the line holds a raw DEL character: ${L13[1,200]}"
+elif [[ "${L13}" != *'"step":"dl\u007fx"'* ]]; then h13_status=1; h13_detail="the DEL is not written as \\u007f: ${L13[1,200]}"
+elif ! gate_line_ok "${L13}"; then h13_status=1; h13_detail="the line does not match the v1 shape: ${L13[1,200]}"
+else
+    # The report reads the same escaped step: a fixture gate history holding exactly that line shape (the suite history window).
+    GH13="${SCRATCH}/gate-h13.jsonl"
+    { mkrun 1; gline "${RID}" "${RTS}" 'dl\u007fx' 1.0 pass; } > "${GH13}"
+    rep_run "${GH13}" "${REPORT_NEW}" --file "${SH}"
+    RC13=${RC}
+    after_marker "${OUT}" "${M5}"; SEC13="${REPLY}"
+    if (( RC13 != 0 )); then h13_status=1; h13_detail="the report exited ${RC13} (${ERR[1,200]})"
+    elif [[ "${SEC13}" != *'dl\u007fx'* ]]; then h13_status=1; h13_detail="section (5) does not show the step: ${SEC13[1,200]}"
+    elif [[ "${SEC13}" != *'gate lines skipped as unreadable: 0'* ]]; then h13_status=1; h13_detail="section (5) does not report 0 unreadable gate lines: ${SEC13[1,200]}"
+    fi
+fi
+check "H13 no raw DEL, escaped as \\u007f, section (5) shows the step and 0 unreadable lines" "${h13_detail}" ${h13_status}
+
+# ---------------------------------------------------------------------------------------------------- H10
+test_start "H10 negative controls: each defect is flagged by its own checker (in-memory text)"
+GOOD='{"v":1,"run":"20261203T000001Z-4001-00001","ts":"2026-12-03T00:00:01Z","tree":"0000000000000000000000000000000000000000","dirty":false,"tier":"full","step":"Sovereign Audit","seconds":1.5,"result":"pass"}'
+NODIRTY='{"v":1,"run":"20261203T000001Z-4001-00001","ts":"2026-12-03T00:00:01Z","tree":"0000000000000000000000000000000000000000","tier":"full","step":"Sovereign Audit","seconds":1.5,"result":"pass"}'
+ESC_OK='{"v":1,"run":"20261203T000001Z-4001-00001","ts":"2026-12-03T00:00:01Z","tree":"0000000000000000000000000000000000000000","dirty":false,"tier":"full","step":"say \"hi\"","seconds":1.5,"result":"pass"}'
+ESC_BAD='{"v":1,"run":"20261203T000001Z-4001-00001","ts":"2026-12-03T00:00:01Z","tree":"0000000000000000000000000000000000000000","dirty":false,"tier":"full","step":"say "hi"","seconds":1.5,"result":"pass"}'
+control "H10 C1 a missing field is flagged (the v1 shape)" "${GOOD}" "${NODIRTY}" gate_line_ok
+control "H10 C2 an unescaped quote in the step is flagged" "${ESC_OK}" "${ESC_BAD}" step_escape_ok
+control "H10 C3 a nonzero note status is flagged" "r1=0 r2=0" "r1=1 r2=0" note_rc_ok
+ROWS_OK=$'Proof of Life  20.0  30.0  3'
+ROWS_BAD=$'Proof of Life  19.0  30.0  3'
+control "H10 C4 a wrong mean is flagged" "${ROWS_OK}" "${ROWS_BAD}" c4_row_ok
+GOLDEN_MUT="${GOLDEN_S14/20.0     30.0     3  alpha/19.0     30.0     3  alpha}"
+control "H10 C5 one changed number in the golden text is flagged (sections 1-4)" "${GOLDEN_S14}" "${GOLDEN_MUT}" s14_ok
+# H10 C6: the trailing-newline helper. 0, 1 and 3 trailing newlines normalise to the same text; embedded blank lines are kept.
+test_start "H10 C6 strip_trailing_newlines: 0, 1 and 3 trailing newlines normalise alike; embedded blank lines kept"
+strip_trailing_newlines $'a\n\nb'; NL_EMB="${REPLY}"
+strip_trailing_newlines $'a\n\nb'; NL_EMB0="${REPLY}"
+strip_trailing_newlines $'a\n\nb\n'; NL_EMB1="${REPLY}"
+strip_trailing_newlines $'a\n\nb\n\n\n'; NL_EMB3="${REPLY}"
+nl_status=0; nl_detail=''
+if [[ "${NL_EMB0}" != $'a\n\nb' ]]; then nl_status=1; nl_detail="0 trailing newlines changed the text"
+elif [[ "${NL_EMB1}" != "${NL_EMB0}" ]]; then nl_status=1; nl_detail="1 trailing newline does not normalise to the same text"
+elif [[ "${NL_EMB3}" != "${NL_EMB0}" ]]; then nl_status=1; nl_detail="3 trailing newlines do not normalise to the same text"
+elif [[ "${NL_EMB}" != *$'\n\n'* ]]; then nl_status=1; nl_detail="an embedded blank line was removed"
+fi
+check "H10 C6 strip_trailing_newlines normalises trailing newlines only" "${nl_detail}" ${nl_status}
+
+# ---------------------------------------------------------------------------------------------------- report
+print -r -- ""
+print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+(( TESTS_FAILED == 0 )) || exit 1
+exit 0

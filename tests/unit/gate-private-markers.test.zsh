@@ -117,7 +117,7 @@ typeset GT="${BASE}/repo" GSTATE="${BASE}/state" CALLERHOME="${BASE}/callerhome"
 mkdir -p "${GT}/githooks" "${GT}/lib" "${GT}/bin" "${GT}/tests/unit" "${GT}/.gemini/STATE" "${GT}/plans" "${GSTATE}" "${CALLERHOME}" "${GT_STUBS}"
 typeset f
 for f in githooks/gate-tree.zsh; do cp "${ROOT}/${f}" "${GT}/${f}"; done
-for f in vde-test-env vde-gate-commits vde-junit-timing vde-security-dir; do
+for f in vde-test-env vde-gate-commits vde-junit-timing vde-security-dir vde-gate-history; do
     [[ -f "${ROOT}/lib/${f}" ]] && cp "${ROOT}/lib/${f}" "${GT}/lib/${f}"
 done
 # stubs: the audit passes; the suite runner lists one runnable suite (probe) and the real agent-state suite.
@@ -175,7 +175,7 @@ caller_private() {
 typeset GATE_OUT="" GATE_RC=0
 gate_run() {
     : > "${GSTATE}/probe.log"
-    GATE_OUT="$(cd "${GT}" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE HOME="${CALLERHOME}" GATE_PROBE_STATE="${GSTATE}" "$@" zsh githooks/gate-tree.zsh fast 2>&1)"
+    GATE_OUT="$(cd "${GT}" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE HOME="${CALLERHOME}" GATE_PROBE_STATE="${GSTATE}" VDE_GATE_HISTORY_FILE=off "$@" zsh githooks/gate-tree.zsh fast 2>&1)"
     GATE_RC=$?
 }
 # new_commit <suite basename> <note>: a commit that changes that suite, so the fast tier runs it.

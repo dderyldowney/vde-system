@@ -1,0 +1,96 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+#
+# Gate step history (Signet #837): the pre-push gate records how long each of its steps took, one JSON line per step,
+# in its own append-only file (vde-gate-history.jsonl) in the git common directory (never tracked, never pushed).
+#
+# Usage (the gate sources this file, then):
+#   source ./lib/vde-gate-history
+#   vde_gate_history_init                      # sets GATE_HISTORY_FILE, GATE_HISTORY_RUN_ID, GATE_HISTORY_TREE, GATE_HISTORY_DIRTY
+#   vde_gate_history_note <tier> <step> <seconds> <pass|fail>
+#
+# The line written (schema version 1):
+#   {"v":1,"run":"..","ts":"..Z","tree":"..","dirty":false,"tier":"..","step":"..","seconds":N.N,"result":".."}
+# VDE_GATE_HISTORY_FILE names another file, or "off" for none. vde_gate_history_note ALWAYS returns 0: a write failure
+# prints one warning per process on stderr and the caller carries on with its own exit status.
+# The seconds argument must be a non-negative dot decimal (for example 12 or 1.5). Any other value ("1,5", "abc") is
+# not written; it prints the same once-per-process warning ("invalid seconds") and the note still returns 0.
+# The escaper is locale-independent: every control character 0x01-0x1f becomes \u00XX (tab, newline and CR keep their
+# short escapes), and DEL (0x7f) becomes \u007f.
+# Mirrors the suite history writer in tests/run-sovereign-tests.zsh (same escaping, run id shape, dirty detection).
+
+zmodload zsh/datetime
+
+typeset -g GATE_HISTORY_FILE='' GATE_HISTORY_RUN_ID='' GATE_HISTORY_TREE=unknown GATE_HISTORY_DIRTY=false
+typeset -gi GATE_HISTORY_WARNED=0
+
+# vde_gate_history_init: resolves the history file, the tree, the dirty flag and the run id for this gate run.
+vde_gate_history_init() {
+    local common status_out
+    GATE_HISTORY_FILE=''
+    # The run id: UTC start, pid and a nonce, so a reused pid in the same second cannot merge two runs.
+    GATE_HISTORY_RUN_ID="$(TZ=UTC strftime '%Y%m%dT%H%M%SZ' ${EPOCHSECONDS})-$$-${(l:5::0:)RANDOM}"
+    if [[ -n "${VDE_GATE_HISTORY_FILE:-}" ]]; then
+        [[ "${VDE_GATE_HISTORY_FILE}" == off ]] && return 0
+        GATE_HISTORY_FILE="${VDE_GATE_HISTORY_FILE}"
+    else
+        command -v git >/dev/null 2>&1 || return 0
+        common="$(git rev-parse --git-common-dir 2>/dev/null)" || return 0
+        [[ -n "${common}" ]] || return 0
+        [[ "${common}" == /* ]] || common="${PWD}/${common}"
+        GATE_HISTORY_FILE="${common:A}/vde-gate-history.jsonl"
+    fi
+    GATE_HISTORY_TREE="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)" || GATE_HISTORY_TREE=unknown
+    # Dirty = any change the gate would see. A status that fails is not "clean": the state is unknown, so it is dirty.
+    if ! status_out="$(git status --porcelain 2>/dev/null)" || [[ -n "${status_out}" ]]; then
+        GATE_HISTORY_DIRTY=true
+    fi
+    return 0
+}
+
+# _vde_gate_json_escape <string>: REPLY is the string as it is written inside a JSON string. A backslash, a quote, a tab,
+# a newline and a carriage return get their short escapes; every other control character 0x01-0x1f becomes \u00XX and
+# DEL (0x7f) becomes \u007f, so a step is always exactly one physical line. Independent of the locale: no [[:cntrl:]]
+# class test is used (it does not match DEL in en_US.UTF-8).
+_vde_gate_json_escape() {
+    local name="${1//\\/\\\\}"
+    local -i cc
+    name="${name//\"/\\\"}"
+    name="${name//$'\t'/\\t}"
+    name="${name//$'\n'/\\n}"
+    name="${name//$'\r'/\\r}"
+    for (( cc = 1; cc < 32; cc++ )); do
+        [[ "${name}" == *"${(#)cc}"* ]] && name="${name//${(#)cc}/$(printf '\\u%04x' ${cc})}"
+    done
+    local del=$'\x7f'
+    [[ "${name}" == *"${del}"* ]] && name="${name//${del}/\\u007f}"
+    REPLY="${name}"
+}
+
+# vde_gate_history_note <tier> <step> <seconds> <pass|fail>: appends one line. Always returns 0.
+vde_gate_history_note() {
+    local tier step secs result seconds_text line ts
+    _vde_gate_json_escape "$1"; tier="${REPLY}"
+    _vde_gate_json_escape "$2"; step="${REPLY}"
+    result="$4"
+    [[ -n "${GATE_HISTORY_FILE}" ]] || return 0
+    if [[ "$3" != [0-9]## && ! ( "$3" =~ '^[0-9]+(\.[0-9]+)?$' ) ]]; then
+        if (( ! GATE_HISTORY_WARNED )); then
+            GATE_HISTORY_WARNED=1
+            print -u2 -r -- "WARNING: invalid seconds value for the gate history ${GATE_HISTORY_FILE}; this step is not recorded"
+        fi
+        return 0
+    fi
+    seconds_text="$(local LC_ALL=C LC_NUMERIC=C; printf '%.1f' "$3" 2>/dev/null)" || seconds_text=0.0
+    ts="$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' ${EPOCHSECONDS})"
+    line="{\"v\":1,\"run\":\"${GATE_HISTORY_RUN_ID}\",\"ts\":\"${ts}\",\"tree\":\"${GATE_HISTORY_TREE}\",\"dirty\":${GATE_HISTORY_DIRTY},\"tier\":\"${tier}\",\"step\":\"${step}\",\"seconds\":${seconds_text},\"result\":\"${result}\"}"
+    if ! { mkdir -p -- "${GATE_HISTORY_FILE:h}" && print -r -- "${line}" >> "${GATE_HISTORY_FILE}"; } 2>/dev/null; then
+        if (( ! GATE_HISTORY_WARNED )); then
+            GATE_HISTORY_WARNED=1
+            print -u2 -r -- "WARNING: cannot append to the gate history ${GATE_HISTORY_FILE}; this step is not recorded"
+        fi
+    fi
+    return 0
+}

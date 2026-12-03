@@ -24,6 +24,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 # An inherited stamp TTL would change every expiry check: each check starts from the default (1800 s).
 unset VDE_POL_STAMP_TTL
+# Gate-run history (lib/vde-gate-history): the fixture gate runs must not write into the maintainer's real history.
+export VDE_GATE_HISTORY_FILE=off
 
 typeset TESTS_PASSED=0
 typeset TESTS_FAILED=0
@@ -292,7 +294,7 @@ mk_gate_fixture() {
     mkdir -p "${GFIX}/githooks" "${GFIX}/lib" "${GSTATE}" "${GBASE}/callerhome"
     cp "${VDE_ROOT_DIR}/githooks/proof-of-life-hook.zsh" "${GFIX}/githooks/"
     typeset lib
-    for lib in vde-shell-compat vde-log vde-test-env vde-pol-stamp vde-gate-commits vde-junit-timing; do
+    for lib in vde-shell-compat vde-log vde-test-env vde-pol-stamp vde-gate-commits vde-gate-history vde-junit-timing; do
         [[ -f "${VDE_ROOT_DIR}/lib/${lib}" ]] && cp "${VDE_ROOT_DIR}/lib/${lib}" "${GFIX}/lib/"
     done
     put_stub "${GFIX}/githooks/gate-tree.zsh" "${GATE_TREE_STUB}"

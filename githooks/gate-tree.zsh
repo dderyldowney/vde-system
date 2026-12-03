@@ -22,6 +22,13 @@ typeset _ZSH_PURE=${(%):-%x}
 # ends (pass or fail), prints "[gate] <step> finished in <n>.<d>s"; the tier ends with
 # "[gate] <tier> tier finished in <n>.<d>s". Durations are differences of vde_test_now (a float, monotonic
 # where /proc/uptime exists); the wall-clock time of day comes from EPOCHSECONDS.
+#
+# History (Signet #837): every timed step also appends one JSON line to the gate history (lib/vde-gate-history,
+# written by vde_gate_history_note; the file is set by VDE_GATE_HISTORY_FILE). A line holds the run id, the
+# tree, the tier, the step name, its seconds and its result (pass or fail). The Proof of Life adds one line
+# per scenario ("pol: <name>") after the run, from the JUnit timing rows. The note never fails and never changes
+# a step's status, so the history is best-effort: an unwritable history path does not change the gate's exit code.
+# If lib/vde-gate-history cannot be loaded, the gate prints one NOTICE line on stderr (not a [gate] step line) and runs with no-op history stand-ins.
 zmodload zsh/datetime
 
 # _gate_ts: the wall-clock time, HH:MM:SS.
@@ -32,11 +39,16 @@ _gate_timed() {
     local label="$1"
     local -F t0 t1
     local -i rc=0
+    local secs _result=fail
     t0=$(vde_test_now)
     shift
     "$@" || rc=$?
     t1=$(vde_test_now)
-    print -r -- "[gate] ${label} finished in $(vde_test_fmt1 $(( t1 - t0 )))s"
+    secs="$(vde_test_fmt1 $(( t1 - t0 )))"
+    print -r -- "[gate] ${label} finished in ${secs}s"
+    # The history note (Signet #837) never fails; the status returned below is the step's own, untouched by it.
+    (( rc == 0 )) && _result=pass
+    vde_gate_history_note "${_TIER}" "${label}" "${secs}" "${_result}" || :
     return ${rc}
 }
 
@@ -66,7 +78,13 @@ source "${0:A:h:h}/lib/vde-gate-commits" || { echo "[ERROR] cannot load lib/vde-
 source "${0:A:h:h}/lib/vde-test-env" || { echo "[ERROR] cannot load lib/vde-test-env"; exit 4; }
 source "${0:A:h:h}/lib/vde-junit-timing" || { echo "[ERROR] cannot load lib/vde-junit-timing"; exit 4; }
 source "${0:A:h:h}/lib/vde-security-dir" || { echo "[ERROR] cannot load lib/vde-security-dir"; exit 4; }
+if ! source "${0:A:h:h}/lib/vde-gate-history" 2>/dev/null; then
+    print -r -- "NOTICE: gate history unavailable (cannot load lib/vde-gate-history); the gate runs without its step history." >&2
+    vde_gate_history_init() { return 0; }
+    vde_gate_history_note() { return 0; }
+fi
 vde_test_env_enter || { echo "[ERROR] cannot create a scratch Projects base"; exit 4; }
+vde_gate_history_init
 
 # The suites run under a throwaway HOME inside the gate's scratch directory, never the caller's HOME.
 typeset _GATE_SCRATCH="$(vde_test_env_dir)"
@@ -192,6 +210,19 @@ _gate_behave() {
     python3 -m behave "${VDE_ROOT_DIR}/tests/features/core-infrastructure/proof-of-life-the-contract.feature" --quiet --no-summary --junit --junit-directory "${_junit_dir}" || _behave_rc=$?
     # The gate shows every scenario, not just the library's default top 10.
     vde_junit_timing_report "${_junit_dir}" 100000
+    # History (Signet #837): one line per scenario, from the same JUnit rows the table above prints. Each row is
+    # "<seconds><TAB><pass|fail><TAB><name>"; the name is everything after the second tab (tabs inside it kept).
+    typeset _pol_row _pol_secs _pol_status _pol_name _pol_rest
+    typeset -a _pol_rows
+    _pol_rows=( "${(@f)$(vde_junit_timing_rows "${_junit_dir}")}" )
+    for _pol_row in "${_pol_rows[@]}"; do
+        [[ -n "${_pol_row}" ]] || continue
+        _pol_secs="${_pol_row%%$'\t'*}"
+        _pol_rest="${_pol_row#*$'\t'}"
+        _pol_status="${_pol_rest%%$'\t'*}"
+        _pol_name="${_pol_rest#*$'\t'}"
+        vde_gate_history_note "${_TIER}" "pol: ${_pol_name}" "${_pol_secs}" "${_pol_status}" || :
+    done
     rm -rf -- "${_junit_dir}"
     if (( _behave_rc != 0 )); then
         echo -e "${RED}[ERROR] Mandate L Violation: Proof of Life Contract Failed.${RESET}"

@@ -35,6 +35,18 @@ typeset _ZSH_PURE=${(%):-%x}
 # runs_with_failure, change_failure_percent (n.n), recoveries, mean_recovery_seconds (n.n, or null with no recovery)
 # and currently_failing (true or false); dora is null when there is no history.
 #
+# The gate-step section (Signet #837, section (5) GATE STEPS) reads the gate history: one JSON line per gate step, written
+# by the gate to vde-gate-history.jsonl next to the suite history (VDE_GATE_HISTORY_FILE names another file; "off" means
+# none; an empty value counts as unset). Per step it gives the mean and the longest seconds over the runs in which the
+# step appears, and the number of those runs, slowest mean first, top N. A step is counted once per run, with the sum of
+# its seconds in that run, the same way sections (1) and (2) count suites. Its window is the newest N distinct run ids of
+# the gate history itself, not the suite history's window: the two histories are read independently, so no gate number
+# can change a suite number. In json the same rows are the key gate_steps (top N, slowest mean first). The key is present
+# only when a gate history is readable and non-empty, so the json of a report without one is byte-identical to before
+# (the strict shape of the existing json tests). A malformed gate line is skipped and counted (text section 5 prints "gate lines skipped as unreadable"; the
+# json key has no skip count). A gate history that is absent, empty or unreadable is shown as "(none recorded)". With no
+# suite history the report is the "No test history yet" line exactly as before, with no gate section.
+#
 #   exit 0  report printed (also when there is no history yet)
 #   exit 2  usage error, or an explicit --file that is missing or unreadable
 #===============================================================================
@@ -55,6 +67,7 @@ _report_help() {
     print -r -- '  --runs N      the newest N runs to report on (1..9999, default 20).'
     print -r -- '  --top N       rows in the slowest and flakiest tables (1..999, default 10).'
     print -r -- '  --format F    text (default) or json (one line; its trend_summary is described in the header).'
+    print -r -- '  gate steps    section (5) reads vde-gate-history.jsonl next to the history file (VDE_GATE_HISTORY_FILE: a path, or off).'
     print -r -- '  -h, --help    show this help.'
     print -r -- ''
     print -r -- 'Exit 0: report printed, or no history yet. Exit 2: usage error, or an unreadable --file.'
@@ -90,6 +103,124 @@ _json_string() {
     REPLY="${s}"
 }
 
+# _report_gate_read <runs> <top>: reads G_FILE (the gate history) for section (5) and the json key gate_steps. Sets
+# G_STEPS (the step names as written in the file, still JSON-escaped), G_SMEAN, G_SMAX and G_SRUNS (parallel arrays by
+# step index), G_ORDER (step indexes, slowest mean first, top N), G_NWIN (the runs in the window) and G_SKIP (malformed
+# lines). A missing, empty or unreadable file leaves every array empty.
+_report_gate_read() {
+    emulate -L zsh
+    local -i runs="$1" top="$2" n s w r k nw nr S best
+    local -F sumv mx
+    local re='^\{"v":1,"run":"([0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5})","ts":"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)","tree":"([0-9a-f]{40}|unknown)","dirty":(true|false),"tier":"(full|fast)","step":"(([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*)","seconds":(0\.[0-9]|[1-9][0-9]*\.[0-9]),"result":"(pass|fail)"\}$'
+    local line x id key
+    local -a lines ids names used grun gstep gsecs
+    local -A win sidx cell cellcnt
+
+    typeset -ga G_STEPS=() G_SMEAN=() G_SMAX=() G_SRUNS=() G_ORDER=()
+    typeset -gi G_SKIP=0 G_NWIN=0 G_PRESENT=0
+    [[ -n "${G_FILE}" && -f "${G_FILE}" && -r "${G_FILE}" && -s "${G_FILE}" ]] || return 0
+    G_PRESENT=1
+
+    #--- parse: groups 1 run, 6 step (escaped), 9 seconds; a line that is not exactly the v1 shape is skipped and counted
+    lines=( "${(@f)$(<"${G_FILE}")}" )
+    for line in "${lines[@]}"; do
+        if [[ "${line}" =~ $re ]]; then
+            grun+=( "${match[1]}" )
+            gstep+=( "${match[6]}" )
+            gsecs+=( "${match[9]}" )
+        else
+            (( G_SKIP += 1 ))
+        fi
+    done
+
+    #--- the window: the newest N distinct run ids of the gate history (run ids start with the UTC time, so they sort)
+    ids=( ${(uO)grun} )
+    G_NWIN=$(( ${#ids} < runs ? ${#ids} : runs ))
+    nw=${G_NWIN}
+    for (( n = 1; n <= nw; n++ )); do win[${ids[n]}]=${n}; done
+
+    #--- per (step, window run) cells: the sum of the seconds and the number of records
+    names=()
+    for (( r = 1; r <= ${#grun}; r++ )); do
+        id="${grun[r]}"
+        w=${win[$id]:-0}
+        (( w > 0 )) || continue
+        x="${gstep[r]}"
+        s=${sidx[$x]:-0}
+        if (( s == 0 )); then
+            names+=( "${x}" )
+            s=${#names}
+            sidx[$x]=${s}
+        fi
+        key="${s}:${w}"
+        cell[$key]=$(( ${cell[$key]:-0} + gsecs[r] ))
+        cellcnt[$key]=$(( ${cellcnt[$key]:-0} + 1 ))
+    done
+
+    #--- per step: the runs it appears in, its mean and longest per-run seconds
+    S=${#names}
+    for (( s = 1; s <= S; s++ )); do
+        nr=0; sumv=0; mx=0
+        for (( w = 1; w <= nw; w++ )); do
+            key="${s}:${w}"
+            [[ -n "${cellcnt[$key]:-}" ]] || continue
+            (( nr += 1 ))
+            sumv=$(( sumv + cell[$key] ))
+            if (( cell[$key] > mx )); then mx=${cell[$key]}; fi
+        done
+        G_STEPS+=( "${names[s]}" )
+        G_SRUNS+=( ${nr} )
+        G_SMEAN+=( $(( sumv / nr )) )
+        G_SMAX+=( ${mx} )
+    done
+
+    #--- order: mean descending, then name ascending; selection by index, as the suite tables do
+    used=()
+    for (( s = 1; s <= S; s++ )); do used[s]=0; done
+    for (( k = 1; k <= top && k <= S; k++ )); do
+        best=0
+        for (( s = 1; s <= S; s++ )); do
+            (( used[s] )) && continue
+            if (( best == 0 )); then best=${s}; continue; fi
+            if (( G_SMEAN[s] > G_SMEAN[best] )); then best=${s}; continue; fi
+            if (( G_SMEAN[s] == G_SMEAN[best] )) && [[ "${names[s]}" < "${names[best]}" ]]; then best=${s}; fi
+        done
+        used[best]=1
+        G_ORDER+=( "${best}" )
+    done
+}
+
+# _report_gate_text <top>: section (5) of the text report, after section (4).
+_report_gate_text() {
+    emulate -L zsh
+    local -i s
+    print -r -- ''
+    print -r -- "(5) GATE STEPS (top $1: mean seconds per step over the runs in which it appears, ${G_NWIN} gate runs in the window)"
+    print -r -- "gate lines skipped as unreadable: ${G_SKIP}"
+    if (( ${#G_ORDER} == 0 )); then
+        print -r -- '(none recorded)'
+        return 0
+    fi
+    printf '%8s %8s %5s  %s\n' mean max runs step
+    for s in "${G_ORDER[@]}"; do
+        printf '%8.1f %8.1f %5d  %s\n' "${G_SMEAN[s]}" "${G_SMAX[s]}" "${G_SRUNS[s]}" "${G_STEPS[s]}"
+    done
+}
+
+# _report_gate_json: REPLY is the body of the json key gate_steps (without the key), the rows in G_ORDER order.
+_report_gate_json() {
+    emulate -L zsh
+    local -i s
+    local num1 num2 out='' sep=''
+    for s in "${G_ORDER[@]}"; do
+        printf -v num1 '%.1f' "${G_SMEAN[s]}"
+        printf -v num2 '%.1f' "${G_SMAX[s]}"
+        out+="${sep}{\"step\":\"${G_STEPS[s]}\",\"mean\":${num1},\"max\":${num2},\"runs\":${G_SRUNS[s]}}"
+        sep=','
+    done
+    REPLY="${out}"
+}
+
 main() {
     emulate -L zsh
 
@@ -100,7 +231,7 @@ main() {
     local -i nr_ids lo hi mid
     local -F sumv mx mf1 mf2 first_sum second_sum pct pipe_sum=0 pipe_max=0 pipe_mean=0 rec_sum=0 rec_mean=0 cfr=0
     local -i runs_fail=0 n_rec=0 streak_start=0 ep=0 failing=0 in_streak=0
-    local back=''
+    local back='' gjson=''
     local dsum='' cfr_txt='' rec_txt='' pipe_txt='' pmax_txt='' fail_txt=''
     local -a lines ids window rrun rts rdirty rsuite rsecs rres rwin rsidx names
     local -a psum pmax pcnt pflaky pfail wsecs wflaky wfail wdirty
@@ -166,6 +297,15 @@ main() {
             file="${common:A}/vde-test-history.jsonl"
         fi
     fi
+
+    #--- the gate history (section 5): VDE_GATE_HISTORY_FILE when set and not empty ("off" = none), else next to the suite history
+    typeset -g G_FILE=''
+    if [[ -n "${VDE_GATE_HISTORY_FILE:-}" ]]; then
+        G_FILE="${VDE_GATE_HISTORY_FILE}"
+    else
+        G_FILE="${file:h}/vde-gate-history.jsonl"
+    fi
+    if [[ "${G_FILE}" == off ]]; then G_FILE=''; fi
 
     #--- missing, unreadable or empty -----------------------------------------------------------------------------
     if [[ ! -e "${file}" ]]; then
@@ -436,6 +576,7 @@ main() {
     fi
 
     #--- output -------------------------------------------------------------------------------------------------
+    _report_gate_read "${runs}" "${top}"
     if [[ "${format}" == json ]]; then
         _json_string "${file}"
         fjson="${REPLY}"
@@ -461,7 +602,12 @@ main() {
             out+="${sep}{\"run\":\"${window[w]}\",\"seconds\":${num1},\"flaky\":${wflaky[w]},\"fail\":${wfail[w]}}"
             sep=','
         done
-        out+="],\"trend_summary\":${tsum},\"dora\":${dsum}}"
+        # gate_steps is present only when a gate history was read: without one the json is byte-identical to before
+        if (( G_PRESENT )); then
+            _report_gate_json
+            gjson=",\"gate_steps\":[${REPLY}]"
+        fi
+        out+="],\"trend_summary\":${tsum},\"dora\":${dsum}${gjson}}"
         print -r -- "${out}"
         return 0
     fi
@@ -512,6 +658,7 @@ main() {
     print -r -- '(4) DELIVERY HEALTH (the DORA measures that test runs can show)'
     if (( nwin == 0 )); then
         print -r -- 'no readable run in the window: nothing to measure'
+        _report_gate_text "${top}"
         return 0
     fi
     print -r -- "pipeline duration: mean ${pipe_txt} s, longest ${pmax_txt} s over ${nwin} runs"
@@ -523,6 +670,7 @@ main() {
     fi
     if (( failing )); then print -r -- 'currently failing: yes (the newest run has a failed suite)'; else print -r -- 'currently failing: no'; fi
     print -r -- 'deployment frequency and lead time: not measured here (they need deployment data, not test runs)'
+    _report_gate_text "${top}"
     return 0
 }
 
