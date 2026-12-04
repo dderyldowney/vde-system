@@ -156,7 +156,10 @@ disk, so once every build in a command has succeeded VDE looks at the cache and 
   it empties the cache, as older versions always did.
 - A Docker whose cache size cannot be read gets the full empty, as before.
 - `VDE_BUILD_CACHE_MAX` (for example `12GB`) changes the cap; a value that is not a size
-  is refused with a warning and 7722MB is used.
+  is refused with a warning and 7722MB is used. A `VDE_DISK_HINT_THRESHOLD` that is not a
+  whole number from 1 to 100 is refused with a warning and 90 is used.
+- If a full empty cannot free the cache because a running build holds it, VDE says the
+  limit was not reached instead of reporting an empty cache; the next build trims again.
 - A change to `vde-base` rebuilds every image built from it. That is by design: the old
   base layers are never reused, and they are the first to age out of the cache.
 
@@ -192,19 +195,13 @@ Whether a plain `vde rebuild python` keeps the CPython you already have depends 
 whether Docker still holds the cached hydration layer. Reuse of that layer holds only
 while the build inputs are unchanged (the `python-init.zsh` hydration script, anything
 under `lib/`, and the `vde-base` image) **and** the cached layer is still present.
-VDE cleans Docker's build cache after every successful rebuild (see "Rebuild Takes
-Too Long"), so by default the layer is **gone** and a plain rebuild re-runs the
-hydration layer; pyenv then resolves the newest stable CPython, and the interpreter
-can advance as a side effect. Editing those inputs, updating `vde-base`, pruning the
-cache yourself, or building on a fresh host do the same. To see what you actually
-have, run `python --version` inside the Spoke.
-
-To keep the interpreter you have, rebuild with `--keep-cache`. The cache from that
-build stays, so the next rebuild can reuse the cached layer:
-
-```zsh
-vde rebuild --keep-cache python
-```
+VDE keeps Docker's build cache of the frequently used images warm (see "Rebuild Takes
+Too Long"), so **by default the layer is kept** and a plain rebuild reuses it: the
+CPython you have stays, as long as the inputs above are unchanged and the cache has not
+been trimmed or emptied (over its size cap, with the disk over its limit, after `vde clean`,
+or on a fresh host). Editing those inputs or updating `vde-base` re-runs the layer, and
+pyenv then resolves the newest stable CPython, so the interpreter can advance as a side
+effect. To see what you actually have, run `python --version` inside the Spoke.
 
 To advance `vde-python` to the latest stable CPython deliberately, force a clean
 build so the resolver always re-runs:

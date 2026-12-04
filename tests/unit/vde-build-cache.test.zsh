@@ -307,7 +307,7 @@ else
 fi
 
 test_start "automatic trim: when even the recent cache is over the cap, the last resort is the full prune, and it says so"
-reset_stub; du_seq 99GB
+reset_stub; du_seq 99GB 99GB 99GB 99GB 99GB 99GB 0B
 out=$(vde_maybe_prune_build_cache false 2>&1)
 if [[ "$(pruned)" == $'builder prune --all -f --filter until=168h\nbuilder prune --all -f --filter until=72h\nbuilder prune --all -f --filter until=24h\nbuilder prune --all -f --filter until=6h\nbuilder prune --all -f --filter until=1h\nbuilder prune --all -f' && "${out}" == *"emptied"* ]]; then
     test_pass "five age rungs, then the full prune"
@@ -361,12 +361,33 @@ else
 fi
 
 test_start "disk monitor: a disk that stays full empties the cache, as the last resort, and says why"
-reset_stub; du_seq 3.0GB; df_seq 97; export VDE_DISK_HINT_THRESHOLD=90
+reset_stub; du_seq 3.0GB 3.0GB 3.0GB 3.0GB 3.0GB 3.0GB 0B; df_seq 97; export VDE_DISK_HINT_THRESHOLD=90
 out=$(vde_maybe_prune_build_cache false 2>&1)
 if [[ "$(pruned | tail -1)" == "builder prune --all -f" && "$(pruned | wc -l | tr -d ' ')" == "6" && "${out}" == *"97%"* && "${out}" == *"emptied"* ]]; then
     test_pass "five rungs, then the full prune, with the disk percentage in the message"
 else
     test_fail "disk pressure persists" "prunes=[$(pruned)] out=${out}"
+fi
+
+test_start "disk monitor: a malformed VDE_DISK_HINT_THRESHOLD is refused with a warning and the default (90) is used, never read as 0"
+reset_stub; du_seq 3.0GB; df_seq 55; export VDE_DISK_HINT_THRESHOLD=oops
+out=$(vde_maybe_prune_build_cache false 2>&1)
+if [[ -z "$(pruned)" && "${out}" == *"VDE_DISK_HINT_THRESHOLD"* && "${out}" == *"within"* ]]; then
+    test_pass "warned, default limit used, cache kept"
+else
+    test_fail "malformed threshold" "prunes=[$(pruned)] out=${out}"
+fi
+reset_stub; du_seq 3.0GB; df_seq 55; export VDE_DISK_HINT_THRESHOLD=0
+out=$(vde_maybe_prune_build_cache false 2>&1)
+[[ -z "$(pruned)" && "${out}" == *"VDE_DISK_HINT_THRESHOLD"* ]] && test_pass "0 is out of range too" || test_fail "threshold 0" "prunes=[$(pruned)] out=${out}"
+
+test_start "full prune that cannot free the cache (a running build holds it): the message says the limit was NOT reached, never 'emptied'"
+reset_stub; du_seq 99GB
+out=$(vde_maybe_prune_build_cache false 2>&1); rc=$?
+if [[ $rc -eq 0 && "${out}" == *"99GB"* && "${out}" == *"not reached"* && "${out}" != *"emptied it"* ]]; then
+    test_pass "honest about what remained"
+else
+    test_fail "full prune verified" "rc=${rc} out=${out}"
 fi
 
 test_start "disk monitor: a disk that cannot be measured (remote daemon) changes nothing: the cap rule alone decides"

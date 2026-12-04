@@ -179,7 +179,8 @@ _vde_bc_trim() {
     if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
         vde_prune_build_cache; return $?
     fi
-    local cap size cap_b size_b age out threshold="${VDE_DISK_HINT_THRESHOLD:-90}" reading usage="" disk=""
+    local cap size cap_b size_b age out threshold reading usage="" disk=""
+    threshold="$(_vde_bc_disk_limit)"
     cap="$(_vde_bc_cap)"; cap_b="$(_vde_bc_bytes "${cap}")" || { vde_prune_build_cache; return $?; }
     size="$(_vde_bc_cache_size)" && size_b="$(_vde_bc_bytes "${size}")" || { vde_prune_build_cache; return $?; }
     # The disk is monitored on every trim: a cache within the cap is kept only while the disk is under the limit.
@@ -201,8 +202,17 @@ _vde_bc_trim() {
             return 0
         fi
     done
-    _vde_bc_say "The recent build cache alone is the problem (${why}); emptied it."
-    vde_prune_build_cache
+    _vde_bc_say "The recent build cache alone is the problem (${why}); emptying it."
+    vde_prune_build_cache || return $?
+    # Docker keeps the records a running build is using, so read what is left instead of claiming it is gone.
+    if size="$(_vde_bc_cache_size)" && size_b="$(_vde_bc_bytes "${size}")"; then
+        if (( size_b > cap_b )); then
+            _vde_bc_say "The build cache is still ${size} after the full prune: Docker keeps the records a running build is using, so the limit was not reached; the next build trims again."
+        else
+            _vde_bc_say "The build cache is emptied (now ${size})."
+        fi
+    fi
+    return 0
 }
 
 # vde_maybe_prune_build_cache KEEP
@@ -219,6 +229,16 @@ vde_maybe_prune_build_cache() {
     return 0
 }
 
+# _vde_bc_disk_limit - print the disk usage limit in percent: VDE_DISK_HINT_THRESHOLD when it is a whole number from 1 to
+# 100, else 90 with a warning. A value that is not a number must never reach the arithmetic (zsh reads it as 0, which
+# would make every disk look full).
+_vde_bc_disk_limit() {
+    local v="${VDE_DISK_HINT_THRESHOLD:-90}"
+    if [[ "${v}" == <-> ]] && (( v >= 1 && v <= 100 )); then print -r -- "${v}"; return 0; fi
+    print -u2 -r -- "[WARN] VDE_DISK_HINT_THRESHOLD='${v}' is not a whole percentage from 1 to 100; using 90."
+    print -r -- "90"
+}
+
 # _vde_bc_disk_usage - print the percentage of the filesystem that holds Docker's data (and its mount, for the message),
 # or return 1 when it cannot be measured on THIS host: a remote daemon's disk is not ours, and on Docker Desktop the
 # data root lives in a VM, so a local df would describe the wrong disk.
@@ -227,7 +247,8 @@ _vde_bc_disk_usage() {
     _vde_bc_remote_daemon && return 1
     root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)" || root=""
     [[ -n "${root}" && -e "${root}" ]] || return 1
-    local -a rows=( "${(@f)$(df -P -- "${root}" 2>/dev/null)}" )
+    # no "--": not every df accepts it, and the root is an absolute path (checked above with -e)
+    local -a rows=( "${(@f)$(df -P "${root}" 2>/dev/null)}" )
     local -a fields=( ${=rows[2]} )
     local usage="${fields[5]%\%}"
     [[ "${usage}" == <-> ]] || return 1
@@ -242,9 +263,10 @@ _vde_bc_disk_usage() {
 # it never measures a different disk. Returns 0.
 # Threshold: VDE_DISK_HINT_THRESHOLD, a percentage (default 90).
 vde_build_low_disk_hint() {
-    local threshold="${VDE_DISK_HINT_THRESHOLD:-90}" usage root reading
+    local threshold usage root reading
     # Say nothing rather than something misleading when the disk cannot be measured (see _vde_bc_disk_usage).
     reading="$(_vde_bc_disk_usage)" || return 0
+    threshold="$(_vde_bc_disk_limit)"
     usage="${reading%% *}"; root="${reading#* }"
     (( usage >= threshold )) || return 0
 
