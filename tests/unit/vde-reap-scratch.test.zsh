@@ -252,5 +252,52 @@ new_base; make_old_dir "${B}/vde-AaAaAa"; mkdir -p "${B}/vde-BbBbBb"
 reap --base "${B}" --min-age 3600 --apply
 if [[ "${OUT}" == *"reaper: removed 1 entries, stopped 0 processes, kept 1"* ]]; then test_pass "B4"; else test_fail "B4" "out=${OUT}"; fi
 
+# ---------------------------------------------------------------------------
+# R: the runner calls the reaper at its start (a copy of the runner in a stub fixture)
+# ---------------------------------------------------------------------------
+make_runner_fixture() {
+    local f="${SCRATCH}/$1"
+    mkdir -p "${f}/tests/unit" "${f}/tests/integration" "${f}/tests/features/core-infrastructure" "${f}/bin" "${f}/lib" "${f}/stubs" "${f}/callerhome" "${f}/state" "${f}/tmproot" || return 1
+    cp "${ROOT}/tests/run-sovereign-tests.zsh" "${f}/tests/run-sovereign-tests.zsh" || return 1
+    cp "${ROOT}/lib/vde-test-env" "${f}/lib/vde-test-env" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'exit 0' > "${f}/bin/vde-enforce-uap.zsh" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'exit 0' > "${f}/tests/integration/vm-lifecycle-integration.test.zsh" || return 1
+    print -l -- '@forge' 'Feature: stub' > "${f}/tests/features/core-infrastructure/proof-of-life-the-contract.feature" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'exit 0' > "${f}/stubs/docker" || return 1
+    print -l -- '# Serial unit suites (fixture): header only' > "${f}/tests/serial-unit-suites.txt" || return 1
+    print -l -- '#!/usr/bin/env zsh' 'exit 0' > "${f}/tests/unit/a-clean.test.zsh" || return 1
+    chmod +x "${f}/bin/vde-enforce-uap.zsh" "${f}/tests/integration/vm-lifecycle-integration.test.zsh" "${f}/stubs/docker" "${f}/tests/unit/a-clean.test.zsh" || return 1
+}
+# stub_reaper FIXTURE STATUS: a reaper that records its arguments and prints a summary line.
+stub_reaper() {
+    print -l -- '#!/usr/bin/env zsh' 'print -r -- "$*" >> "${RP_STATE}/reaper-args"' 'print -r -- "reaper: removed 3 entries, stopped 1 processes, kept 2"' "exit ${2:-0}" > "${SCRATCH}/$1/bin/vde-reap-scratch.zsh"
+    chmod +x "${SCRATCH}/$1/bin/vde-reap-scratch.zsh"
+}
+run_runner() {
+    local fix="${SCRATCH}/$1" raw
+    shift
+    raw="$(cd "${fix}" && timeout 120 env -i HOME="${fix}/callerhome" PATH="${fix}/stubs:${PATH}" TMPDIR="${fix}/tmproot" RP_STATE="${fix}/state" VDE_TEST_JOBS=1 "$@" zsh tests/run-sovereign-tests.zsh 2>&1; print -r -- "RC=$?")"
+    RC="${raw##*RC=}"; OUT="${raw%RC=*}"
+}
+
+test_start "R1 the runner calls the reaper with --apply once, at its start, and prints its summary line"
+make_runner_fixture r1 && stub_reaper r1 0
+run_runner r1
+typeset -a R1ARGS=( "${(@f)$(<"${SCRATCH}/r1/state/reaper-args" 2>/dev/null)}" )
+if (( ${#R1ARGS} == 1 )) && [[ "${R1ARGS[1]}" == "--apply" && "${OUT}" == *"reaper: removed 3 entries, stopped 1 processes, kept 2"* ]]; then test_pass "R1"; else test_fail "R1" "args=${R1ARGS[*]} rc=${RC} out=${OUT[1,400]}"; fi
+
+test_start "R2 a reaper that fails never fails the run"
+make_runner_fixture r2 && stub_reaper r2 1
+run_runner r2
+if [[ "${RC//[[:space:]]/}" == 0 && -f "${SCRATCH}/r2/state/reaper-args" ]]; then test_pass "R2"; else test_fail "R2" "rc=${RC} out=${OUT[1,400]}"; fi
+
+test_start "R3 VDE_REAP_SCRATCH=0 turns the call off, and a fixture without the reaper runs as before"
+make_runner_fixture r3 && stub_reaper r3 0
+run_runner r3 VDE_REAP_SCRATCH=0
+typeset r3called=0; [[ -f "${SCRATCH}/r3/state/reaper-args" ]] && r3called=1
+make_runner_fixture r4
+run_runner r4
+if (( r3called == 0 )) && [[ "${RC//[[:space:]]/}" == 0 ]]; then test_pass "R3"; else test_fail "R3" "called=${r3called} rc=${RC}"; fi
+
 print -P "\nPassed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))

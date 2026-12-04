@@ -297,6 +297,21 @@ _vde_say() {
     print -P -- "${RESET}"
 }
 
+# --- Backstop for killed runs (Signet #843, part 3) ---------------------------------------------------------
+# A run removes its own scratch; this removes what an EARLIER run that was killed could not: stale test directories
+# and test ssh-agents in /tmp, by the strict rules of bin/vde-reap-scratch.zsh (own names, owned by the caller, old,
+# unused). One summary line is printed. A missing or failing reaper never fails the run; VDE_REAP_SCRATCH=0 turns it off.
+_vde_reap_stale_scratch() {
+    local reaper="${VDE_ROOT_DIR}/bin/vde-reap-scratch.zsh" out
+    local -a lines
+    [[ "${VDE_REAP_SCRATCH:-1}" == 0 || ! -x "${reaper}" ]] && return 0
+    out="$(zsh "${reaper}" --apply 2>&1)" || { _vde_say "${YELLOW}" "reaper failed (ignored): ${out[1,200]}"; return 0; }
+    lines=( "${(@f)out}" )
+    _vde_say "${BLUE}" "${lines[-1]}"
+    return 0
+}
+_vde_reap_stale_scratch
+
 # --- Unit suite discovery (Signet #630) -------------------------------------------------------
 typeset EXCLUSIONS_FILE="${VDE_ROOT_DIR}/tests/ci-unit-exclusions.txt"
 typeset SERIAL_FILE="${VDE_ROOT_DIR}/tests/serial-unit-suites.txt"
