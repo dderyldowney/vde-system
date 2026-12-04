@@ -12,7 +12,8 @@ typeset _ZSH_PURE=${(%):-%x}
 #   no suite   every tests/unit/*.test.zsh of this repository.
 #   --timeout  whole seconds allowed to one suite (default 600; needs `timeout` on PATH, else no limit).
 #
-# Verdict per suite (one line each, then one summary line, on stdout):
+# Verdict per suite (one line each, then one summary line, on stdout). stderr and stdout of a suite are read apart:
+# any matching line on stderr counts; on stdout the title lines described below are skipped.
 #   OK    <suite>                          ran in the sandbox and passed, no write error seen
 #   LEAK  <suite>  <first error line>      its output holds "Read-only file system" (any letter case: zsh writes
 #                                          it in lower case, mktemp and chmod with a capital): it tried to write outside
@@ -23,8 +24,13 @@ typeset _ZSH_PURE=${(%):-%x}
 # without colour codes) is a title, not an error, so it is not read as evidence: a suite may quote the message in a
 # title. Every other line counts, including a [FAIL] line that carries the error.
 #
-# Exit codes: 0 no leak found, 1 at least one leak, 2 usage error (nothing was run), 3 bwrap missing (from the
-# sandbox, which never falls back to running unsandboxed). Scratch (one mktemp -d /tmp/vde-XXXXXX holding the logs)
+# Exit codes: 0 every suite was judged and none leaks, 1 at least one leak, 4 no leak found but at least one suite
+# failed for another reason and so was NOT judged (a leak outranks it), 2 usage error (nothing was run), 3 bwrap
+# missing (from the sandbox, which never falls back to running unsandboxed).
+#
+# What it does NOT see (stated, not hidden): a failed write whose message the suite suppresses (2>/dev/null) and
+# whose exit status is 0; a write into /tmp or /run, which the sandbox gives as writable scratch; and a write that
+# fails with "Permission denied" because the path is not the caller's (not a file of the developer's to harm). Scratch (one mktemp -d /tmp/vde-XXXXXX holding the logs)
 # is removed on every exit path.
 
 typeset -g ROOT="${0:A:h:h}"
@@ -80,13 +86,16 @@ main() {
         # a suite outside the repository (a fixture) is bound read-only so the sandbox can run it
         [[ "${s}" == "${ROOT}"/* ]] || roargs=( --ro "${s:h}" )
         log="${LOGDIR}/${n_all}.log"
-        "${bound[@]}" "${SANDBOX}" "${roargs[@]}" -- zsh "${s}" >"${log}" 2>&1 </dev/null
+        "${bound[@]}" "${SANDBOX}" "${roargs[@]}" -- zsh "${s}" >"${log}" 2>"${log}.err" </dev/null
         rc=$?
-        if (( rc == 3 )) && grep -q 'bwrap (bubblewrap) is not on PATH' "${log}"; then
-            cat "${log}" >&2
+        if (( rc == 3 )) && grep -q 'bwrap (bubblewrap) is not on PATH' "${log}.err"; then
+            cat "${log}.err" >&2
             exit 3
         fi
-        first="$(grep -i 'read-only file system' "${log}" 2>/dev/null | grep -E -v "${TITLE_RE}" | head -n 1)"
+        # stderr is where tools and the shell report a failed write, so every matching line there counts; on stdout
+        # (where a suite prints its titles) a [TEST] or [PASS] title line is not read as evidence
+        first="$(grep -i -m1 'read-only file system' "${log}.err" 2>/dev/null)"
+        [[ -n "${first}" ]] || first="$(grep -i 'read-only file system' "${log}" 2>/dev/null | grep -E -v "${TITLE_RE}" | head -n 1)"
         if [[ -n "${first}" ]]; then
             n_leak+=1
             print -r -- "LEAK  ${name}  ${first[1,220]}"
@@ -99,8 +108,10 @@ main() {
         fi
     done
     print -r -- "sandbox-detect: ${n_all} suites, ${n_leak} leaks, ${n_fail} failed for another reason, ${n_ok} clean"
-    (( n_leak == 0 ))
-    exit $?
+    # a leak (1) outranks an unjudged suite (4); both are failures: a suite that was not judged is not a pass
+    (( n_leak )) && exit 1
+    (( n_fail )) && exit 4
+    exit 0
 }
 
 main "$@"

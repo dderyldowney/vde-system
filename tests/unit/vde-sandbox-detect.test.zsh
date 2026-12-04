@@ -70,9 +70,9 @@ if (( RC == 1 )) && [[ "${OUT}" == *"LEAK"*"swallow-fixture"* ]]; then
     test_pass "D3"
 else test_fail "D3 swallowed leak" "rc=${RC} out=${OUT}"; fi
 
-test_start "D4: a suite that fails for another reason is reported but not judged a leak"
+test_start "D4: a suite that fails for another reason is reported, not judged a leak, and the exit status is 4 (not 0: it was not judged)"
 run_detect "${OTHER}"
-if (( RC == 0 )) && [[ "${OUT}" == *"FAIL"*"other-fixture"*"rc=3"* && "${OUT}" == *"0 leaks"* && "${OUT}" == *"1 failed for another reason"* ]]; then
+if (( RC == 4 )) && [[ "${OUT}" == *"FAIL"*"other-fixture"*"rc=3"* && "${OUT}" == *"0 leaks"* && "${OUT}" == *"1 failed for another reason"* ]]; then
     test_pass "D4"
 else test_fail "D4 other failure" "rc=${RC} out=${OUT}"; fi
 
@@ -165,6 +165,28 @@ run_detect "${ROOT}/tests/unit/vde-sandbox.test.zsh"
 if (( RC == 0 )) && [[ "${OUT}" == *"OK"*"vde-sandbox.test"* ]]; then
     test_pass "D14"
 else test_fail "D14 vde-sandbox.test judged for real" "rc=${RC} out=${OUT}"; fi
+
+test_start "D15: a write error printed on a line that starts with a title tag is still a LEAK (stderr is judged apart from stdout)"
+typeset PREFIXED
+PREFIXED="$(fixture prefixed-fixture 'print -rn -- "[TEST] x: "; : >/etc/vde-detect-probe; exit 0')"
+run_detect "${PREFIXED}"
+if (( RC == 1 )) && [[ "${OUT}" == *"LEAK"*"prefixed-fixture"* ]]; then
+    test_pass "D15"
+else test_fail "D15 prefixed write error" "rc=${RC} out=${OUT}"; fi
+
+test_start "D16: a suite named vde-sandbox.test that really leaks is a LEAK (no name is exempt)"
+mkdir -p "${SCRATCH}/named"
+print -r -- ': >/etc/vde-detect-probe; exit 0' >"${SCRATCH}/named/vde-sandbox.test.zsh"
+run_detect "${SCRATCH}/named/vde-sandbox.test.zsh"
+if (( RC == 1 )) && [[ "${OUT}" == *"LEAK"*"vde-sandbox.test"* ]]; then
+    test_pass "D16"
+else test_fail "D16 named suite is judged" "rc=${RC} out=${OUT}"; fi
+
+test_start "D17: a leak and an unjudged suite together: the leak status (1) wins over the unjudged status (4)"
+run_detect "${LEAK}" "${OTHER}"
+if (( RC == 1 )) && [[ "${OUT}" == *"2 suites, 1 leaks, 1 failed for another reason, 0 clean"* ]]; then
+    test_pass "D17"
+else test_fail "D17 leak beats unjudged" "rc=${RC} out=${OUT}"; fi
 
 print
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
