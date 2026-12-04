@@ -129,7 +129,7 @@ Anything an agent executes under test, whether a script under test or a probe of
 - there is a cleared environment, with HOME and TMPDIR inside the work directory;
 - it refuses to start without `bwrap` and never falls back to running unsandboxed.
 
-Run every script under test and every probe through `bin/vde-sandbox`. The unit suites keep their own hermetic scratch home; the sandbox covers what they do not: ad-hoc probes, review agents and a script run by hand. The Proof of Life needs docker by design and is out of scope, and so is the CI runner (it is already disposable). Running the unit suites once inside the sandbox as a detector is planned (#843); the per-suite scratch check and the reaper for killed runs are described in the next subsection.
+Run every script under test and every probe through `bin/vde-sandbox`. The unit suites keep their own hermetic scratch home; the sandbox covers what they do not: ad-hoc probes, review agents and a script run by hand. The Proof of Life needs docker by design and is out of scope, and so is the CI runner (it is already disposable). The detector is [`bin/vde-sandbox-detect.zsh`](../../bin/vde-sandbox-detect.zsh): it runs the unit suites (or the suites you name) through the sandbox, where the repository and the system are read-only, and names every suite whose output holds "Read-only file system" (any letter case) as a LEAK, also when the suite swallowed the error and passed. A suite that fails there for another reason (it needs docker, the network or a running agent, which the sandbox removes) is listed as FAIL and not judged: it may still hide a leak, so a person looks at it. It exits 1 when it finds a leak. It is run by hand and is not part of the push gate (a serial run of every suite took about 8.5 minutes on 2026-12-04); a leak it finds is fixed in its own change. The per-suite scratch check and the reaper for killed runs are described in the next subsection.
 
 ### Every suite cleans up after itself (binding)
 
@@ -171,6 +171,7 @@ Tools that change the system (they install packages, or delete or change files o
 | Every suite leaves nothing behind (per-suite `TMPDIR`, file and process check) | `lib/vde-test-env`, `tests/run-sovereign-tests.zsh`, `tests/unit/suite-scratch-check.test.zsh` | Implemented |
 | Sandbox for anything an agent executes under test (`bin/vde-sandbox`, the rule in the preambles and rules, and the fail-closed standard) | `bin/vde-sandbox`, `tests/unit/vde-sandbox.test.zsh` and `tests/unit/sandbox-rule-wiring.test.zsh` | Implemented |
 | The reaper for scratch and processes left by killed runs (`bin/vde-reap-scratch.zsh`, dry run unless `--apply`; the runner calls it with `--apply` at its start) | `bin/vde-reap-scratch.zsh`, `tests/unit/vde-reap-scratch.test.zsh` | Implemented |
+| The isolation-leak detector (`bin/vde-sandbox-detect.zsh`: the unit suites run inside the sandbox, a write outside scratch is named as a LEAK; run by hand, not in the gate) | `bin/vde-sandbox-detect.zsh`, `tests/unit/vde-sandbox-detect.test.zsh` | Implemented |
 
 ### Policy numbers
 
