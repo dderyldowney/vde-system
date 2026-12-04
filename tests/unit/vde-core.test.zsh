@@ -17,6 +17,10 @@ typeset PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # Source dependencies
 source "$PROJECT_ROOT/lib/vde-shell-compat"
 source "$PROJECT_ROOT/lib/vde-constants"
+# The library's cache defaults to <repo>/.cache; the suite keeps its cache in its own private scratch directory.
+typeset _core_scratch
+_core_scratch="$(vde_test_env_dir)" && [[ -n "${_core_scratch}" ]] || exit 1
+export VDE_CORE_CACHE_DIR="${_core_scratch}/cache"
 source "$PROJECT_ROOT/lib/vde-core"
 
 # Test configuration
