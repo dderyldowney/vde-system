@@ -98,9 +98,8 @@ test_build_docker_opts() {
 test_port_allocation_logic() {
     test_start "port allocation logic"
 
-    local test_registry="${VDE_ROOT_DIR}/.test-tmp/port-registry"
-    rm -rf "${test_registry}"
-    mkdir -p "${test_registry}"
+    local test_registry
+    test_registry="$(mktemp -d "$(vde_test_env_dir)/port-registry.XXXXXX")" || { test_fail "port allocation" "no private scratch directory"; return; }
     
     # Override VDE_PORT_REGISTRY for test
     VDE_PORT_REGISTRY="${test_registry}"
