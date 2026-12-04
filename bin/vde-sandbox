@@ -1,0 +1,245 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+#
+# vde-sandbox: run one command inside bubblewrap (bwrap). The system is read-only, the real home is hidden,
+# one work directory is writable, the network is off unless asked for, and the environment is cleared.
+#
+# Usage: vde-sandbox [--work DIR] [--ro DIR]... [--rw DIR]... [--net] [--] <command> [args...]
+#   --work DIR  the writable work directory: an absolute path to an existing real directory owned by the caller,
+#               strictly below /tmp or /var/tmp. Without it a fresh mktemp -d /tmp/vde-XXXXXX is made and removed
+#               on every exit path.
+#   --ro DIR    an extra directory bound read-only (absolute, existing, not a symlink).
+#   --rw DIR    an extra directory bound read-write (the same rules as --work).
+#   --net       share the host network namespace (the default is no network).
+#
+# Status directory: once every check has passed, a fresh mktemp -d /tmp/vde-XXXXXX status directory is made
+# outside the work directory. bwrap writes its JSON report there (--info-fd), so the pid of the sandbox's init
+# is known. The sandboxed command cannot reach this directory: it is never bound into the sandbox. It is removed
+# on every exit path, with the work directory.
+#
+# Signals: on INT, HUP or TERM the sandbox's init is killed with SIGKILL, after its identity is checked
+# (/proc/<pid>/comm must read exactly "bwrap"), so the sandboxed command cannot survive the wrapper. Then the
+# launcher is stopped and the directories are removed.
+#
+# Exit codes:
+#   2  usage error or a refused option: nothing is run and bwrap is not called
+#   3  bwrap is not on PATH: refused
+#   1  the work or status directory could not be made
+#   otherwise the sandboxed command's own exit status (a failing bwrap start is a non-zero status)
+#
+# The wrapper never falls back to running the command unsandboxed: when bwrap cannot run, it refuses.
+
+zmodload zsh/zselect
+
+typeset -g WORK=""
+typeset -gi MADE=0
+typeset -gi BWRAP_PID=0
+typeset -g META=""
+typeset -g INFO_FILE=""
+
+usage() {
+    print -r -- "Usage: vde-sandbox [--work DIR] [--ro DIR]... [--rw DIR]... [--net] [--] <command> [args...]" >&2
+}
+
+die_usage() {
+    print -r -- "vde-sandbox: $1" >&2
+    usage
+    exit 2
+}
+
+refuse() {
+    print -r -- "vde-sandbox: refused: $1" >&2
+    exit 2
+}
+
+# check_rw_dir <dir> <option>: the rules for a writable directory (--work and --rw).
+check_rw_dir() {
+    local d="$1" opt="$2"
+    [[ "$d" == /* ]] || refuse "${opt}: not an absolute path: ${d}"
+    [[ ! -L "$d" ]] || refuse "${opt}: is a symlink: ${d}"
+    [[ -d "$d" ]] || refuse "${opt}: not an existing directory: ${d}"
+    [[ "${d:A}" == "$d" ]] || refuse "${opt}: path contains a symlink or a .. component: ${d}"
+    [[ -O "$d" ]] || refuse "${opt}: not owned by the caller: ${d}"
+    [[ "$d" == /tmp/?* || "$d" == /var/tmp/?* ]] || refuse "${opt}: must be strictly below /tmp or /var/tmp: ${d}"
+}
+
+# check_ro_dir <dir>: the rules for a read-only extra directory (--ro).
+check_ro_dir() {
+    local d="$1"
+    [[ "$d" == /* ]] || refuse "--ro: not an absolute path: ${d}"
+    [[ ! -L "$d" ]] || refuse "--ro: is a symlink: ${d}"
+    [[ -d "$d" ]] || refuse "--ro: not an existing directory: ${d}"
+}
+
+# cleanup: removes the default work directory and the status directory by their exact paths, only when made here.
+cleanup() {
+    if (( MADE )) && [[ "$WORK" == /tmp/vde-?* && -d "$WORK" && ! -L "$WORK" ]]; then
+        rm -rf -- "$WORK"
+    fi
+    MADE=0
+    if [[ "$META" == /tmp/vde-?* && -d "$META" && ! -L "$META" ]]; then
+        rm -rf -- "$META"
+    fi
+    META=""
+}
+
+# stop_sandbox: kills the sandbox's init (the pid in bwrap's --info-fd report), then stops the launcher.
+# It waits up to about 3 seconds for a complete report (zselect, never sleep) and stops waiting early when the
+# launcher is gone. The init is killed only when its pid is all digits and /proc/<pid>/comm reads exactly "bwrap".
+stop_sandbox() {
+    (( BWRAP_PID )) || return 0
+    local txt="" pid="" i
+    for (( i = 0; i < 150; i++ )); do
+        if [[ -e "$INFO_FILE" ]]; then
+            txt="$(<"$INFO_FILE")"
+            [[ "$txt" == *'}'* ]] && break
+        fi
+        kill -0 "$BWRAP_PID" 2>/dev/null || break
+        zselect -t 2
+    done
+    if [[ "$txt" == *'"child-pid": '* && "$txt" == *'}'* ]]; then
+        txt="${txt#*\"child-pid\": }"
+        pid="${txt%%[!0-9]*}"
+        if [[ -n "$pid" && "$pid" == <-> && -r "/proc/${pid}/comm" ]]; then
+            if [[ "$(<"/proc/${pid}/comm")" == bwrap ]]; then
+                kill -KILL -- "$pid" 2>/dev/null
+            fi
+        fi
+    fi
+    kill -TERM -- "$BWRAP_PID" 2>/dev/null
+    wait "$BWRAP_PID" 2>/dev/null
+}
+
+# on_signal <status>: stops the sandbox (see stop_sandbox), removes the directories and exits with the status.
+on_signal() {
+    stop_sandbox
+    cleanup
+    exit "$1"
+}
+
+main() {
+    local work_arg="" net=0 opt="" d="" top="" common="" cwd="$PWD" chdir_target=""
+    local -a ro_dirs=() rw_dirs=() gitargs=() bargs=()
+    local bwrap=""
+    local -i rc=0
+
+    # 1. options: pure zsh parsing, nothing is run
+    while (( $# > 0 )); do
+        case "$1" in
+            --work|--ro|--rw)
+                (( $# >= 2 )) || die_usage "$1 needs a directory"
+                opt="$1"
+                case "$opt" in
+                    --work) work_arg="$2" ;;
+                    --ro) ro_dirs+=("$2") ;;
+                    --rw) rw_dirs+=("$2") ;;
+                esac
+                shift 2
+                ;;
+            --net)
+                net=1
+                shift
+                ;;
+            --)
+                shift
+                break
+                ;;
+            -*)
+                die_usage "unknown option: $1"
+                ;;
+            *)
+                break
+                ;;
+        esac
+    done
+    (( $# >= 1 )) || die_usage "no command given"
+
+    # 2. bwrap must be on PATH: checked with zsh builtins only, and refused otherwise (never unsandboxed)
+    if (( ! ${+commands[bwrap]} )); then
+        print -r -- "vde-sandbox: bwrap (bubblewrap) is not on PATH: refusing to run the command unsandboxed" >&2
+        exit 3
+    fi
+    bwrap="${commands[bwrap]}"
+
+    # 3. validate every directory before anything is created or bound
+    for d in "${ro_dirs[@]}"; do check_ro_dir "$d"; done
+    for d in "${rw_dirs[@]}"; do check_rw_dir "$d" "--rw"; done
+    if [[ -n "$work_arg" ]]; then
+        check_rw_dir "$work_arg" "--work"
+        WORK="$work_arg"
+    fi
+
+    trap cleanup EXIT
+    trap 'on_signal 130' INT
+    trap 'on_signal 129' HUP
+    trap 'on_signal 143' TERM
+
+    # 4. no --work: make the default work directory (it is removed on every exit path)
+    if [[ -z "$WORK" ]]; then
+        WORK="$(mktemp -d /tmp/vde-XXXXXX)" || { print -r -- "vde-sandbox: cannot make a work directory" >&2; exit 1; }
+        MADE=1
+    fi
+    mkdir -p -- "$WORK/h" "$WORK/tmp" || { print -r -- "vde-sandbox: cannot make the work directory layout" >&2; exit 1; }
+    [[ -d "$WORK/h" && ! -L "$WORK/h" && -d "$WORK/tmp" && ! -L "$WORK/tmp" ]] \
+        || { print -r -- "vde-sandbox: refused: the work directory layout holds a symlink" >&2; exit 2; }
+
+    # 5. git: inside a work tree, bind its top level (and a linked work tree's common git directory) read-only
+    top="$(GIT_CONFIG_GLOBAL=/dev/null git rev-parse --show-toplevel 2>/dev/null)" || top=""
+    if [[ -n "$top" ]]; then
+        gitargs+=(--ro-bind "$top" "$top")
+        common="$(GIT_CONFIG_GLOBAL=/dev/null git rev-parse --git-common-dir 2>/dev/null)" || common=""
+        if [[ -n "$common" ]]; then
+            [[ "$common" == /* ]] || common="${cwd}/${common}"
+            common="${common:A}"
+            [[ "$common" == "${top}/.git" ]] || gitargs+=(--ro-bind "$common" "$common")
+        fi
+        chdir_target="$cwd"
+    else
+        chdir_target="$WORK"
+    fi
+
+    # 6. the bwrap policy, in order: the tmpfs mounts come before every bind that may lie under /tmp
+    bargs=(--unshare-all)
+    if (( net )); then
+        bargs+=(--share-net)
+    fi
+    bargs+=(
+        --die-with-parent
+        --info-fd 3
+        --new-session
+        --clearenv
+        --setenv PATH /usr/local/bin:/usr/bin:/bin
+        --setenv HOME "${WORK}/h"
+        --setenv TMPDIR "${WORK}/tmp"
+        --setenv LANG C.UTF-8
+        --setenv TERM "${TERM:-dumb}"
+        --ro-bind / /
+        --tmpfs /home
+        --tmpfs /run
+        --tmpfs /tmp
+        --proc /proc
+        --dev /dev
+    )
+    for d in "${ro_dirs[@]}"; do bargs+=(--ro-bind "$d" "$d"); done
+    for d in "${rw_dirs[@]}"; do bargs+=(--bind "$d" "$d"); done
+    bargs+=("${gitargs[@]}")
+    bargs+=(--bind "$WORK" "$WORK")
+    bargs+=(--chdir "$chdir_target")
+    bargs+=(-- "$@")
+
+    # 7. the status directory is made here, after all validation, outside the work directory (never bound)
+    META="$(mktemp -d /tmp/vde-XXXXXX)" || { print -r -- "vde-sandbox: cannot make a status directory" >&2; exit 1; }
+    INFO_FILE="${META}/info"
+
+    # 8. bwrap runs as a child, so the work directory can be removed and the status forwarded
+    "$bwrap" "${bargs[@]}" 3>"$INFO_FILE" &
+    BWRAP_PID=$!
+    wait "$BWRAP_PID"
+    rc=$?
+    BWRAP_PID=0
+    exit $rc
+}
+
+main "$@"

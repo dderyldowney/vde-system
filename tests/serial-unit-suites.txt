@@ -20,3 +20,4 @@
 #
 vde-agent-sock.test.zsh runs a throwaway alpine container (docker run --rm) that exits at once, so it runs alone and its container count stays attributable to it
 spine-git-env-isolation.test.zsh runs the spine check, which runs a throwaway alpine container (docker run --rm) that exits at once, so it runs alone and its container count stays attributable to it
+vde-sandbox.test.zsh deliberately loads every CPU core while it kills sandboxed processes at start-up, and would slow and destabilise the suites running beside it; it also makes a timing assumption that fails when other work loads the machine

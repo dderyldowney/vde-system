@@ -116,6 +116,25 @@ The project follows standard team practice even as a small team. When it chooses
 
 The reviewer skill blocks a change whose commit message or pull request lacks the RED run or the GREEN run. No tool checks commit contents yet, so today this is enforced by review only.
 
+### Sandbox for probes and scripts under test (binding)
+
+Anything an agent executes under test, whether a script under test or a probe of a tool that installs, deletes or changes things, runs through `bin/vde-sandbox`. A rule written in a prompt is not a mechanism: on 2026-12-03 a probe of a cleanup step ran against a real system path, and only the fact that the directory was owned by root stopped it.
+
+`bin/vde-sandbox` is a thin zsh wrapper around bubblewrap (`bwrap`) with fixed properties, each shown by `tests/unit/vde-sandbox.test.zsh`:
+
+- the system is mounted read-only, so a write outside the work area fails with "Read-only file system";
+- there is no real home: `/home` is an empty tmpfs, so the developer's `.ssh`, shell files and private security directory do not exist inside;
+- there is one writable work directory (a fresh `/tmp/vde-XXXXXX` that the wrapper removes on exit, or one given with `--work`), and the work tree is bound read-only;
+- there is no network (`--net` allows it), no `sudo` and no docker socket;
+- there is a cleared environment, with HOME and TMPDIR inside the work directory;
+- it refuses to start without `bwrap` and never falls back to running unsandboxed.
+
+Run every script under test and every probe through `bin/vde-sandbox`. The unit suites keep their own hermetic scratch home; the sandbox covers what they do not: ad-hoc probes, review agents and a script run by hand. The Proof of Life needs docker by design and is out of scope, and so is the CI runner (it is already disposable). Running the unit suites once inside the sandbox as a detector, a per-suite scratch check and a reaper for killed runs are planned (#843).
+
+### Tools that change the system fail closed (binding)
+
+Tools that change the system (they install packages, or delete or change files outside the repository) must fail closed outside their intended environment: when they cannot show that they run where they are meant to run, they stop and change nothing. The paths such tools delete can be overridden only in a test mode, and overrides are refused when they point at a home or system directory. The wiring test `tests/unit/sandbox-rule-wiring.test.zsh` pins this standard and the sandbox rule.
+
 ### Which layer enforces which rule
 
 | Rule | Enforced by | Status |
@@ -143,6 +162,8 @@ The reviewer skill blocks a change whose commit message or pull request lacks th
 | Reviewer checklist (Testing Policy step in the reviewer skill) | `.gemini/SKILLS/reviewer.md` | Implemented |
 | Test-first evidence in commits and pull requests (rule wording in every document agents load) | `docs/development/testing.md`, `.gemini/instructions.md`, `AGENTS.md`, `.gemini/RULES/testing.md`, `.gemini/RULES/testing-preamble.md`, the reviewer, coder and tester skills, and `tests/unit/test-first-commit-order.test.zsh` | Implemented |
 | Pull request evidence check (RED and GREEN output in the body) | `bin/vde-check-pr-evidence.zsh` and `.github/workflows/pr-evidence.yml` (the workflow's check is a job that runs on every pull request; making it a required check is a repository setting outside the code) | Implemented |
+| Sandbox for anything an agent executes under test (`bin/vde-sandbox`, the rule in the preambles and rules, and the fail-closed standard) | `bin/vde-sandbox`, `tests/unit/vde-sandbox.test.zsh` and `tests/unit/sandbox-rule-wiring.test.zsh` | Implemented |
+| Per-suite scratch and process check, and the reaper for killed runs | Not yet in the tooling | Planned (#843) |
 
 ### Policy numbers
 
