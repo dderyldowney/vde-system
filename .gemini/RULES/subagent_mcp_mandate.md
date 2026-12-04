@@ -3,15 +3,17 @@
 
 ## Core Mandate
 
-**ALL work MUST use sub-agents (preferably in swarm form) AND MCP services as the primary execution model.**
+**Use sub-agents and MCP services where they are worth their cost. The main agent works directly by default.**
 
-This is not optional. Single-agent direct execution is forbidden except for trivial read-only queries.
+The built-in `worker` helper, as it was used (all tools, the project's instruction files in its context, a loose prompt), cost about 85,000 tokens before it did anything (measured 2026-12-04, Signet #857; the cause is unverified); the same small edit or lookup by the main agent costs a few thousand. A helper built for the job (`omitClaudeMd`, tools Read and Edit, a small model, the exact old and new text as its whole task) took 10,438 tokens for a one-line edit (measured 2026-12-04), and the rule is to go by the measured cost of whatever helper is used. The main agent's own cost for the same edit is an estimate (a few thousand), not a measurement. Cost is a design constraint of this project. A helper pays for work that is large, independent of the rest, or too big for the main context (a broad search of many files, a long parallel run). Whenever a helper is used, its measured token use is reported to the User in the same turn.
 
 ---
 
 ## Sub-Agent Swarm Protocol
 
 ### When to Use Swarms
+
+A swarm is a tool, not a duty. These are the configurations to use when a swarm is worth its cost:
 
 | Task Type | Swarm Configuration |
 |-----------|---------------------|
@@ -20,13 +22,13 @@ This is not optional. Single-agent direct execution is forbidden except for triv
 | Code changes | Coder + Reviewer + Tester |
 | Research | Researcher + Context7 lookup + Web search |
 | Debugging | Debugger + Log analyzer + Scout |
-| Fix/edit batch (>1 item or >1 file) | MANDATORY swarm — spawn coder agents |
+| Fix/edit batch (>1 item or >1 file) | The main agent edits one file per step; a swarm (coder agents) only when each file's job is large enough to be worth the helper's measured cost, with that cost reported to the User in the same turn |
 
 ### Swarm Execution Rules
 
 1. **Parallel Launch**: Spawn all agents in a single message block
 2. **Independent Tasks**: Each agent gets isolated, non-overlapping work
-3. **Result Aggregation**: Main agent synthesizes results, never does the work
+3. **Result Aggregation**: Main agent synthesizes the results of the swarm it chose to spawn, and does the work itself whenever that costs less than a helper
 4. **No Sequential Chaining**: Avoid `Agent A → Agent B` if they can run in parallel
 
 ### Example Swarm Invocation
@@ -40,24 +42,24 @@ Launch simultaneously:
 
 ---
 
-## MCP Service Priority (MANDATORY)
+## MCP Service Priority
 
-**MCP services are ALWAYS preferred over local tools.**
+**Prefer an MCP service where it gives something the local tools cannot** (current library documentation from `context7`, for example); a local tool is fine otherwise.
 
 ### Priority Order
 
 | Priority | Tool Type | When to Use |
 |----------|-----------|-------------|
-| 1 | MCP Services | ALWAYS first choice |
-| 2 | Sub-Agents | For complex multi-step work |
-| 3 | Local CLI | Only when MCP unavailable |
-| 4 | Internal Tools | Only as last resort |
+| 1 | MCP Services | When they give current or structured facts the local tools cannot |
+| 2 | Sub-Agents | For work large enough to be worth the helper's cost |
+| 3 | Local CLI | Whenever it does the job (git, gh, docker, the test runner) |
+| 4 | Internal Tools | Read, Edit and Grep: the default for reading and editing files |
 
 ### Available MCP Services
 
 | Service | Purpose | Use Case |
 |---------|---------|----------|
-| `sequential-thinking` | Complex reasoning | ALL multi-step thinking |
+| `sequential-thinking` | Complex reasoning | When a problem needs it |
 | `context7` | Library/API docs | Documentation queries |
 | `fetch` | Web requests | URL-based queries |
 | `github` | GitHub operations | PRs, issues, search |
@@ -68,15 +70,14 @@ Launch simultaneously:
 
 ---
 
-## Forbidden Anti-Patterns
+## Cost Anti-Patterns
 
-| Anti-Pattern | Why Forbidden | Correct Approach |
-|--------------|---------------|------------------|
-| Direct `bash` for file reads | Wastes tokens, no parallelization | Use `context7` or sub-agent |
-| Sequential agent calls | Slow, inefficient | Launch as swarm |
-| Skipping MCP for local tools | Loses structured output | Always try MCP first |
-| Main agent doing research | Context bloat | Delegate to explore agent |
-| Single-agent test runs | No monitoring/context | Swarm: runner + monitor + analyzer |
+| Anti-Pattern | Why | Correct Approach |
+|--------------|-----|------------------|
+| A helper whose measured cost is far above the work (the built-in `worker` took about 85,000 tokens for a one-to-four line edit) | The cost buys nothing | Edit it yourself, one file per step, or use a helper with minimal context and explicit commands whose measured cost is small |
+| A broad search read inline, flooding the main context | Context bloat | An explore agent, when the sweep is large; its summary comes back |
+| Independent helpers launched one call after another | Slow | Launch them together, when helpers are used at all |
+| A swarm whose cost is not reported | The User cannot see what it cost | Report each helper's measured tokens in the same turn |
 
 ---
 
@@ -86,12 +87,12 @@ Before starting any task, answer these questions:
 
 | Question | Threshold | Action if Exceeded |
 |----------|-----------|-------------------|
-| How many files will I edit? | >1 file | Spawn implementation swarm |
-| How many independent fix items? | >1 item | Spawn parallel coder agents |
-| How many research queries needed? | >1 query | Spawn explore/scout agent |
-| Is this a planning task? | Any | Use sequential-thinking MCP first |
+| How many files will I edit? | >1 file | Edit one file per step; a swarm only when each file's job is large enough to be worth the helper's measured cost |
+| How many independent fix items? | >1 item | Do them one at a time yourself; parallel coder agents only when each is large enough to be worth the helper's measured cost |
+| How wide is the search? | A broad sweep | An explore agent when the sweep is large; direct reads and greps when it is narrow |
+| Is this a planning task? | Any | Plan it yourself; a planner agent only when the plan is large |
 
-If ANY threshold is exceeded, sub-agents MUST be spawned before any direct tool use begins.
+An exceeded threshold is a prompt to ask whether a helper is worth its cost, not an order to spawn one.
 
 ---
 
@@ -101,16 +102,15 @@ If ANY threshold is exceeded, sub-agents MUST be spawned before any direct tool 
 
 Before any Phase 1 planning:
 
-1. **Spawn scout swarm** to understand codebase context
-2. **Query MCP services** for relevant documentation
+1. **Understand the codebase context**: direct reads for a narrow question, an explore agent for a broad sweep (state its cost)
+2. **Query MCP services** for documentation when the work needs current facts
 3. **Check memory** for cross-session context
 
 ### Phase 1-5 Integration
 
-Each phase MUST begin with:
-- Sub-agent spawn for the phase's work
-- MCP service queries for context
-- Swarm aggregation for results
+Each phase starts by asking whether a helper is worth its cost here; the default answer is no. Then:
+- MCP service queries when the phase needs current facts
+- Swarm aggregation only when a swarm was spawned
 
 ---
 
@@ -122,7 +122,7 @@ Before EVERY direct Edit, Write, or Bash call that modifies files, execute this 
 PRE-EDIT GATE:
 1. STATE: "I am about to make [N] direct edit(s) to [files]."
 2. COUNT: Is N > 1?
-   - MAIN AGENT: STOP. Spawn coder sub-agent swarm. Do NOT proceed directly.
+   - MAIN AGENT: edit ONE FILE PER STEP, never several in one step. A coder sub-agent swarm only when each file's job is large enough to be worth the helper's measured cost (the built-in `worker` helper took about 85,000 tokens to start, measured 2026-12-04; a lean helper with minimal context and explicit commands took 10,438), reported to the User in the same turn.
    - SUB-AGENT: STOP. Report back: "This task requires >1 file edit. Split into a swarm or re-assign." Do NOT spawn sub-agents. Do NOT proceed.
    - NO → STATE: "1 edit. Proceeding directly." Then execute.
 3. AFTER: Run /vde-enforce to verify compliance.
