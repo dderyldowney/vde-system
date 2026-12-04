@@ -27,7 +27,7 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 - Prove tests can fail: break the code on purpose and watch the test catch it.
 - Review feedback (Sourcery, CI, a formal `/code-review`) is read in full, answered thread by thread, and fixed when it can plausibly lose a user's file or break the product in ordinary use. Purely theoretical races are answered with a reason. Do not chase the reviewer forever.
 - Do not reply to a review thread with a commit that is not yet on the PR's remote head.
-- After any Proof of Life or image build: `docker builder prune --all -f` (never prune images).
+- After a Proof of Life or an image build: do NOT prune the build cache by hand. `bin/vde-rebuild` keeps the cache of the frequently used images warm (the cap is the measured size of vde-base, python, postgres, rust and redis plus 1 GB), trims what was unused longest when it is over the cap, and tightens when the Docker disk is over its usage limit (Signet #856). Empty it by hand only when you need the space: `vde clean` (never prune images).
 - Test runs must scrub the real `HOME` (VDE scripts write real `~/.zshrc` and SSH lines). Tests that run the router or the Spine need the REAL home for the SSH identity.
 - Do NOT add a `Co-Authored-By` line (or a "Generated with" line) to commit messages or PR bodies: the tooling adds it automatically. Write a neutral message and `Refs #N` / `Closes #N`.
 - Public text that discloses an unfixed weakness (a bot review, a comment) is handled by the standing order in `.gemini/RULES/security.md` rule 10: save a private copy in the private security directory, then delete it; hide only what cannot be deleted. Scan every bot review, including the review body, before merging; answer each review thread.
@@ -159,7 +159,7 @@ Read this as if the agent who wrote it will never run again: nothing here depend
 - Commit locally as often as needed and push only when a Strike or pull request is ready to close: the push runs the full gate.
 - Run `docker ps` first and stop (not remove) any Spoke you started, so at most 2 run and the gate's `vde-python` has a slot (Rule K).
 - `.git/hooks/pre-push` and `pre-commit` are symlinks to `githooks/`; a linked worktree runs the pushing worktree's own `githooks/proof-of-life-hook.zsh`, so a branch's gate logic applies without a reinstall.
-- Judge a push by the remote sha (`git ls-remote origin <branch>`), then `docker builder prune --all -f`.
+- Judge a push by the remote sha (`git ls-remote origin <branch>`). Do not prune the build cache by hand (see the line about the build cache above).
 
 **Releases**
 - Chain: bump the version, `develop` to `stable` (promotion pull request, merge commit), `stable` to `main` (promotion pull request, merge commit), then `gh release create <tag> --target main`, with the User's written approval at each outward step. Verify the tag points at the tip of `main` before creating the Release.

@@ -450,7 +450,7 @@ Core Commands:
   init            Initialize the VDE Forge, generate configs, and smelting foundation images.
   create <name>   Forge a specific VM Spoke or cluster. Resolves aliases and units.
   rebuild <name>  Destroy and re-forge a Spoke (use --no-cache to ignore Docker layer cache).
-                  Docker's build cache is cleaned afterwards; --keep-cache keeps it.
+                  Docker's build cache is trimmed to a size cap afterwards; --keep-cache keeps all of it.
   clean           Free Docker's build cache (removes no images). --dry-run previews the size.
                   Also: vde cleanup, vde cache clean.
   prune           Repository housekeeping plan (dry-run by default); --apply --yes applies it; use clean for Docker disk space.

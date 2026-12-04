@@ -6,7 +6,7 @@
 #
 # Options:
 #   --no-cache   Rebuild without using cache
-#   --keep-cache Keep Docker's build cache afterwards (cleaned by default; see vde clean)
+#   --keep-cache Keep ALL of Docker's build cache afterwards (by default it is trimmed to a size cap, 7722MB; see vde clean)
 #   --vm <name>  Rebuild only specific VM (or "base" for base image)
 #   -h, --help   Show this help
 #
@@ -75,8 +75,10 @@ Rebuild all VDE Docker images.
 
 Options:
   --no-cache        Rebuild without using cache
-  --keep-cache      Keep Docker's build cache afterwards (it is cleaned by default
-                    once every build succeeds; free it later with: vde clean)
+  --keep-cache      Keep ALL of Docker's build cache afterwards. By default, once every
+                    build succeeds, the cache is kept while it fits 7722MB (VDE_BUILD_CACHE_MAX
+                    changes that), the oldest unused part is dropped when it does not, and a
+                    nearly full disk tightens it. Empty it fully with: vde clean
   --vm base         Rebuild only vde-base image
   --regenerate-keys Force regeneration of VDE SSH keys before build
   -h, --help        Show this help
@@ -303,8 +305,9 @@ for spoke in "${spokes[@]}"; do
 done
 
 # Every build above succeeded (a failure exits here under `set -e`, which keeps the
-# cache for the retry). Clean Docker's build cache now so it is not left behind to
-# fill the disk; --keep-cache opts out. A prune failure only warns (Signet #617).
+# cache for the retry). Trim Docker's build cache to its size cap now so it is not left behind to
+# fill the disk but the next build is still warm; --keep-cache opts out of the trim. A prune failure
+# only warns (Signet #617, Signet #856).
 echo ""
 vde_maybe_prune_build_cache "${KEEP_CACHE}"
 

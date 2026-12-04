@@ -58,6 +58,19 @@ case "$1" in
         (( ${STUB_DF_RC:-0} )) && exit ${STUB_DF_RC}
         print -r -- "Images|1GB"; print -r -- "Build Cache|${STUB_CACHE_SIZE:-4.855GB}"
         ;;
+    buildx)
+        if [[ "$2" == du ]]; then
+            [[ -n "${STUB_NO_DU:-}" ]] && exit 1
+            typeset sz="0B"
+            if [[ -n "${STUB_DU_FILE:-}" && -s "${STUB_DU_FILE}" ]]; then
+                typeset -a seq=( $(<"${STUB_DU_FILE}") )
+                sz="${seq[1]}"
+                (( ${#seq} > 1 )) && print -r -- "${seq[2,-1]}" > "${STUB_DU_FILE}"
+            fi
+            print -r -- "Reclaimable:	${sz}"; print -r -- "Total:		${sz}"
+            exit 0
+        fi
+        exit 1 ;;
     builder)
         if (( ${STUB_PRUNE_RC:-0} )); then print -u2 -r -- "boom: cannot prune"; exit ${STUB_PRUNE_RC}; fi
         print -r -- "Deleted build cache objects:"; print -r -- "abc123"; print -r -- ""
@@ -66,11 +79,31 @@ case "$1" in
 esac
 STUB
 chmod +x "${SCRATCH}/bin/docker"
+typeset REAL_DF; REAL_DF="$(command -v df)"
+cat > "${SCRATCH}/bin/df" <<DFSTUB
+#!/usr/bin/env zsh
+if [[ -n "\${STUB_DF_FILE:-}" && -s "\${STUB_DF_FILE}" ]]; then
+    typeset -a seq=( \$(<"\${STUB_DF_FILE}") )
+    typeset p="\${seq[1]}"
+    (( \${#seq} > 1 )) && print -r -- "\${seq[2,-1]}" > "\${STUB_DF_FILE}"
+    print -r -- "Filesystem 1024-blocks Used Available Capacity Mounted on"
+    print -r -- "stub 100 \${p} \$(( 100 - p )) \${p}% /"
+    exit 0
+fi
+exec ${REAL_DF} "\$@"
+DFSTUB
+chmod +x "${SCRATCH}/bin/df"
 
 typeset -gx STUB_CALLS="${SCRATCH}/calls"
 export PATH="${SCRATCH}/bin:${PATH}"
-reset_stub() { : > "${STUB_CALLS}"; unset STUB_PRUNE_RC STUB_CACHE_SIZE STUB_CONTEXT STUB_CTX_HOST STUB_DF_RC STUB_INFO_RC STUB_ROOT STUB_PRUNE_TOTAL DOCKER_HOST VDE_QUIET VDE_DISK_HINT_THRESHOLD; }
+reset_stub() { : > "${STUB_CALLS}"; unset STUB_DF_FILE STUB_NO_DU STUB_DU_FILE VDE_BUILD_CACHE_MAX STUB_PRUNE_RC STUB_CACHE_SIZE STUB_CONTEXT STUB_CTX_HOST STUB_DF_RC STUB_INFO_RC STUB_ROOT STUB_PRUNE_TOTAL DOCKER_HOST VDE_QUIET VDE_DISK_HINT_THRESHOLD; }
 calls() { <"${STUB_CALLS}"; }
+# du_seq <sizes...>: what `docker buildx du` reports on its 1st, 2nd, ... call (the last one repeats)
+du_seq() { print -r -- "$*" > "${SCRATCH}/du.seq"; export STUB_DU_FILE="${SCRATCH}/du.seq"; }
+# df_seq <percent...>: the Use% that df reports for Docker's data root on its 1st, 2nd, ... call (the last repeats)
+df_seq() { print -r -- "$*" > "${SCRATCH}/df.seq"; export STUB_DF_FILE="${SCRATCH}/df.seq" STUB_ROOT="${SCRATCH}"; }
+# pruned: the builder prune calls recorded, one per line
+pruned() { grep 'builder prune' "${STUB_CALLS}"; }
 
 # --- the library under test (absent until the change lands) -------------------
 if [[ -f "${VDE_ROOT_DIR}/lib/vde-build-cache" ]]; then
@@ -229,7 +262,7 @@ fi
 
 #-------------------------------------------------------------------------------
 test_start "the AUTOMATIC prune never fails the build: a prune failure only warns"
-reset_stub; export STUB_PRUNE_RC=1
+reset_stub; export STUB_PRUNE_RC=1; du_seq 99GB
 out=$(vde_maybe_prune_build_cache false 2>&1); rc=$?
 if [[ $rc -eq 0 && "${out}" == *"boom: cannot prune"* ]]; then
     test_pass "rc 0, warned"
@@ -248,11 +281,136 @@ else
 fi
 
 #-------------------------------------------------------------------------------
-test_start "automatic prune (default): prunes once"
-reset_stub
+test_start "automatic prune (default): a cache that is over the cap is pruned, and the full prune is the last resort"
+reset_stub; du_seq 99GB
 vde_maybe_prune_build_cache false >/dev/null 2>&1
-typeset n; n=$(grep -c 'builder prune' "${STUB_CALLS}")
-[[ "${n}" == "1" ]] && test_pass "one prune call" || test_fail "auto prune" "prune calls=${n}"
+typeset n; n=$(pruned | grep -c -- 'builder prune')
+[[ "${n}" -ge 1 && "$(pruned | tail -1)" == "builder prune --all -f" ]] && test_pass "pruned, ending with the full prune" || test_fail "auto prune" "prune calls=${n}: $(pruned)"
+
+#-------------------------------------------------------------------------------
+test_start "automatic trim: a cache within the cap is KEPT, nothing is pruned"
+reset_stub; du_seq 3.0GB
+out=$(vde_maybe_prune_build_cache false 2>&1); rc=$?
+if [[ $rc -eq 0 && -z "$(pruned)" && "${out}" == *"within ${_VDE_BC_CAP_DEFAULT}"* && "${out}" == *"3.0GB"* ]]; then
+    test_pass "kept, nothing pruned"
+else
+    test_fail "within cap" "rc=${rc} prunes=[$(pruned)] out=${out}"
+fi
+
+test_start "automatic trim: over the cap, the OLDEST records go first; stops as soon as the cache fits"
+reset_stub; du_seq 99GB 98GB 1GB
+out=$(vde_maybe_prune_build_cache false 2>&1); rc=$?
+if [[ $rc -eq 0 && "$(pruned)" == $'builder prune --all -f --filter until=168h\nbuilder prune --all -f --filter until=72h' && "${out}" == *"Trimmed"* && "${out}" != *"emptied"* ]]; then
+    test_pass "two rungs (7 days, then 3 days), then it fits"
+else
+    test_fail "ladder" "rc=${rc} prunes=[$(pruned)] out=${out}"
+fi
+
+test_start "automatic trim: when even the recent cache is over the cap, the last resort is the full prune, and it says so"
+reset_stub; du_seq 99GB 99GB 99GB 99GB 99GB 99GB 0B
+out=$(vde_maybe_prune_build_cache false 2>&1)
+if [[ "$(pruned)" == $'builder prune --all -f --filter until=168h\nbuilder prune --all -f --filter until=72h\nbuilder prune --all -f --filter until=24h\nbuilder prune --all -f --filter until=6h\nbuilder prune --all -f --filter until=1h\nbuilder prune --all -f' && "${out}" == *"emptied"* ]]; then
+    test_pass "five age rungs, then the full prune"
+else
+    test_fail "last resort" "prunes=[$(pruned)] out=${out}"
+fi
+
+test_start "automatic trim: VDE_BUILD_CACHE_MAX sets the cap (a 5GB cache is within 8GB, over 2GB)"
+reset_stub; du_seq 5GB; export VDE_BUILD_CACHE_MAX=8GB
+out=$(vde_maybe_prune_build_cache false 2>&1)
+[[ -z "$(pruned)" && "${out}" == *"within 8GB"* ]] && test_pass "within 8GB: kept" || test_fail "cap 8GB" "prunes=[$(pruned)] out=${out}"
+reset_stub; du_seq 5GB 1GB; export VDE_BUILD_CACHE_MAX=2GB
+vde_maybe_prune_build_cache false >/dev/null 2>&1
+[[ "$(pruned)" == "builder prune --all -f --filter until=168h" ]] && test_pass "over 2GB: trimmed" || test_fail "cap 2GB" "prunes=[$(pruned)]"
+
+test_start "automatic trim: an invalid cap is refused with a warning, never passed to docker, and the default is used"
+reset_stub; du_seq 99GB 1GB; export VDE_BUILD_CACHE_MAX='1GB; touch /tmp/should-not-exist'
+out=$(vde_maybe_prune_build_cache false 2>&1)
+if [[ "${out}" == *"VDE_BUILD_CACHE_MAX"* && "$(calls)" != *"should-not-exist"* && "$(pruned)" == "builder prune --all -f --filter until=168h" ]]; then
+    test_pass "warned, default cap used"
+else
+    test_fail "invalid cap" "prunes=[$(pruned)] out=${out}"
+fi
+
+test_start "automatic trim: a docker whose 'buildx du' fails gets today's full prune (the size cannot be read)"
+reset_stub; export STUB_NO_DU=1
+vde_maybe_prune_build_cache false >/dev/null 2>&1
+[[ "$(pruned)" == "builder prune --all -f" ]] && test_pass "full prune fallback" || test_fail "no du" "prunes=[$(pruned)]"
+
+test_start "the manual prune (vde clean) is still a FULL prune that never reads the cap"
+reset_stub; du_seq 1GB
+vde_prune_build_cache >/dev/null 2>&1
+[[ "$(pruned)" == "builder prune --all -f" && "$(calls)" != *"buildx du"* ]] && test_pass "manual clean empties the cache" || test_fail "manual clean" "prunes=[$(pruned)] calls=$(calls)"
+
+test_start "disk monitor: a healthy disk with the cache within the cap keeps it, and the line shows the disk percentage"
+reset_stub; du_seq 3.0GB; df_seq 55
+out=$(vde_maybe_prune_build_cache false 2>&1)
+if [[ -z "$(pruned)" && "${out}" == *"within ${_VDE_BC_CAP_DEFAULT}"* && "${out}" == *"55%"* ]]; then
+    test_pass "kept, disk 55% shown"
+else
+    test_fail "healthy disk" "prunes=[$(pruned)] out=${out}"
+fi
+
+test_start "disk monitor: a full disk overrides 'within the cap': the oldest cache goes first, and it stops once the disk is under the limit"
+reset_stub; du_seq 3.0GB; df_seq 95 89; export VDE_DISK_HINT_THRESHOLD=90
+out=$(vde_maybe_prune_build_cache false 2>&1)
+if [[ "$(pruned)" == "builder prune --all -f --filter until=168h" && "${out}" == *"95%"* && "${out}" == *"Trimmed"* ]]; then
+    test_pass "one rung relieved the disk (95% to 89%), the rest of the cache kept"
+else
+    test_fail "disk pressure relieved" "prunes=[$(pruned)] out=${out}"
+fi
+
+test_start "disk monitor: a disk that stays full empties the cache, as the last resort, and says why"
+reset_stub; du_seq 3.0GB 3.0GB 3.0GB 3.0GB 3.0GB 3.0GB 0B; df_seq 97; export VDE_DISK_HINT_THRESHOLD=90
+out=$(vde_maybe_prune_build_cache false 2>&1)
+if [[ "$(pruned | tail -1)" == "builder prune --all -f" && "$(pruned | wc -l | tr -d ' ')" == "6" && "${out}" == *"97%"* && "${out}" == *"emptied"* ]]; then
+    test_pass "five rungs, then the full prune, with the disk percentage in the message"
+else
+    test_fail "disk pressure persists" "prunes=[$(pruned)] out=${out}"
+fi
+
+test_start "disk monitor: a malformed VDE_DISK_HINT_THRESHOLD is refused with a warning and the default (90) is used, never read as 0"
+reset_stub; du_seq 3.0GB; df_seq 55; export VDE_DISK_HINT_THRESHOLD=oops
+out=$(vde_maybe_prune_build_cache false 2>&1)
+if [[ -z "$(pruned)" && "${out}" == *"VDE_DISK_HINT_THRESHOLD"* && "${out}" == *"within"* ]]; then
+    test_pass "warned, default limit used, cache kept"
+else
+    test_fail "malformed threshold" "prunes=[$(pruned)] out=${out}"
+fi
+reset_stub; du_seq 3.0GB; df_seq 55; export VDE_DISK_HINT_THRESHOLD=0
+out=$(vde_maybe_prune_build_cache false 2>&1)
+[[ -z "$(pruned)" && "${out}" == *"VDE_DISK_HINT_THRESHOLD"* ]] && test_pass "0 is out of range too" || test_fail "threshold 0" "prunes=[$(pruned)] out=${out}"
+
+test_start "full prune that cannot free the cache (a running build holds it): the message says the limit was NOT reached, never 'emptied'"
+reset_stub; du_seq 99GB
+out=$(vde_maybe_prune_build_cache false 2>&1); rc=$?
+if [[ $rc -eq 0 && "${out}" == *"99GB"* && "${out}" == *"not reached"* && "${out}" != *"emptied it"* ]]; then
+    test_pass "honest about what remained"
+else
+    test_fail "full prune verified" "rc=${rc} out=${out}"
+fi
+
+test_start "disk monitor: a disk that cannot be measured (remote daemon) changes nothing: the cap rule alone decides"
+reset_stub; du_seq 3.0GB; df_seq 99; export DOCKER_HOST=tcp://example.invalid:2375
+out=$(vde_maybe_prune_build_cache false 2>&1)
+if [[ -z "$(pruned)" && "${out}" == *"within"* ]]; then
+    test_pass "remote daemon: disk not measured, cache kept"
+else
+    test_fail "remote daemon" "prunes=[$(pruned)] out=${out}"
+fi
+unset DOCKER_HOST
+
+test_start "the default cap is the measured live set plus 1GB: 6.279GB (base, python, postgres, rust) + 0.443GB (redis) + 1GB"
+typeset expect_b=$(( 6279000000 + 443000000 + 1000000000 ))
+typeset got_b; got_b="$(_vde_bc_bytes "${_VDE_BC_CAP_DEFAULT}")"
+[[ "${got_b}" == "${expect_b}" ]] && test_pass "default ${_VDE_BC_CAP_DEFAULT} = ${expect_b} bytes" || test_fail "default cap" "${_VDE_BC_CAP_DEFAULT} is ${got_b} bytes, expected ${expect_b}"
+
+test_start "the documents and the --keep-cache help name the same default cap as the code"
+typeset d bad=""
+for d in docs/operations/rebuild-guidelines.md docs/reference/commands.md bin/vde-rebuild; do
+    grep -q -F -- "${_VDE_BC_CAP_DEFAULT}" "${VDE_ROOT_DIR}/${d}" || bad+=" ${d}"
+done
+[[ -z "${bad}" ]] && test_pass "all three name ${_VDE_BC_CAP_DEFAULT}" || test_fail "docs match the code" "missing ${_VDE_BC_CAP_DEFAULT} in:${bad}"
 
 #-------------------------------------------------------------------------------
 test_start "docker not installed: a clear message and a distinct status, not a crash"
