@@ -1,9 +1,9 @@
 # Agent Handoff
 <!-- @shared-law (Forge Component) -->
 
-Written 2026-11-21 and refreshed 2026-12-02 (Signet #829) at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
+Written 2026-11-21 and refreshed 2026-12-03 (Signet #847) at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
 
-State snapshot: 2026-12-02
+State snapshot: 2026-12-03
 
 ## 1. Start here
 
@@ -43,20 +43,21 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 - `.github/workflows/update-stable-alias.yml` updates `stable` to `main` on pushes to `main`. So after a release `stable` equals `main`; a roll without a release leaves `stable` ahead of `main` until the next release. (A parked workflow hardening item is queued for 1.5.8; details stay out of public state files until shipped.)
 - The Release body is built from the approved format in section 6.
 
-## 4. What happened (as of 2026-12-02)
+## 4. What happened (as of 2026-12-03)
 
 - **1.5.7 is released** (tag `1.5.7` on `main`, GitHub Release live), the baseline of record. `develop` has moved on; read its tip with `git log -1 origin/develop`.
 - Test infrastructure (umbrella #782, still open) is largely in place: parallel unit suites, flake rerun and history, JUnit and CI job summary, delivery-health report, and a two-tier pre-push gate. What is still planned (coverage format, SARIF output, a pinned test environment, mutation checks, the coverage ratchet) is listed with its status in the layer table of `docs/development/testing.md`.
 - The security infrastructure program (umbrella #804) is under way: the pinned security-tool installer, ownership tags on every tracked file (#802 PRs 1 and 2), and the removal of the retired-code archive directory. Its findings and plans are private by design; public text stays neutral.
 - 2026-12-01 and 2026-12-02: #817 re-indented 17 shell scripts to the 4-space standard and widened the indentation check to every tracked shell script (#777 step 2; #777 stays open for step 3); #820 fixed `bin/generate_video` (#818: records zsh, handles its arguments, cleans up); #828 stated the test-first rule in the Testing Policy and every agent instruction file and pinned it with `tests/unit/test-first-commit-order.test.zsh` (#821). #835 made the push gate enforce the private-word check under its scratch HOME and made every suite that runs the real gate hermetic (#834).
 - `vde upgrade [--dry-run]` (#679) and the earlier items are unchanged. Verify current state with `gh pr list` and `git log`.
+- 2026-12-03: #841 made the push gate record every gate step's time (audit, Proof of Life total and each scenario, documentation audit) in `vde-gate-history.jsonl`, and `bin/vde-test-report.zsh` reports a trend per gate step. #845 (issue #842) moved every CI package install to one shared script, `.github/scripts/ci-apt-install.py`, and retired the CI bash bootstrap exception; its first CI run of the reworked install steps passed. #846 (issue #844) recorded clean as you go and isolation for every agent (section 9). Planned, not built: #843, the sandbox and clean-up safety tools (open; unverified).
 
-## 5. What comes next, in order (as of 2026-12-02)
+## 5. What comes next, in order (as of 2026-12-03)
 
 Pull requests in flight are listed by `gh pr list`. The order of work, which the User sets (ask before changing it):
 
-1. **#830**, one loud command that runs the suites that police the tree, with two standards: name no removed path anywhere, and run the suites that police the files you touched.
-2. **#837**, the push gate records every step's time (audit, Proof of Life total and each scenario, documentation audit) in the run history, so the Proof of Life estimate and a time-remaining countdown read data instead of a hand-copied baseline.
+1. **#843**, safety first: a sandbox for anything an agent executes under test, a per-suite scratch check, a reaper for killed runs, and destructive tools that fail closed.
+2. **#830**, one loud command that runs the suites that police the tree, with two standards: name no removed path anywhere, and run the suites that police the files you touched.
 3. **#833**, a stale-state report at session start (the snapshot date against the merges on `develop`).
 4. **#836**, the reporting and file-format contract that the security scans share (findings, the SBOM, the self-audit report, the database-freshness record), before any scan is used.
 5. **A general private-information scan** (its own Strike, right after #834) covering every commit of a push range, message and diff, not only the tip.
@@ -67,7 +68,7 @@ Pull requests in flight are listed by `gh pr list`. The order of work, which the
 10. **#802** PRs 3 and 4, **#777** step 3 (the last pull request on it says `Closes`), **#814**, then the **#804** umbrella.
 11. **Roadmap:** 1.5.8 is the SECURITY release (its fixes resume only after the security preflight passes; nothing about them goes in public text before they ship), 1.5.9 the DOCS release (scope in `.gemini/STATE/session_handover.md`), 1.6.0 a major refactor, 1.6.x the rest, then VDE2, a complete rewrite in Rust with VDE1 as the reference and test oracle. Conforming to industry standards is a primary goal.
 
-Merged and closed: #834 (the push gate enforces the private-word check) in pull request #835, and #832 (the mantra) in pull request #838.
+Merged and closed: #834 (the push gate enforces the private-word check) in pull request #835, #832 (the mantra) in pull request #838, #837 (the push gate records every gate step's time) in pull request #841, #842 (one shared CI install script) in pull request #845, and #844 (clean as you go and isolation for every agent) in pull request #846.
 
 ## 6. Release notes format (approved, standing)
 
@@ -107,7 +108,7 @@ Needs the User's approval to file. Security-related parked items (queued for 1.5
 Each is a binding rule, not a suggestion. The reason is given so you can apply it to a case this file does not name.
 
 - **The mantra:** "Well documented, empirically tested." It governs how you make your selection of what to do: document everything; prove the issue before choosing a remedy (a bot review, a CI result or a memory of an earlier session is a report to prove, not a fact), then prove the remedy; a remedy is something that works. What you have not checked is unverified and is never stated as fact. The full text, with its six domains, is the section "THE PRINCIPLE: WELL DOCUMENTED, EMPIRICALLY TESTED" in `.gemini/instructions.md`.
-- **Clean as you go and stay isolated.** (the project owner, 2026-12-03: leaving stuff behind is a security and health issue) Whatever a run creates, the run removes when it is done; scratch lives outside the repository in one per-run root made with `mktemp -d /tmp/vde-XXXXXX` (`.gemini/RULES/scratch.md`, no longer an in-repo `.scratch/`); a sub-agent removes what it created and reports anything it left; never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch on a real path. The enforcing tools (a sandbox, a per-suite scratch check, a reaper for killed runs) are issue #843.
+- **Clean as you go and stay isolated.** (the project owner, 2026-12-03: leaving stuff behind is a security and health issue) Whatever a run creates, the run removes when it is done; scratch lives outside the repository in one per-run root made with `mktemp -d /tmp/vde-XXXXXX` (`.gemini/RULES/scratch.md`, no longer an in-repo `.scratch/`); a sub-agent removes what it created and reports anything it left; never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch on a real path, other than the project's own startup ritual, push gate and test runner, which are designed to run on a real machine under their own gates (recorded in pull request #846, issue #844). The enforcing tools (a sandbox, a per-suite scratch check, a reaper for killed runs) are issue #843, open and not built (unverified).
 - **Follow standard team practice**, even as a team of one. When we choose a practice, name the industry standard and where to read it; write every deviation down with its reason, in the repository (the rules must be readable by students and new developers, not only in an agent's memory). The standards map (#823) collects them.
 - **Test-first evidence.** Tests are written first and run on the current code (RED); the implementation is reworked until they pass, never by weakening or faking a test; tests are committed with the implementation they judge, so every pushed commit passes the gate (bisectable) and the tip is green; the full literal RED and GREEN runs go in the commit message AND the pull request. Why: the tests are the specification, and the history is the provenance for tracing and security audits. Source of truth: the subsection `Test-first evidence (binding)` in `docs/development/testing.md`.
 - The unit of work is **one problem per pull request**, with as many commits as the problem needs. You must never stack pull requests: GitHub closes a pull request whose base branch `--delete-branch` removed (this closed #819); open the follow-up against `develop` after the first merge.
@@ -119,7 +120,7 @@ Each is a binding rule, not a suggestion. The reason is given so you can apply i
 - **The pre-push gate** certifies the full suite and the Proof of Life on the pushed tip (about 18 minutes) and every commit at a fast tier. Never shorten, cache, mock, rerun or parallelize the Proof of Life. Never stop a healthy gate; a dead or hung one may be killed, then clean up (stop Spokes, remove locks and scratch, `docker builder prune --all -f`).
 - **Rule K** (at most 3 Spokes) is this machine's tested limit: never propose raising it. **Free mixing** on `vde-net` is a design principle (`docs/governance/vde-spec.md` section 6.1): never add inter-Spoke authentication as a fix.
 - **Mandate E in practice:** write the test yourself, then one `worker` sub-agent per document (the prompt begins with the security preamble, then the testing preamble, and names the exact phrases the test requires), then verify with the test and `git diff`; the reviewer checks before every commit; sub-agents never commit.
-- **Style:** zsh only, 4-space indentation, `print -P` / `print -r --` (never `echo -e`), no `sleep` (use `zselect`), scratch under `<root>/.scratch/` (untracked, never `/tmp`). In human-facing docs at 1.5.9 say "Toolset" for the Armor.
+- **Style:** zsh only, 4-space indentation, `print -P` / `print -r --` (never `echo -e`), no `sleep` (use `zselect`), scratch outside the repository in one per-run root (`mktemp -d /tmp/vde-XXXXXX`, see `.gemini/RULES/scratch.md`). In human-facing docs at 1.5.9 say "Toolset" for the Armor.
 - **Security is a Forge-only, private program** (umbrella #804): tools, scans, models and findings live in the private directory; public text stays neutral (NO AID TO THE ENEMY). The preflight must pass before the 1.5.8 fixes resume.
 - **Working with the User:** plain words, no jargon (explain a term the first time); start each reply with one line saying what, if anything, waits on the User; end a turn with a short recap (done, waiting on you, next); ask one question at a time with a recommendation; park side findings instead of filing issues unasked.
 - **Review bots (Sourcery):** read the review for disclosure first, then fix each finding with a named commit or decline it with evidence, reply on every thread. A reasoned decline is accepted and remembered by the bot.
@@ -166,13 +167,14 @@ Read this as if the agent who wrote it will never run again: nothing here depend
 - No early release: never ship a partial release, or release to escape a failed gate or red CI. Stop, tell the User, fix on `develop`, and wait.
 
 **Tools you may need**
-- **What already measures what.** The run history is `vde-test-history.jsonl` in the git common directory, one line per suite per run (#779). `bin/vde-test-report.zsh` reads it for the slowest suites, the flakiest ones, the run-time trend and the pipeline duration. The gate prints a line per step and a PROOF OF LIFE TIMING table; the table is printed, not yet saved (#837). Timing facts (#774): on 2026-12-02 a full-tier gate took about 1100 s and the Proof of Life about 930 to 944 s of that; the suites run in parallel, so their wall time is far below the sum of their seconds. Rule: before you say a measurement does not exist, check the repository and `docs/development/testing.md`.
+- **What already measures what.** The run history is `vde-test-history.jsonl` in the git common directory, one line per suite per run (#779). `bin/vde-test-report.zsh` reads it for the slowest suites, the flakiest ones, the run-time trend and the pipeline duration. The gate prints a line per step and a PROOF OF LIFE TIMING table; since #841 each gate step's time is saved in `vde-gate-history.jsonl` next to the suite history (the PROOF OF LIFE TIMING table is still printed too). Timing facts (#774): on 2026-12-02 a full-tier gate took about 1100 s and the Proof of Life about 930 to 944 s of that; the suites run in parallel, so their wall time is far below the sum of their seconds. Rule: before you say a measurement does not exist, check the repository and `docs/development/testing.md`.
 - `bin/generate_video` makes GIFs of terminal sessions with VHS (installed from the Charm apt repository, with `ttyd` and `ffmpeg`; the User runs the apt steps). Check a GIF by extracting several frames (`ffmpeg -i x.gif -vsync 0 f_%03d.png`), never only the first.
 - The role skills in `.gemini/SKILLS/` (reviewer, coder, tester, planner, scout and the rest) are procedures; run the reviewer before every commit.
 
 ## 12. Starting the next session
 
 Begin with sections 1 and 5 of this file, then run the startup ritual (main agent only). One-line starters the User can paste into a fresh session:
+- `Read .gemini/STATE/handoff.md and start #843, the sandbox and clean-up safety work.`
 - `Read .gemini/STATE/handoff.md and start #823, the standards map.`
 - `Read .gemini/STATE/handoff.md and start #815, the threat model.` (its own new session; the document is private)
 - `Read .gemini/STATE/handoff.md and start #801, the security and vulnerability scanning work.` (its own new session; output is private)

@@ -3,7 +3,7 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
-State snapshot: 2026-12-02
+State snapshot: 2026-12-03
 
 ## Paired Update Policy
 This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gemini/STATE/session_handover.md). A change that touches either file MUST touch the other in the same PR, so accomplishments (there) and outstanding debt (here) cannot drift apart. `bin/paired_update_enforcer` (CI workflow "Paired Update Check") compares the files a PR changed against its base and fails when only one of the two changed.
@@ -27,11 +27,14 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 - Agent skills that describe TDD without the commit-evidence rule (planner, supervisor, rule-enforcer): to be brought in line when the standards map is written (the test-first rule landed in #828).
 - Ownership tags (#802): PRs 3 and 4 (tag syntax per file format, then expected-owner rules).
 - Indentation (#777): step 3, the enforcement check; the last pull request on it says `Closes`.
-- Agent state files (Signet #829): refreshed to 2026-12-02; the pair is refreshed together with `.gemini/STATE/handoff.md` and `.gemini/STATE/MEMORY.md`, and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
+- Agent state files (Signet #829): refreshed to 2026-12-03 in Signet #847; the pair is refreshed together with `.gemini/STATE/handoff.md` and `.gemini/STATE/MEMORY.md`, and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
 - Push gate and the private-word check (#834): merged in #835. The gate resolves the private word list from the real home before it scrubs HOME; a fork or a fresh machine gets a loud "only the shapes" notice and is not blocked; an unusable list blocks. Still open from its reviews: the general private-information scan over every commit of a push range, and a refusal of a push whose tip moved while the gate certified it.
 - Mantra as a binding principle (#832): merged in PR #838 ("Well documented, empirically tested", stated concretely in every file agents load and pinned by a wiring test).
 - Policing suites (#830): one loud command that runs the suites that police the tree; two standards (name no removed path anywhere; run the suites that police the files you touched).
-- Gate step times (#837): the push gate records every step's time (audit, Proof of Life total and each scenario, documentation audit) in the run history (`vde-test-history.jsonl`), so the Proof of Life estimate and a time-remaining countdown read data; the hand-copied baseline in the Testing Policy is then computed from the history.
+- Gate step times (#837): merged in #841. The push gate records every gate step's time (audit, Proof of Life total and each scenario, documentation audit) in the run history (`vde-gate-history.jsonl`); the test report shows a trend per gate step; the Proof of Life estimate and a time-remaining countdown can now read data.
+- CI package installs (#842): merged in #845. One shared script, `.github/scripts/ci-apt-install.py`, runs every CI package install (bounded attempts, each step under root's own `timeout`, a best-effort `dpkg --configure -a` after a timed-out attempt, validated package names, fails closed outside CI, deletes nothing). The CI bash bootstrap exception is retired; the first CI run of the reworked steps passed.
+- Clean as you go and isolation (#844): merged in #846. Every agent records both: scratch lives outside the repository in `mktemp -d /tmp/vde-XXXXXX`, and no agent probes real paths except the project's own startup ritual, push gate and test runner. The enforcing tools (sandbox, per-suite scratch check, reaper) are tracked in #843.
+- Sandbox, per-suite scratch check and reaper (#843): planned, not built (unverified until built). It is first in the order of work: #843, then #830, #833, #836.
 - Stale-state report (#833): the snapshot date against the merges on `develop`, loud at session start, not a blocking gate.
 - A general private-information scan (its own Strike): every commit of a push range, message and diff, not only the tip.
 - A change of evidence format (its own Strike): commits and pull requests carry the behaviour story per check; the full literal output sits in the pull request in a collapsed block; the Test-first evidence wording is updated.

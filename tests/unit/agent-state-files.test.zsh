@@ -65,6 +65,12 @@ typeset -a HANDOFF_FRAGS=(
     '#836'
     '#838'
     '#837'
+    '#841'
+    '#842'
+    '#843'
+    '#844'
+    '#845'
+    '#846'
     'vde-test-history.jsonl'
     'bin/vde-test-report.zsh'
     'PROOF OF LIFE TIMING'
@@ -78,9 +84,9 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -130,6 +136,16 @@ typeset -a STALE_MARKERS=(
     'PR 2 (tag position by format'
     '#834**, the push gate enforces the private-word check: built and in review'
     'NEXT ACTION: #834'
+    # Issue #847: facts that the merges of #841, #845 and #846 made false (the old scratch rule contradicts the merged one).
+    'State snapshot: 2026-12-02'
+    'scratch under `<root>/.scratch/` (untracked, never `/tmp`)'
+    'the table is printed, not yet saved (#837)'
+    '# VDE Session Handover: 2026-12-02'
+    '## RECENT STRIKES (2026-11-29 to 2026-12-02)'
+    '2. **#837**, the push gate records every step'
+    '- #837 (open):'
+    '#837 the push gate records every step'
+    '- Gate step times (#837): the push gate records'
     # Generic on purpose: a state file describes the tree AFTER its pull request merges, so any "this refresh" self-reference is false once it does.
     'this refresh'
 )
@@ -277,8 +293,15 @@ order_problems() {
         fi
     done
     (( held )) && return 0
-    a="$(first_offset "$text" "$num_a")"
-    b="$(first_offset "$text" "$num_b")"
+    # No single line holds both numbers: compare them within the numbered queue lines ("1. ...", "2. ...") when both are
+    # named there, so an earlier explanatory mention cannot satisfy the pin while the queue itself is reversed (#847).
+    local queue="" scope="$text"
+    for line in "${lines[@]}"; do
+        [[ "$line" =~ '^[[:space:]]*[0-9]+\.[[:space:]]' ]] && queue+="${line}"$'\n'
+    done
+    [[ "$queue" == *"$num_a"* && "$queue" == *"$num_b"* ]] && scope="$queue"
+    a="$(first_offset "$scope" "$num_a")"
+    b="$(first_offset "$scope" "$num_b")"
     [[ -n "$a" ]] || print -r -- "PROBLEM: ${name}: ${num_a} is missing"
     [[ -n "$b" ]] || print -r -- "PROBLEM: ${name}: ${num_b} is missing"
     if [[ -n "$a" && -n "$b" ]] && (( a > b )); then
@@ -296,14 +319,15 @@ for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plan
     fi
 done
 
-# C9: the three files that name the next work (handoff, session handover and the remediation plan) also work #830 before
-# #837 (the pin added with #839). A plan without #830 or #837 fails here, naming the file.
+# C9: the three files that name the next work (handoff, session handover and the remediation plan) also work #843 (the
+# sandbox and clean-up safety work) before #830. The pin was #830 before #837 (added with #839); #837 merged in #841, so
+# issue #847 moved it to the safety work that now comes first. A plan without #843 or #830 fails here, naming the file.
 for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plans/session_handover_remediation.md; do
-    test_start "C9: ${order_rel} works #830 before #837"
+    test_start "C9: ${order_rel} works #843 before #830"
     read_doc "$order_rel" C9 || continue
-    order_out="$(order_problems "$order_rel" "$REPLY" '#830' '#837')"
+    order_out="$(order_problems "$order_rel" "$REPLY" '#843' '#830')"
     if [[ -z "$order_out" ]]; then
-        test_pass "C9: ${order_rel} works #830 before #837"
+        test_pass "C9: ${order_rel} works #843 before #830"
     else
         test_fail "C9" "${order_out//$'\n'/ | }"
     fi
@@ -486,6 +510,19 @@ typeset queue_swapped_833="${queue_head}"$'\n'"1. #833 x, #830 y, #837 z"
 expect_changed "queue line with #837 before #830 sample" "$queue_good_837" "$queue_swapped_837" && \
     expect_flag "a queue line with #837 before #830 is flagged for the pair (#830,#837)" "#837 is first, #830 must be worked first" "$(order_problems "sample" "$queue_swapped_837" '#830' '#837')"
 [[ -z "$(order_problems "sample" "$queue_good_837" '#830' '#837')" ]] && test_pass "C6: a queue line with #830 before #837 is not flagged" || test_fail "C6: queue line right order" "flagged: $(order_problems "sample" "$queue_good_837" '#830' '#837')"
+typeset queue_good_843="1. #843 x, #830 y, #833 z"
+typeset queue_swapped_843="1. #830 x, #843 y, #833 z"
+expect_changed "queue line with #830 before #843 sample" "$queue_good_843" "$queue_swapped_843" && \
+    expect_flag "a queue line with #830 before #843 is flagged for the pair (#843,#830)" "#830 is first, #843 must be worked first" "$(order_problems "sample" "$queue_swapped_843" '#843' '#830')"
+[[ -z "$(order_problems "sample" "$queue_good_843" '#843' '#830')" ]] && test_pass "C6: a queue line with #843 before #830 is not flagged" || test_fail "C6: queue line #843 right order" "flagged: $(order_problems "sample" "$queue_good_843" '#843' '#830')"
+# The numbered queue decides when its items sit on separate lines: an earlier explanatory mention of #843 must not mask a
+# reversed queue (the handoff names #843 in an earlier section than its numbered list).
+typeset nq_intro="2026-12-03: planned, not built: #843."
+typeset nq_good="${nq_intro}"$'\n'"1. **#843**, safety first"$'\n'"2. **#830**, the policing command"
+typeset nq_swapped="${nq_intro}"$'\n'"1. **#830**, the policing command"$'\n'"2. **#843**, safety first"
+expect_changed "reversed numbered queue behind an earlier mention sample" "$nq_good" "$nq_swapped" && \
+    expect_flag "a reversed numbered queue is flagged even when an earlier line names #843 first" "#830 is first, #843 must be worked first" "$(order_problems "sample" "$nq_swapped" '#843' '#830')"
+[[ -z "$(order_problems "sample" "$nq_good" '#843' '#830')" ]] && test_pass "C6: a numbered queue with #843 before #830 is not flagged" || test_fail "C6: numbered queue right order" "flagged: $(order_problems "sample" "$nq_good" '#843' '#830')"
 expect_changed "queue line with #833 before #830 sample" "$queue_good_837" "$queue_swapped_833" && \
     expect_flag "a queue line with #833 before #830 is flagged for the pair (#830,#833)" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$queue_swapped_833" '#830' '#833')"
 
