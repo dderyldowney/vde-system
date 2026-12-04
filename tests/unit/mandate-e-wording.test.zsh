@@ -59,6 +59,28 @@ for entry in "${OLD[@]}"; do
     if grep -q -F -- "${phrase}" "${ROOT}/${file}"; then test_fail "W2 ${file}" "the old wording is still there: ${phrase}"; else test_pass "W2 ${file}"; fi
 done
 
+# The wider doctrine of the same file (Core Mandate, MCP priority, the pre-task checklist and the phase workflow) says what is
+# done in practice: the main agent works directly by default; helpers and MCP services are used where they are worth their cost.
+typeset DOC=.gemini/RULES/subagent_mcp_mandate.md
+test_start "W4: ${DOC} says helpers and MCP services are used where they are worth their cost"
+if grep -q -F -- "Use sub-agents and MCP services where they are worth their cost" "${ROOT}/${DOC}"; then test_pass "W4"; else test_fail "W4" "the Core Mandate sentence is missing"; fi
+typeset -a OLD_DOCTRINE=(
+    "ALL work MUST use sub-agents"
+    "Single-agent direct execution is forbidden"
+    "never does the work"
+    "ALWAYS first choice"
+    "MCP services are ALWAYS preferred"
+    "sub-agents MUST be spawned before any direct tool use begins"
+    "Spawn scout swarm"
+    "Each phase MUST begin with"
+    "Main agent doing research"
+    "Single-agent test runs"
+)
+for phrase in "${OLD_DOCTRINE[@]}"; do
+    test_start "W5: ${DOC} no longer says: ${phrase}"
+    if grep -q -F -- "${phrase}" "${ROOT}/${DOC}"; then test_fail "W5 ${phrase}" "the old doctrine is still there"; else test_pass "W5 ${phrase}"; fi
+done
+
 # the term the state-file suite pins must survive in the handoff
 test_start "W3: handoff.md still names Mandate E (tests/unit/agent-state-files.test.zsh pins it)"
 if grep -q -F -- "Mandate E" "${ROOT}/.gemini/STATE/handoff.md"; then test_pass "W3"; else test_fail "W3" "Mandate E is no longer named in handoff.md"; fi
