@@ -129,7 +129,7 @@ All work must proceed through these phases in order. Skipping phases or "optimiz
 - **Pre-Edit Gate (CRITICAL STOP)**:
   1. STATE: "I am about to make [N] direct edit(s) to [files]."
   2. COUNT: Is N > 1?
-     - MAIN AGENT: **STOP.** Spawn a coder sub-agent swarm. **DO NOT PROCEED DIRECTLY.**
+     - MAIN AGENT: make the edits ONE FILE PER STEP (name the file, edit it, then the next); never batch several files into one step. Use a coder sub-agent swarm only when each file's job is large enough to be worth the helper's measured cost (about 85,000 tokens to start one, measured 2026-12-04), and report that cost to the User in the same turn.
      - SUB-AGENT: **STOP.** Report back: "This task requires >1 file edit. Split into a swarm or re-assign."
      - N = 1: Proceed directly.
   3. AFTER: Run `/vde-enforce` to verify compliance.
@@ -160,7 +160,7 @@ All work must proceed through these phases in order. Skipping phases or "optimiz
 
 ## 4. Swarm Orchestration Rules
 
-- **Main Agent**: Acts as the orchestrator. Synthesizes results, maintains `.gemini/STATE/MEMORY.md`, and spawns swarms. **Does NOT write multi-file code UNLESS sub-agents are technically unavailable, in which case it may perform direct implementation provided every action is strictly supervised by the Enforcer.**
+- **Main Agent**: Acts as the orchestrator. Synthesizes results, maintains `.gemini/STATE/MEMORY.md`, and spawns swarms only when each file's job is large enough to be worth the helper's measured cost. **It edits one file per step itself and never batches several files into one step; every action stays supervised by the Enforcer.**
 - **Sub-Agents**: Specialized experts. They inherit context from the Main Agent and perform isolated, single-file tasks.
 - **Controlled Commits**: Sub-agents MUST NEVER make commits of their own accord. They operate strictly under the Orchestrator's intent. The Orchestrator may serialize commits using sub-agents, but the responsibility for the Record's integrity belongs to the Alor.
 - **Inheritance Mandate**: Sub-agents (Verd'ika) MUST inherit all context from the Alor (Main Agent). This includes the certification of the **Proof of Life** Heartbeat; sub-agents are strictly forbidden from executing this ritual themselves. Re-reading or freshly pulling files that are already present in the Main Agent's context (specifically those loaded via the `@` startup checklist) is strictly forbidden. This prevents infinite loops and context window crashes.

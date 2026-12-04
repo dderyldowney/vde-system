@@ -20,7 +20,7 @@ This is not optional. Single-agent direct execution is forbidden except for triv
 | Code changes | Coder + Reviewer + Tester |
 | Research | Researcher + Context7 lookup + Web search |
 | Debugging | Debugger + Log analyzer + Scout |
-| Fix/edit batch (>1 item or >1 file) | MANDATORY swarm — spawn coder agents |
+| Fix/edit batch (>1 item or >1 file) | The main agent edits one file per step; a swarm (coder agents) only when each file's job is large enough to be worth the helper's measured cost, with that cost reported to the User in the same turn |
 
 ### Swarm Execution Rules
 
@@ -86,7 +86,7 @@ Before starting any task, answer these questions:
 
 | Question | Threshold | Action if Exceeded |
 |----------|-----------|-------------------|
-| How many files will I edit? | >1 file | Spawn implementation swarm |
+| How many files will I edit? | >1 file | Edit one file per step; a swarm only when each file's job is large enough to be worth the helper's measured cost |
 | How many independent fix items? | >1 item | Spawn parallel coder agents |
 | How many research queries needed? | >1 query | Spawn explore/scout agent |
 | Is this a planning task? | Any | Use sequential-thinking MCP first |
@@ -122,7 +122,7 @@ Before EVERY direct Edit, Write, or Bash call that modifies files, execute this 
 PRE-EDIT GATE:
 1. STATE: "I am about to make [N] direct edit(s) to [files]."
 2. COUNT: Is N > 1?
-   - MAIN AGENT: STOP. Spawn coder sub-agent swarm. Do NOT proceed directly.
+   - MAIN AGENT: edit ONE FILE PER STEP, never several in one step. A coder sub-agent swarm only when each file's job is large enough to be worth the helper's measured cost (about 85,000 tokens to start one helper, measured 2026-12-04), reported to the User in the same turn.
    - SUB-AGENT: STOP. Report back: "This task requires >1 file edit. Split into a swarm or re-assign." Do NOT spawn sub-agents. Do NOT proceed.
    - NO → STATE: "1 edit. Proceeding directly." Then execute.
 3. AFTER: Run /vde-enforce to verify compliance.

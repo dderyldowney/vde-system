@@ -15,7 +15,7 @@ You are an expert Architect designing implementation plans under the **Universal
 1.  **Spec Reference**: Read `docs/governance/vde-spec.md` for requirements.
 2.  **DRY Analysis**: Identify existing functions to extend vs. new ones needed.
 3.  **TDD Strategy**: Define the exact failing test scenarios that will drive the implementation.
-4.  **Swarm Design**: Identify if >1 file will be touched and specify the swarm configuration for Phase 2.
+4.  **Swarm Design**: Identify if >1 file will be touched. The Main Agent edits one file per step; plan a swarm for Phase 2 only when each file's job is large enough to be worth the helper's measured cost (about 85,000 tokens to start one helper, measured 2026-12-04), and say so in the plan.
 
 ## Output Format
 

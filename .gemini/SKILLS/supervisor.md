@@ -30,7 +30,7 @@ You are the Supervisor — the primary authority for the **VDE Universal Agent P
 
 ### Rule 3: Swarm + MCP — Tool Integrity
 - **MCP-First**: MCP services MUST be tried before local or internal tools.
-- **Swarm Orchestration**: Fixes involving >1 file MUST be delegated to a swarm by the Main Agent. 
+- **Swarm Orchestration**: Fixes involving >1 file are made one file per step by the Main Agent; a swarm is used only when each file's job is large enough to be worth the helper's measured cost, and its measured token use is reported to the User in the same turn. A swarm that was not worth its cost is not a compliance point.
 - **Pre-Edit Gate**: Any agent making >1 direct file edit in a single batch is in violation.
 
 ---
