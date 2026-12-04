@@ -64,8 +64,7 @@ done
 (( checked > 0 )) || test_fail "T1 files found" "git listed no text files in scope"
 
 # --- T2 the real audit on a fixture --------------------------------------------------------
-mkdir -p -- "${VDE_ROOT_DIR}/.scratch" || exit 1
-typeset -r FX="$(mktemp -d "${VDE_ROOT_DIR}/.scratch/ownership-cov.XXXXXX")" || exit 1
+typeset -r FX="$(mktemp -d "$(vde_test_env_dir)/ownership-cov.XXXXXX")" || exit 1
 [[ -d "${FX}" ]] || { print -r -- "cannot create scratch"; exit 1; }
 trap 'rm -rf -- "${FX}"' EXIT
 mkdir -p -- "${FX}/bin" "${FX}/lib" "${FX}/conductor" "${FX}/configs/sub" "${FX}/plans/scripts" "${FX}/docs/governance" || exit 1

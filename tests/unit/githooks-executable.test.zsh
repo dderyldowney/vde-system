@@ -63,8 +63,9 @@ for hook_file in "${(@ko)INDEX_MODES}"; do
 done
 
 # --- the reader on hostile names, in a fixture repository the test builds ------------------
-mkdir -p -- "${VDE_ROOT_DIR}/.scratch" || exit 1
-typeset -r FX="$(mktemp -d "${VDE_ROOT_DIR}/.scratch/githooks-modes.XXXXXX")" || exit 1
+typeset SCRATCH_BASE="$(vde_test_env_dir)"
+[[ -n "${SCRATCH_BASE}" ]] || { print -r -- "no private scratch directory"; exit 1; }
+typeset -r FX="$(mktemp -d "${SCRATCH_BASE}/githooks-modes.XXXXXX")" || exit 1
 [[ -d "${FX}" ]] || { print -r -- "cannot create scratch"; exit 1; }
 trap 'rm -rf -- "${FX}"' EXIT
 env "${_VDE_GATE_SCRUB[@]}" git -C "${FX}" init -q || exit 1

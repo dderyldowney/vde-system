@@ -28,8 +28,7 @@ test_fail()  { print -P -- "${RED}[FAIL]${RESET} $1: $2"; (( ++TESTS_FAILED )); 
 
 source "${VDE_ROOT_DIR}/lib/vde-gate-commits" || exit 1
 
-mkdir -p -- "${VDE_ROOT_DIR}/.scratch" || exit 1
-typeset -r WORK="$(mktemp -d "${VDE_ROOT_DIR}/.scratch/ownership-man.XXXXXX")" || exit 1
+typeset -r WORK="$(mktemp -d "$(vde_test_env_dir)/ownership-man.XXXXXX")" || exit 1
 [[ -d "${WORK}" ]] || { print -r -- "cannot create scratch"; exit 1; }
 trap 'rm -rf -- "${WORK}"' EXIT
 

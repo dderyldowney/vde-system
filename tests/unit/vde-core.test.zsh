@@ -17,6 +17,13 @@ typeset PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # Source dependencies
 source "$PROJECT_ROOT/lib/vde-shell-compat"
 source "$PROJECT_ROOT/lib/vde-constants"
+# The library's cache defaults to <repo>/.cache; the suite keeps its cache in its own private scratch directory.
+typeset _core_scratch
+_core_scratch="$(vde_test_env_dir)" && [[ -n "${_core_scratch}" ]] || exit 1
+export VDE_CORE_CACHE_DIR="${_core_scratch}/cache"
+# lib/vde-core keeps a VDE_CORE_VM_TYPES_CACHE the caller exported, so it is set too: otherwise the cache tests would write to,
+# and delete, the caller's file (tests/unit/vde-core-cache-isolation.test.zsh holds the proof).
+export VDE_CORE_VM_TYPES_CACHE="${VDE_CORE_CACHE_DIR}/vm-core.cache"
 source "$PROJECT_ROOT/lib/vde-core"
 
 # Test configuration

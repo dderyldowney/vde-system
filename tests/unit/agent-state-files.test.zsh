@@ -388,9 +388,9 @@ done
 # The private-word mechanism is shown with SYNTHETIC markers in a throwaway list; the real list is never echoed.
 typeset -a REAL_MARKERS=("${PRIVATE_MARKERS[@]}")
 typeset FAKE_LIST
-mkdir -p "${ROOT}/.scratch"
 typeset FAKE_DIR
-FAKE_DIR="$(mktemp -d "${ROOT}/.scratch/agent-state-files.XXXXXX")"
+FAKE_DIR="$(mktemp -d "$(vde_test_env_dir)/agent-state-files.XXXXXX")" || exit 1
+trap 'command rm -rf -- "${FAKE_DIR}"' EXIT
 FAKE_LIST="${FAKE_DIR}/markers.txt"
 print -r -- $'# a comment\n\nzz-fake-private-word\nAnother Fake Marker' > "$FAKE_LIST"
 if load_private_markers "$FAKE_LIST" && (( ${#PRIVATE_MARKERS} == 2 )); then
@@ -430,7 +430,7 @@ else
     test_pass "C6: a missing marker list is reported, not accepted"
 fi
 command rm -f "$FAKE_LIST"
-rmdir "$FAKE_DIR"
+command rm -rf -- "${FAKE_DIR}"
 PRIVATE_MARKERS=("${REAL_MARKERS[@]}")
 
 for frag in "${STALE_MARKERS[@]}"; do
