@@ -32,10 +32,9 @@ check() {
 }
 
 typeset -r HELPER="${VDE_ROOT_DIR}/configs/udev/vde-usb-remap"
-# Scratch is a fresh mktemp directory under the project .scratch (never /tmp, never a reused
-# path); the trap removes only that directory.
-mkdir -p -- "${VDE_ROOT_DIR}/.scratch" || exit 1
-typeset -r WORK="$(mktemp -d "${VDE_ROOT_DIR}/.scratch/udev-remap.XXXXXX")" || exit 1
+# Scratch is a fresh mktemp directory under the suite's private scratch directory
+# (vde_test_env_dir), not the project; the trap removes only that directory.
+typeset -r WORK="$(mktemp -d "$(vde_test_env_dir)/udev-remap.XXXXXX")" || exit 1
 [[ -d "${WORK}" ]] || { print -r -- "cannot create scratch"; exit 1; }
 trap 'rm -rf -- "${WORK}"' EXIT
 mkdir -p -- "${WORK}/bin" || exit 1
