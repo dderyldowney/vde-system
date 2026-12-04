@@ -15,7 +15,7 @@ Scratch work lives outside the repository: never inside the project and never in
 Clean as you go: leaving scratch behind is a security and health problem, not only untidiness. A leftover directory can hold private output or a copy of a tree, and piles of them hide isolation leaks.
 - Rule for runs: a run removes its own root when it is done, on every exit path, a failing one included.
 - Rule for sub-agents: a sub-agent removes what it created and reports anything it left.
-- Rule for killed runs: the age-based reaper is a backstop for runs that were killed, never the plan.
+- Rule for killed runs: the age-based reaper is a backstop for runs that were killed, never the plan. It is `bin/vde-reap-scratch.zsh`: a dry run unless given `--apply`; it only ever removes a name the project makes, a real directory that is old, owned by you and used by no process, and it leaves any directory that holds a git work tree for a person to look at (the rules are in `docs/development/testing.md`).
 - Removal is by the exact path that was created, never through a variable that could be empty, and never the whole of `/tmp`.
 - A test suite or tool that leaves anything in its private temporary directory is a defect.
 
