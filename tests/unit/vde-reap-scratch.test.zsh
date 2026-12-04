@@ -1,0 +1,256 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Unit Tests: the age-based reaper for scratch left by killed runs (Signet #843, part 3).
+#
+# bin/vde-reap-scratch.zsh is the BACKSTOP: a run removes its own scratch, and the reaper only removes what a killed
+# run could not. It touches a direct child of the base only when ALL of these hold: the name is one the project makes,
+# it is a real directory (never a symlink) that holds no git work tree, it belongs to the caller, it is older than the minimum age (the newest
+# thing inside it too) and no process uses it (working directory, command line, open file). A test ssh-agent is
+# stopped only when its socket sits under such a name, it is older than the minimum age and (when the directory
+# still exists) the directory is reapable too. The default is a dry run; --apply removes.
+#
+# Every case runs on a fixture base inside the suite's scratch directory, never on /tmp.
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+typeset ROOT="${0:A:h:h:h}"
+typeset REAPER="${ROOT}/bin/vde-reap-scratch.zsh"
+typeset TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+
+typeset SCRATCH
+SCRATCH="$(vde_test_env_dir)" && [[ -n "${SCRATCH}" ]] || exit 1
+SCRATCH="$(mktemp -d "${SCRATCH}/reap.XXXXXX")" || exit 1
+typeset -a STARTED_PIDS=()
+cleanup() {
+    local p
+    for p in "${STARTED_PIDS[@]}"; do kill -KILL "${p}" 2>/dev/null; done
+    [[ -n "${AGROOT}" && "${AGROOT}" == /tmp/vde-?????? ]] && rm -rf -- "${AGROOT}"
+    rm -rf -- "${SCRATCH}"
+}
+trap cleanup EXIT
+
+typeset -g OUT='' RC=0 B=''
+typeset -gi CASE=0
+# new_base: a fresh fixture base. old DIR: age a path (and what is inside it) three days.
+# Unix socket paths are limited to about 104 characters and the runner's private TMPDIR is long, so the agent
+# cases (G) use a short base made directly under /tmp, removed on exit.
+typeset -g AGROOT=''
+new_short_base() {
+    CASE=$(( CASE + 1 ))
+    [[ -n "${AGROOT}" ]] || AGROOT="$(mktemp -d /tmp/vde-XXXXXX)" || exit 1
+    B="${AGROOT}/b${CASE}"; mkdir -p "${B}"
+}
+new_base() { CASE=$(( CASE + 1 )); B="${SCRATCH}/b${CASE}"; mkdir -p "${B}"; }
+old() { touch -h -d '3 days ago' "$@" 2>/dev/null; }
+make_old_dir() {
+    mkdir -p "$1/inner"; print x > "$1/inner/f"
+    old "$1/inner/f" "$1/inner" "$1"
+}
+reap() { OUT="$("${REAPER}" "$@" 2>&1)"; RC=$?; }
+alive() { kill -0 "$1" 2>/dev/null }
+wait_dead() { local i; zmodload zsh/zselect 2>/dev/null; for (( i = 0; i < 100; i++ )); do alive "$1" || return 0; zselect -t 5; done; return 1 }
+
+# start_agent SOCKET: a real ssh-agent on SOCKET; its pid goes to APID.
+typeset -g APID=''
+start_agent() {
+    local line
+    (( ${#1} < 100 )) || { print -r -- "  socket path too long (${#1}): ${1}"; return 1 }
+    mkdir -p "${1:h}"
+    line="$(ssh-agent -s -a "$1" 2>/dev/null)"
+    APID="${${line##*SSH_AGENT_PID=}%%;*}"
+    [[ "${APID}" == <-> ]] || APID=''
+    [[ -n "${APID}" ]] && STARTED_PIDS+=( "${APID}" )
+}
+
+if [[ ! -x "${REAPER}" ]]; then
+    test_fail "setup" "${REAPER} is missing or not executable"
+    print -P "\nPassed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+    exit 1
+fi
+
+# ---------------------------------------------------------------------------
+test_start "D1 the default is a dry run: it names what it would remove and removes nothing"
+new_base; make_old_dir "${B}/vde-Ab3dEf"
+reap --base "${B}" --min-age 3600
+if (( RC == 0 )) && [[ -d "${B}/vde-Ab3dEf" && "${OUT}" == *"would remove"*"vde-Ab3dEf"* ]]; then test_pass "D1"; else test_fail "D1" "rc=${RC} out=${OUT}"; fi
+
+test_start "A1 --apply removes every old directory of a shape the project makes"
+new_base
+typeset -a OURS=( vde-Ab3dEf vde-wt844-n7kR72 vde-lk-xDS4RI vde-fullsuite-home.dVlTMY vde-test-projects.TE8dci vde-ssh-test-1064415 vde-test-lock-excl-961888.queue vde-sbxtest.a1B2c3 vde-nuke-safe.q9W8e7 )
+typeset n
+for n in "${OURS[@]}"; do make_old_dir "${B}/${n}"; done
+reap --base "${B}" --min-age 3600 --apply
+typeset -a LEFT=( "${B}"/*(N) )
+if (( RC == 0 && ${#LEFT} == 0 )); then test_pass "A1"; else test_fail "A1" "rc=${RC} left=${LEFT[*]:t} out=${OUT}"; fi
+
+test_start "A2 a second --apply finds nothing to do"
+reap --base "${B}" --min-age 3600 --apply
+if (( RC == 0 )) && [[ "${OUT}" == *"removed 0"* ]]; then test_pass "A2"; else test_fail "A2" "rc=${RC} out=${OUT}"; fi
+
+test_start "Y1 a young directory is kept"
+new_base; mkdir -p "${B}/vde-Ab3dEf/inner"
+reap --base "${B}" --min-age 3600 --apply
+if [[ -d "${B}/vde-Ab3dEf" && "${OUT}" == *"too young"* ]]; then test_pass "Y1"; else test_fail "Y1" "out=${OUT}"; fi
+
+test_start "Y2 an old directory with a young file deep inside is kept (the newest thing inside counts)"
+new_base; make_old_dir "${B}/vde-Ab3dEf"; print y > "${B}/vde-Ab3dEf/inner/new"; old "${B}/vde-Ab3dEf/inner" "${B}/vde-Ab3dEf"
+reap --base "${B}" --min-age 3600 --apply
+if [[ -f "${B}/vde-Ab3dEf/inner/new" && "${OUT}" == *"too young"* ]]; then test_pass "Y2"; else test_fail "Y2" "out=${OUT}"; fi
+
+test_start "N1 names the project does not make are never touched, and a vde-* stranger is reported"
+new_base
+typeset -a STRANGERS=( vde-Ab3dEfg vde-Ab3d vde-session-roots.txt notvde-Ab3dEf Ab3dEf vde-test-lock-excl-abc )
+for n in "${STRANGERS[@]}"; do make_old_dir "${B}/${n}"; done
+reap --base "${B}" --min-age 3600 --apply
+typeset -a LEFT2=( "${B}"/*(N) )
+if (( ${#LEFT2} == ${#STRANGERS} )) && [[ "${OUT}" == *"not a name the project makes"*"vde-Ab3dEfg"* ]]; then test_pass "N1"; else test_fail "N1" "left=${#LEFT2} out=${OUT}"; fi
+
+test_start "N2 a regular file with a good name is kept: only real directories are removed"
+new_base; print x > "${B}/vde-Ab3dEf"; old "${B}/vde-Ab3dEf"
+reap --base "${B}" --min-age 3600 --apply
+if [[ -f "${B}/vde-Ab3dEf" && "${OUT}" == *"not a directory"* ]]; then test_pass "N2"; else test_fail "N2" "out=${OUT}"; fi
+
+test_start "S1 a symlink with a good name is kept and its target is untouched"
+new_base; mkdir -p "${SCRATCH}/precious/d"; print keep > "${SCRATCH}/precious/d/f"; old "${SCRATCH}/precious/d/f" "${SCRATCH}/precious/d" "${SCRATCH}/precious"
+ln -s "${SCRATCH}/precious" "${B}/vde-Ab3dEf"; old "${B}/vde-Ab3dEf"
+reap --base "${B}" --min-age 3600 --apply
+if [[ -L "${B}/vde-Ab3dEf" && -f "${SCRATCH}/precious/d/f" && "${OUT}" == *"symlink"* ]]; then test_pass "S1"; else test_fail "S1" "out=${OUT}"; fi
+
+test_start "S2 a symlink INSIDE an old directory is removed as a link: its target is untouched"
+new_base; make_old_dir "${B}/vde-Ab3dEf"; ln -s "${SCRATCH}/precious" "${B}/vde-Ab3dEf/link"; old "${B}/vde-Ab3dEf/link" "${B}/vde-Ab3dEf"
+reap --base "${B}" --min-age 3600 --apply
+if [[ ! -e "${B}/vde-Ab3dEf" && -f "${SCRATCH}/precious/d/f" ]]; then test_pass "S2"; else test_fail "S2" "out=${OUT}"; fi
+
+test_start "U1 a directory a process uses is kept: working directory, command line, open file; removed once the process ends"
+new_base; make_old_dir "${B}/vde-AaAaAa"; make_old_dir "${B}/vde-BbBbBb"; make_old_dir "${B}/vde-CcCcCc"
+typeset UP1 UP2 UP3
+( cd "${B}/vde-AaAaAa/inner" && exec zsh -c 'zmodload zsh/zselect; zselect -t 3000' ) >/dev/null 2>&1 </dev/null &!
+UP1=$!; STARTED_PIDS+=( "${UP1}" )
+zsh -c 'zmodload zsh/zselect; zselect -t 3000' "${B}/vde-BbBbBb/inner" >/dev/null 2>&1 </dev/null &!
+UP2=$!; STARTED_PIDS+=( "${UP2}" )
+zsh -c 'zmodload zsh/zselect; zselect -t 3000' 7< "${B}/vde-CcCcCc/inner/f" >/dev/null 2>&1 </dev/null &!
+UP3=$!; STARTED_PIDS+=( "${UP3}" )
+zmodload zsh/zselect; zselect -t 30
+reap --base "${B}" --min-age 3600 --apply
+typeset -a USED=( "${B}"/*(N/) )
+if (( ${#USED} == 3 )) && [[ "${OUT}" == *"in use by pid ${UP1}"* && "${OUT}" == *"in use by pid ${UP2}"* && "${OUT}" == *"in use by pid ${UP3}"* ]]; then
+    kill -KILL "${UP1}" "${UP2}" "${UP3}" 2>/dev/null; wait_dead "${UP1}"; wait_dead "${UP2}"; wait_dead "${UP3}"
+    reap --base "${B}" --min-age 3600 --apply
+    typeset -a USED2=( "${B}"/*(N) )
+    (( ${#USED2} == 0 )) && test_pass "U1" || test_fail "U1" "not removed after the processes ended: ${USED2[*]:t}"
+else
+    test_fail "U1" "kept=${#USED} out=${OUT}"
+fi
+
+test_start "W1 an old directory that holds a git work tree or repository (at any of the first three levels) is kept: it may hold work nobody saved"
+new_base; make_old_dir "${B}/vde-AaAaAa"; make_old_dir "${B}/vde-BbBbBb"; make_old_dir "${B}/vde-CcCcCc"
+print "gitdir: /elsewhere" > "${B}/vde-AaAaAa/inner/.git"; mkdir -p "${B}/vde-BbBbBb/inner/deeper/.git"; mkdir -p "${B}/vde-CcCcCc/.git"
+old "${B}/vde-AaAaAa/inner/.git" "${B}/vde-BbBbBb/inner/deeper/.git" "${B}/vde-BbBbBb/inner/deeper" "${B}/vde-BbBbBb/inner" "${B}/vde-CcCcCc/.git" "${B}/vde-AaAaAa/inner" "${B}/vde-AaAaAa" "${B}/vde-BbBbBb" "${B}/vde-CcCcCc"
+reap --base "${B}" --min-age 3600 --apply
+typeset -a GITKEPT=( "${B}"/*(N/) )
+if (( ${#GITKEPT} == 3 )) && [[ "${OUT}" == *"vde-AaAaAa (holds a git work tree"* ]]; then test_pass "W1"; else test_fail "W1" "kept=${#GITKEPT} out=${OUT}"; fi
+
+test_start "G1 a stale test ssh-agent under a project-made name is stopped and its directory removed"
+new_short_base; make_old_dir "${B}/vde-TE8dci"
+start_agent "${B}/vde-TE8dci/a.sock"; old "${B}/vde-TE8dci/a.sock" "${B}/vde-TE8dci"
+typeset G1PID="${APID}"
+zselect -t 250
+if [[ -z "${G1PID}" ]]; then test_fail "G1" "could not start a test ssh-agent"; else
+    reap --base "${B}" --min-age 1 --apply
+    if ! alive "${G1PID}" && [[ ! -e "${B}/vde-TE8dci" && "${OUT}" == *"stopped pid ${G1PID}"* ]]; then test_pass "G1"; else test_fail "G1" "alive=$(alive ${G1PID} && print yes || print no) dir=$([[ -e ${B}/vde-TE8dci ]] && print yes || print no) out=${OUT}"; fi
+fi
+
+test_start "G2 a young ssh-agent keeps itself and its old directory"
+new_short_base; make_old_dir "${B}/vde-TE8dci"
+start_agent "${B}/vde-TE8dci/a.sock"; old "${B}/vde-TE8dci/a.sock" "${B}/vde-TE8dci"
+typeset G2PID="${APID}"
+reap --base "${B}" --min-age 3600 --apply
+if alive "${G2PID}" && [[ -d "${B}/vde-TE8dci" ]]; then test_pass "G2"; else test_fail "G2" "out=${OUT}"; fi
+kill -KILL "${G2PID}" 2>/dev/null
+
+test_start "G3 an old ssh-agent whose socket directory is gone is stopped (the orphan case)"
+new_short_base; mkdir -p "${B}/vde-OrPhan"
+start_agent "${B}/vde-OrPhan/agent.sock"; typeset G3PID="${APID}"
+rm -rf -- "${B}/vde-OrPhan"
+zselect -t 250
+reap --base "${B}" --min-age 1 --apply
+if [[ -n "${G3PID}" ]] && ! alive "${G3PID}" && [[ "${OUT}" == *"stopped pid ${G3PID}"* ]]; then test_pass "G3"; else test_fail "G3" "pid=${G3PID} out=${OUT}"; fi
+
+test_start "G4 an ssh-agent whose socket is NOT under a name the project makes is never touched"
+new_short_base; mkdir -p "${B}/mine"
+start_agent "${B}/mine/agent.sock"; typeset G4PID="${APID}"
+zselect -t 250
+reap --base "${B}" --min-age 1 --apply
+if [[ -n "${G4PID}" ]] && alive "${G4PID}"; then test_pass "G4"; else test_fail "G4" "pid=${G4PID} out=${OUT}"; fi
+kill -KILL "${G4PID}" 2>/dev/null
+
+test_start "G5 a process that is not an ssh-agent is never stopped, whatever its command line names"
+new_short_base; make_old_dir "${B}/vde-Other1"
+zsh -c 'zmodload zsh/zselect; zselect -t 3000' "-a ${B}/vde-Other1/home/agent.sock" >/dev/null 2>&1 </dev/null &!
+typeset G5PID=$!; STARTED_PIDS+=( "${G5PID}" )
+zselect -t 250
+reap --base "${B}" --min-age 1 --apply
+if alive "${G5PID}" && [[ -d "${B}/vde-Other1" ]]; then test_pass "G5"; else test_fail "G5" "out=${OUT}"; fi
+kill -KILL "${G5PID}" 2>/dev/null
+
+test_start "G4b an orphan ssh-agent (socket directory gone) under a name the project does NOT make is never touched"
+new_short_base; mkdir -p "${B}/mine"
+start_agent "${B}/mine/agent.sock"; typeset G4BPID="${APID}"
+rm -rf -- "${B}/mine"
+zselect -t 250
+reap --base "${B}" --min-age 1 --apply
+if [[ -n "${G4BPID}" ]] && alive "${G4BPID}"; then test_pass "G4b"; else test_fail "G4b" "pid=${G4BPID} out=${OUT}"; fi
+kill -KILL "${G4BPID}" 2>/dev/null
+
+test_start "G6 a process that only CALLS itself ssh-agent (its program name) is not stopped: the program name is read again before the signal"
+new_short_base; mkdir -p "${B}/vde-Spoof1"
+( exec -a ssh-agent zsh -c 'zmodload zsh/zselect; zselect -t 3000' -a "${B}/vde-Spoof1/agent.sock" ) >/dev/null 2>&1 </dev/null &!
+typeset G6PID=$!; STARTED_PIDS+=( "${G6PID}" )
+zselect -t 250
+reap --base "${B}" --min-age 1 --apply
+if alive "${G6PID}" && [[ "${OUT}" != *"stopped pid ${G6PID}"* ]]; then test_pass "G6"; else test_fail "G6" "out=${OUT}"; fi
+kill -KILL "${G6PID}" 2>/dev/null
+
+test_start "B1 a refused base removes nothing and exits 2: root, a relative path, a missing path, a symlink, the real home"
+new_base; make_old_dir "${B}/vde-Ab3dEf"; ln -s "${B}" "${SCRATCH}/baselink"
+typeset -a BAD=( / relative/dir "${SCRATCH}/nonexistent" "${SCRATCH}/baselink" "${HOME}" )
+typeset bad bad_ok=1
+for bad in "${BAD[@]}"; do
+    reap --base "${bad}" --min-age 3600 --apply
+    (( RC == 2 )) || { bad_ok=0; print -r -- "  base ${bad}: rc=${RC}"; }
+done
+if (( bad_ok )) && [[ -d "${B}/vde-Ab3dEf" ]]; then test_pass "B1"; else test_fail "B1" "a refused base was accepted or the fixture changed"; fi
+
+test_start "B2 a bad option or a bad age exits 2 and removes nothing"
+new_base; make_old_dir "${B}/vde-Ab3dEf"
+typeset ok2=1
+for bad in "--bogus" "--min-age" "--min-age abc" "--min-age -5" "--min-age 1.5" "--base"; do
+    reap --base "${B}" ${=bad} --apply
+    (( RC == 2 )) || { ok2=0; print -r -- "  ${bad}: rc=${RC}"; }
+done
+if (( ok2 )) && [[ -d "${B}/vde-Ab3dEf" ]]; then test_pass "B2"; else test_fail "B2" "an option was accepted"; fi
+
+test_start "B3 the default minimum age is a whole day: a two-hour-old directory is kept, a three-day-old one is removed"
+new_base; make_old_dir "${B}/vde-AaAaAa"; mkdir -p "${B}/vde-BbBbBb"; touch -d '2 hours ago' "${B}/vde-BbBbBb"
+reap --base "${B}" --apply
+if [[ ! -e "${B}/vde-AaAaAa" && -d "${B}/vde-BbBbBb" ]]; then test_pass "B3"; else test_fail "B3" "out=${OUT}"; fi
+
+test_start "B4 the summary line counts what was removed, stopped and kept"
+new_base; make_old_dir "${B}/vde-AaAaAa"; mkdir -p "${B}/vde-BbBbBb"
+reap --base "${B}" --min-age 3600 --apply
+if [[ "${OUT}" == *"reaper: removed 1 entries, stopped 0 processes, kept 1"* ]]; then test_pass "B4"; else test_fail "B4" "out=${OUT}"; fi
+
+print -P "\nPassed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+(( TESTS_FAILED == 0 ))
