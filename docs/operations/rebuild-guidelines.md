@@ -139,15 +139,31 @@ If you are iterating quickly and want to use cache:
 vde start python --rebuild
 ```
 
-**The build cache is cleaned after every successful rebuild or create.** Docker's
-build cache grows by tens of gigabytes over a few `--no-cache` rebuilds and fills the
-disk, so once every build in a command has succeeded VDE removes it
-(`docker builder prune --all -f`, which never touches images, containers or volumes).
-BuildKit cannot scope that to VDE: it clears **all unused build cache on the selected
-Docker daemon, including cache that belongs to your other projects**, which will start
-cold on their next build too. VDE prints which Docker context it is cleaning. The cost
-is that the *next* rebuild starts cold and takes longer. If you are iterating
-and want fast incremental rebuilds, keep the cache and clean it yourself later:
+**The build cache is kept warm, and trimmed when it grows too big.** Docker's build
+cache grows by tens of gigabytes over a few `--no-cache` rebuilds and can fill the
+disk, so once every build in a command has succeeded VDE looks at the cache and the disk:
+
+- The cache is **kept** while it fits **7722MB** and the disk holding Docker's data is
+  under its usage limit (90% by default; `VDE_DISK_HINT_THRESHOLD` changes it). 7722MB is
+  the measured cache of `vde-base`, python, postgres, rust and redis (6.722 GB) plus 1 GB,
+  and the 1 GB is only room for those images to change size when their `apt update`
+  layer runs again. Because these are the images the tests and most students use, the
+  next rebuild of any of them is warm (a normal rebuild of `python` right after its
+  create took 16 s instead of 297 s when the cache was kept).
+- Over the cap, or with the disk over its limit, VDE drops the cache that was unused
+  longest first (7 days, then 3 days, 1 day, 6 hours, 1 hour) and stops as soon as the
+  cache fits and the disk is under its limit. If even the last hour of cache is too much,
+  it empties the cache, as older versions always did.
+- A Docker whose cache size cannot be read gets the full empty, as before.
+- `VDE_BUILD_CACHE_MAX` (for example `12GB`) changes the cap; a value that is not a size
+  is refused with a warning and 7722MB is used.
+- A change to `vde-base` rebuilds every image built from it. That is by design: the old
+  base layers are never reused, and they are the first to age out of the cache.
+
+The trim never touches images, containers or volumes. BuildKit cannot scope it to VDE: it
+applies to **all unused build cache on the selected Docker daemon, including cache that
+belongs to your other projects**. VDE prints which Docker context it is cleaning, the cache
+size and the disk percentage. To keep ALL of the cache, or to empty ALL of it, use:
 
 ```zsh
 vde rebuild --keep-cache python     # keep Docker's build cache after this build

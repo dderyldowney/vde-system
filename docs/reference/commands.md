@@ -160,7 +160,7 @@ vde rebuild python
 # Full clean rebuild without cache
 vde rebuild --no-cache python
 
-# Keep Docker's build cache after the build (it is cleaned by default)
+# Keep ALL of Docker's build cache after the build (by default it is trimmed to a size cap, 7722MB)
 vde rebuild --keep-cache python
 ```
 
@@ -178,11 +178,13 @@ vde cleanup
 vde cache clean
 ```
 
-`vde rebuild` and `vde create` already clean the build cache once every build in the
-command has succeeded, so `vde clean` is for when that did not happen: you passed
-`--keep-cache`, or a build was interrupted. It prints which Docker context it is
-cleaning, and reports how much it freed. Cache that a running build is using is left
-alone. The next build after a clean starts cold, so it takes longer once. It clears
+`vde rebuild` and `vde create` already trim the build cache once every build in the
+command has succeeded: it is kept while it fits 7722MB (set `VDE_BUILD_CACHE_MAX` to change
+that) and the Docker disk is under its usage limit, and the oldest unused part goes first
+when it does not (see the rebuild guidelines). `vde clean` empties ALL of it, for when you
+want the space back or you passed `--keep-cache`, or a build was interrupted. It prints which Docker context it is cleaning, and reports how
+much it freed. Cache that a running build is using is left alone. The next build after
+a clean starts cold, so it takes longer once. It clears
 all unused build cache on that Docker daemon, including cache from your other projects,
 because BuildKit cannot scope the clean to VDE. `--dry-run` reports the total as an
 upper bound, since cache in use by a running build is skipped.
