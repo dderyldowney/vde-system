@@ -129,7 +129,7 @@ All work must proceed through these phases in order. Skipping phases or "optimiz
 - **Pre-Edit Gate (CRITICAL STOP)**:
   1. STATE: "I am about to make [N] direct edit(s) to [files]."
   2. COUNT: Is N > 1?
-     - MAIN AGENT: make the edits ONE FILE PER STEP (name the file, edit it, then the next); never batch several files into one step. Use a coder sub-agent swarm only when each file's job is large enough to be worth the helper's measured cost (the built-in `worker` helper took about 85,000 tokens to start, measured 2026-12-04; a helper with minimal context and explicit commands is expected to cost far less), and report that cost to the User in the same turn.
+     - MAIN AGENT: make the edits ONE FILE PER STEP (name the file, edit it, then the next); never batch several files into one step. Use a coder sub-agent swarm only when each file's job is large enough to be worth the helper's measured cost (the built-in `worker` helper took about 85,000 tokens to start, measured 2026-12-04; a lean helper with minimal context and explicit commands took 10,438 tokens, measured 2026-12-04), and report that cost to the User in the same turn.
      - SUB-AGENT: **STOP.** Report back: "This task requires >1 file edit. Split into a swarm or re-assign."
      - N = 1: Proceed directly.
   3. AFTER: Run `/vde-enforce` to verify compliance.

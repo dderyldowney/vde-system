@@ -5,7 +5,7 @@
 
 **Use sub-agents and MCP services where they are worth their cost. The main agent works directly by default.**
 
-The built-in `worker` helper, as it was used (all tools, the project's instruction files in its context, a loose prompt), cost about 85,000 tokens before it did anything (measured 2026-12-04, Signet #857; the cause is unverified); the same small edit or lookup by the main agent costs a few thousand. A helper built for the job (minimal context, explicit commands) is expected to cost far less, and the rule is to go by the measured cost of whatever helper is used. Cost is a design constraint of this project. A helper pays for work that is large, independent of the rest, or too big for the main context (a broad search of many files, a long parallel run). Whenever a helper is used, its measured token use is reported to the User in the same turn.
+The built-in `worker` helper, as it was used (all tools, the project's instruction files in its context, a loose prompt), cost about 85,000 tokens before it did anything (measured 2026-12-04, Signet #857; the cause is unverified); the same small edit or lookup by the main agent costs a few thousand. A helper built for the job (`omitClaudeMd`, tools Read and Edit, a small model, the exact old and new text as its whole task) took 10,438 tokens for a one-line edit (measured 2026-12-04), and the rule is to go by the measured cost of whatever helper is used. The main agent's own cost for the same edit is an estimate (a few thousand), not a measurement. Cost is a design constraint of this project. A helper pays for work that is large, independent of the rest, or too big for the main context (a broad search of many files, a long parallel run). Whenever a helper is used, its measured token use is reported to the User in the same turn.
 
 ---
 
@@ -122,7 +122,7 @@ Before EVERY direct Edit, Write, or Bash call that modifies files, execute this 
 PRE-EDIT GATE:
 1. STATE: "I am about to make [N] direct edit(s) to [files]."
 2. COUNT: Is N > 1?
-   - MAIN AGENT: edit ONE FILE PER STEP, never several in one step. A coder sub-agent swarm only when each file's job is large enough to be worth the helper's measured cost (the built-in `worker` helper took about 85,000 tokens to start, measured 2026-12-04; a helper with minimal context and explicit commands is expected to cost far less), reported to the User in the same turn.
+   - MAIN AGENT: edit ONE FILE PER STEP, never several in one step. A coder sub-agent swarm only when each file's job is large enough to be worth the helper's measured cost (the built-in `worker` helper took about 85,000 tokens to start, measured 2026-12-04; a lean helper with minimal context and explicit commands took 10,438), reported to the User in the same turn.
    - SUB-AGENT: STOP. Report back: "This task requires >1 file edit. Split into a swarm or re-assign." Do NOT spawn sub-agents. Do NOT proceed.
    - NO → STATE: "1 edit. Proceeding directly." Then execute.
 3. AFTER: Run /vde-enforce to verify compliance.
