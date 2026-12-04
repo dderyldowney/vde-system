@@ -321,6 +321,53 @@ STUB
     fi
 done
 
+
+# R7: a suite that leaks only on its first run is NOT rescued by a clean retry. R8: a scratch directory that cannot be
+# made fails the suite (it is never run, or retried, without its private TMPDIR) and the run.
+typeset realmktemp
+realmktemp="$(command -v mktemp)"
+for mode in serial pool; do
+    [[ "${mode}" == serial ]] && jobs=1 || jobs=2
+    fix="r7-${mode}"
+    new_fixture "${fix}" || { test_fail "R7 fixture ${mode}" "cannot build"; continue; }
+    write_suite "${SCRATCH}/${fix}/tests/unit/leak-once.test.zsh" <<'STUB'
+#!/usr/bin/env zsh
+f="${RP_STATE}/leak-once.count"; n=0
+[[ -f "${f}" ]] && n="$(<"${f}")"
+n=$(( n + 1 )); print -r -- "${n}" > "${f}"
+(( n == 1 )) && print x > "${TMPDIR}/first-run-leftover.txt"
+exit 0
+STUB
+    run_par "${SCRATCH}/${fix}" VDE_TEST_JOBS="${jobs}" VDE_FLAKE_RERUN=1
+    test_start "R7 (${mode}) a leak on the first run fails the suite; the clean retry does not rescue it"
+    typeset runs7
+    runs7="$(<"${SCRATCH}/${fix}/state/leak-once.count" 2>/dev/null)"
+    if (( RC != 0 )) && has_line "✗ leak-once.test.zsh failed" && ! has_line "FLAKY" && [[ "${runs7}" == 1 ]]; then
+        test_pass "R7 (${mode}) failed, not flaky, ran ${runs7} time"
+    else
+        test_fail "R7 (${mode})" "rc=${RC} runs=${runs7}: $(print -r -- "${OUT}" | grep -n 'leak-once\|FLAKY' | head -5)"
+    fi
+
+    fix="r8-${mode}"
+    new_fixture "${fix}" || { test_fail "R8 fixture ${mode}" "cannot build"; continue; }
+    print -r -- "#!/usr/bin/env zsh
+for a in \"\$@\"; do [[ \"\$a\" == */s.XXXXXX ]] && exit 1; done
+exec ${(q)realmktemp} \"\$@\"" > "${SCRATCH}/${fix}/stubs/mktemp"
+    chmod +x "${SCRATCH}/${fix}/stubs/mktemp"
+    write_suite "${SCRATCH}/${fix}/tests/unit/needs-scratch.test.zsh" <<'STUB'
+#!/usr/bin/env zsh
+print ran > "${RP_STATE}/needs-scratch.ran"
+exit 0
+STUB
+    run_par "${SCRATCH}/${fix}" VDE_TEST_JOBS="${jobs}" VDE_FLAKE_RERUN=1
+    test_start "R8 (${mode}) a suite whose private directory cannot be made is reported failed, never run without it"
+    if (( RC != 0 )) && has_line "needs-scratch.test.zsh" && has_line "✗" && [[ ! -e "${SCRATCH}/${fix}/state/needs-scratch.ran" ]]; then
+        test_pass "R8 (${mode}) failed and not run"
+    else
+        test_fail "R8 (${mode})" "rc=${RC} ran=$([[ -e ${SCRATCH}/${fix}/state/needs-scratch.ran ]] && print yes || print no): $(print -r -- "${OUT}" | grep -n 'needs-scratch' | head -5)"
+    fi
+done
+
 # ---------------------------------------------------------------------------
 # S: the spine check removes its probe directory when git fails
 # ---------------------------------------------------------------------------

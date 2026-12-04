@@ -665,12 +665,16 @@ _vde_note_result() {
 # (Signet #843). Prints the leftovers, if any, stops and removes them, and turns a passing exit code into 70 so a suite
 # that leaves something behind FAILS; a failing exit code stays as it is.
 typeset -gi VDE_SCRATCH_LEAK_RC=70
+# Set by _vde_scratch_verdict: 1 when the last check found a leftover. A suite that leaked is never rerun.
+typeset -gi _VDE_SCRATCH_LEAKED=0
 _vde_scratch_verdict() {
     local var="$1"
     shift
+    _VDE_SCRATCH_LEAKED=0
     vde_suite_scratch_finish "$@"
     local -i lrc=$?
     (( lrc == 0 )) && return 0
+    _VDE_SCRATCH_LEAKED=1
     (( ${(P)var} == 0 )) && : ${(P)var::=${VDE_SCRATCH_LEAK_RC}}
     return 0
 }
@@ -687,7 +691,14 @@ run_test_file() {
     # Execute the test and capture exit code
     # Signet #843: the suite gets its own TMPDIR and is failed, by name, for anything left in it afterwards.
     local stmp
-    stmp="$(vde_suite_scratch_make)" || return 1
+    if ! stmp="$(vde_suite_scratch_make)"; then
+        # Never run a suite without its private directory: fail it by name instead of leaving it out.
+        _vde_say "${RED}" "✗ ${test_name} failed: its private TMPDIR could not be made, so it was not run"
+        ((TOTAL_FAILED++))
+        FAILED_TESTS+=("${test_name} [NO SCRATCH]")
+        _vde_history_note "${test_name}" fail
+        return 0
+    fi
     t0=$(vde_test_now)
     e0="${EPOCHREALTIME}"
     TMPDIR="${stmp}" zsh "${test_file}"
@@ -695,22 +706,28 @@ run_test_file() {
     t1=$(vde_test_now)
     e1="${EPOCHREALTIME}"
     _vde_scratch_verdict rc "${stmp}"
+    local -i leaked=${_VDE_SCRATCH_LEAKED}
     _vde_record_timing "${test_name}" $(( t1 - t0 )) "${e0}" "${e1}"
-    if (( rc != 0 && FLAKE_RERUN )); then
+    if (( rc != 0 && FLAKE_RERUN && ! leaked )); then
         # Signet #779: rerun once. The first run keeps its own timing row; the rerun gets a row of its own.
         first_rc="${rc}"
         _vde_say "${YELLOW}" "↻ ${test_name} failed (exit code: ${first_rc}); rerunning once"
         # A fresh HOME, as in the pool: state the first run left behind must not turn a clean-state failure into a pass.
         local rehome
         rehome="$(mktemp -d "$(vde_test_env_dir)/rerunhome.XXXXXX")" || rehome="$(vde_test_env_dir)"
-        stmp="$(vde_suite_scratch_make)" || return 1
+        stmp="$(vde_suite_scratch_make)" || stmp=''
         t0=$(vde_test_now)
         e0="${EPOCHREALTIME}"
-        TMPDIR="${stmp}" HOME="${rehome}" zsh "${test_file}"
+        if [[ -n "${stmp}" ]]; then
+            TMPDIR="${stmp}" HOME="${rehome}" zsh "${test_file}"
+        else
+            _vde_say "${RED}" "✗ ${test_name}: its private TMPDIR for the rerun could not be made, so it was not rerun"
+            false
+        fi
         rc=$?
         t1=$(vde_test_now)
         e1="${EPOCHREALTIME}"
-        _vde_scratch_verdict rc "${stmp}" "${rehome}"
+        [[ -n "${stmp}" ]] && _vde_scratch_verdict rc "${stmp}" "${rehome}"
         _vde_record_timing "${test_name}[rerun]" $(( t1 - t0 )) "${e0}" "${e1}"
     fi
     dur="$(vde_test_fmt1 $(( t1 - t0 )))s"
@@ -753,16 +770,18 @@ _vde_launch_suite() {
         rc=$?
         t1=$(vde_test_now)
         _vde_scratch_verdict rc "${stmp}" "${home}" >>"${log}" 2>&1
-        if (( rc != 0 && FLAKE_RERUN )) && mkdir -p "${rehome}"; then
+        # A suite that leaked is not rerun (a clean rerun must not hide the leak), and a rerun never starts without its
+        # own private TMPDIR: the suite then stays failed.
+        local rstmp=''
+        if (( rc != 0 && FLAKE_RERUN && ! _VDE_SCRATCH_LEAKED )) && mkdir -p "${rehome}" && rstmp="$(vde_suite_scratch_make)"; then
             first_rc="${rc}"
             r0=$(vde_test_now)
-            stmp="$(vde_suite_scratch_make)" || stmp=''
-            TMPDIR="${stmp:-${TMPDIR}}" HOME="${rehome}" zsh "${f}" >"${relog}" 2>&1 </dev/null &
+            TMPDIR="${rstmp}" HOME="${rehome}" zsh "${f}" >"${relog}" 2>&1 </dev/null &
             child=$!
             wait "${child}"
             rc=$?
             r1=$(( $(vde_test_now) - r0 ))
-            [[ -n "${stmp}" ]] && _vde_scratch_verdict rc "${stmp}" "${rehome}" >>"${relog}" 2>&1
+            _vde_scratch_verdict rc "${rstmp}" "${rehome}" >>"${relog}" 2>&1
         fi
         print -r -- "${rc} $(( t1 - t0 )) ${e0%.*} ${first_rc} ${r1}" >"${meta}.part" && mv -f -- "${meta}.part" "${meta}"
     ) &!
