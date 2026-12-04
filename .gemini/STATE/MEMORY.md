@@ -3,7 +3,7 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
-State snapshot: 2026-12-03
+State snapshot: 2026-12-04
 
 ## SOVEREIGN BASELINE: 1.5.7
 - VDE 1.5.7 is the unique, global Sovereign Baseline (cut 2026-11-21 at the User's direction; Signet #672).
@@ -26,7 +26,7 @@ State snapshot: 2026-12-03
 - #845 (issue #842, merged 2026-12-03): CI package installs go through one shared script `.github/scripts/ci-apt-install.py` (bounded attempts, each step under root's own `timeout`, a best-effort `dpkg --configure -a` after a timed-out attempt, validated package names, fails closed outside CI, deletes nothing); the CI bash bootstrap exception is retired; the first CI run of the reworked steps passed.
 - #846 (issue #844, merged 2026-12-03): clean as you go and isolation are recorded for every agent (scratch outside the repository in `mktemp -d /tmp/vde-XXXXXX`; never probe real paths except the project's own startup ritual, push gate and test runner); the enforcing tools are issue #843 (open): the sandbox `bin/vde-sandbox` and its rule (#849, merged), the per-suite scratch and process check (#850, merged), then a reaper for killed runs and the detector (planned, not built: unverified until built).
 - #849 and #850 (issue #843 parts 1 and 2, merged 2026-12-03): `bin/vde-sandbox` runs anything under test read-only with no real home and no network. The runner gives every suite its own `TMPDIR` and fails a suite that leaves a file behind in its private directory, or a process whose command line names that directory or its `HOME` (exit code 70 when the suite would otherwise have passed; a failing suite keeps its own code; the leftovers named; a leaker is not rerun; a process naming neither is not detected); its first full run found two real leaks (an exit hook that unwound before removing the scratch base, and a fake `ssh` that outlived its case), both fixed. Sourcery reviews are capped for now: a skipped review is temporarily not a blocker, so check each pull request head and say plainly when it was not reviewed.
-- Signet #851 refreshed these state files after #849 and #850 merged; #847 had refreshed them after #841, #845 and #846, and #839 and #840 after #838. Order of work now: #843 part 3 first, then #830, #833, #836.
+- Signet #860 refreshed these state files after #853, #855 and #858 merged; Signet #851 had refreshed them after #849 and #850; #847 had refreshed them after #841, #845 and #846, and #839 and #840 after #838. Order of work now: #830, #833, #836 (#843's parts are merged; the detector's next fix is `tests/unit/vde-build-cache.test.zsh`); #859 is open and held.
 - Where to continue: `.gemini/STATE/handoff.md` (section 5, the order of work; section 9, the standing decisions; section 10, how these files are kept in sync with an agent's private memory without copying anything private).
 
 ## 2026-05-06
