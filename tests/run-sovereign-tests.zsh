@@ -661,6 +661,20 @@ _vde_note_result() {
     fi
 }
 
+# _vde_scratch_verdict <exit code variable> <suite TMPDIR> [<extra path>...]: the per-suite scratch and process check
+# (Signet #843). Prints the leftovers, if any, stops and removes them, and turns a passing exit code into 70 so a suite
+# that leaves something behind FAILS; a failing exit code stays as it is.
+typeset -gi VDE_SCRATCH_LEAK_RC=70
+_vde_scratch_verdict() {
+    local var="$1"
+    shift
+    vde_suite_scratch_finish "$@"
+    local -i lrc=$?
+    (( lrc == 0 )) && return 0
+    (( ${(P)var} == 0 )) && : ${(P)var::=${VDE_SCRATCH_LEAK_RC}}
+    return 0
+}
+
 # Function to run a test file
 run_test_file() {
     local test_file="${1}"
@@ -671,12 +685,16 @@ run_test_file() {
     print; _vde_say "${YELLOW}${BOLD}" "➤ Running: ${test_name} [$(strftime '%H:%M:%S' ${EPOCHSECONDS})]"
 
     # Execute the test and capture exit code
+    # Signet #843: the suite gets its own TMPDIR and is failed, by name, for anything left in it afterwards.
+    local stmp
+    stmp="$(vde_suite_scratch_make)" || return 1
     t0=$(vde_test_now)
     e0="${EPOCHREALTIME}"
-    zsh "${test_file}"
+    TMPDIR="${stmp}" zsh "${test_file}"
     local rc=$?
     t1=$(vde_test_now)
     e1="${EPOCHREALTIME}"
+    _vde_scratch_verdict rc "${stmp}"
     _vde_record_timing "${test_name}" $(( t1 - t0 )) "${e0}" "${e1}"
     if (( rc != 0 && FLAKE_RERUN )); then
         # Signet #779: rerun once. The first run keeps its own timing row; the rerun gets a row of its own.
@@ -685,12 +703,14 @@ run_test_file() {
         # A fresh HOME, as in the pool: state the first run left behind must not turn a clean-state failure into a pass.
         local rehome
         rehome="$(mktemp -d "$(vde_test_env_dir)/rerunhome.XXXXXX")" || rehome="$(vde_test_env_dir)"
+        stmp="$(vde_suite_scratch_make)" || return 1
         t0=$(vde_test_now)
         e0="${EPOCHREALTIME}"
-        HOME="${rehome}" zsh "${test_file}"
+        TMPDIR="${stmp}" HOME="${rehome}" zsh "${test_file}"
         rc=$?
         t1=$(vde_test_now)
         e1="${EPOCHREALTIME}"
+        _vde_scratch_verdict rc "${stmp}" "${rehome}"
         _vde_record_timing "${test_name}[rerun]" $(( t1 - t0 )) "${e0}" "${e1}"
     fi
     dur="$(vde_test_fmt1 $(( t1 - t0 )))s"
@@ -714,7 +734,9 @@ _vde_launch_suite() {
     local home="${UNIT_JOBS_DIR}/jobhome.${name}"
     local log="${UNIT_JOBS_DIR}/log.${name}" meta="${UNIT_JOBS_DIR}/meta.${name}"
     local rehome="${UNIT_JOBS_DIR}/jobhome.${name}.rerun" relog="${UNIT_JOBS_DIR}/log.${name}.rerun"
+    local stmp
     mkdir -p "${home}" || return 1
+    stmp="$(vde_suite_scratch_make)" || return 1
     (
         trap - EXIT INT TERM
         unfunction TRAPINT TRAPTERM 2>/dev/null
@@ -724,20 +746,23 @@ _vde_launch_suite() {
         local e0 rc child first_rc='-'
         t0=$(vde_test_now)
         e0="${EPOCHREALTIME}"
-        HOME="${home}" zsh "${f}" >"${log}" 2>&1 </dev/null &
+        TMPDIR="${stmp}" HOME="${home}" zsh "${f}" >"${log}" 2>&1 </dev/null &
         child=$!
         trap 'kill -TERM "${child}" 2>/dev/null; exit 143' TERM INT
         wait "${child}"
         rc=$?
         t1=$(vde_test_now)
+        _vde_scratch_verdict rc "${stmp}" "${home}" >>"${log}" 2>&1
         if (( rc != 0 && FLAKE_RERUN )) && mkdir -p "${rehome}"; then
             first_rc="${rc}"
             r0=$(vde_test_now)
-            HOME="${rehome}" zsh "${f}" >"${relog}" 2>&1 </dev/null &
+            stmp="$(vde_suite_scratch_make)" || stmp=''
+            TMPDIR="${stmp:-${TMPDIR}}" HOME="${rehome}" zsh "${f}" >"${relog}" 2>&1 </dev/null &
             child=$!
             wait "${child}"
             rc=$?
             r1=$(( $(vde_test_now) - r0 ))
+            [[ -n "${stmp}" ]] && _vde_scratch_verdict rc "${stmp}" "${rehome}" >>"${relog}" 2>&1
         fi
         print -r -- "${rc} $(( t1 - t0 )) ${e0%.*} ${first_rc} ${r1}" >"${meta}.part" && mv -f -- "${meta}.part" "${meta}"
     ) &!

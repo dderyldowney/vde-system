@@ -129,7 +129,11 @@ Anything an agent executes under test, whether a script under test or a probe of
 - there is a cleared environment, with HOME and TMPDIR inside the work directory;
 - it refuses to start without `bwrap` and never falls back to running unsandboxed.
 
-Run every script under test and every probe through `bin/vde-sandbox`. The unit suites keep their own hermetic scratch home; the sandbox covers what they do not: ad-hoc probes, review agents and a script run by hand. The Proof of Life needs docker by design and is out of scope, and so is the CI runner (it is already disposable). Running the unit suites once inside the sandbox as a detector, a per-suite scratch check and a reaper for killed runs are planned (#843).
+Run every script under test and every probe through `bin/vde-sandbox`. The unit suites keep their own hermetic scratch home; the sandbox covers what they do not: ad-hoc probes, review agents and a script run by hand. The Proof of Life needs docker by design and is out of scope, and so is the CI runner (it is already disposable). Running the unit suites once inside the sandbox as a detector and a reaper for killed runs are planned (#843); the per-suite scratch check is described in the next subsection.
+
+### Every suite cleans up after itself (binding)
+
+The runner (`tests/run-sovereign-tests.zsh`) gives every suite its own private `TMPDIR`, a short directory under the run's scratch base, and checks it when the suite ends (`vde_suite_scratch_make` and `vde_suite_scratch_finish` in `lib/vde-test-env`). A suite that leaves a **file** in it, or a **process** whose command line names that directory or the suite's own `HOME` (a test's `ssh-agent` keeps its socket there), FAILS with exit code 70; the report names the suite and each leftover (`[SCRATCH-LEAK]`), and the runner then stops the process and removes the directory. A leftover is a failure, not a list, because a pile of leftovers hides real isolation leaks and a leftover directory can hold private output. `vde_test_env_leave` stops the processes that name the scratch base it removes. A test that starts a long-lived process stops it itself on every exit path. The check only touches paths of the shapes the library makes (`s.*`, `vde-test-projects.*`, `jobhome.*`, `rerunhome.*`). Shown by `tests/unit/suite-scratch-check.test.zsh`.
 
 ### Tools that change the system fail closed (binding)
 
@@ -162,6 +166,7 @@ Tools that change the system (they install packages, or delete or change files o
 | Reviewer checklist (Testing Policy step in the reviewer skill) | `.gemini/SKILLS/reviewer.md` | Implemented |
 | Test-first evidence in commits and pull requests (rule wording in every document agents load) | `docs/development/testing.md`, `.gemini/instructions.md`, `AGENTS.md`, `.gemini/RULES/testing.md`, `.gemini/RULES/testing-preamble.md`, the reviewer, coder and tester skills, and `tests/unit/test-first-commit-order.test.zsh` | Implemented |
 | Pull request evidence check (RED and GREEN output in the body) | `bin/vde-check-pr-evidence.zsh` and `.github/workflows/pr-evidence.yml` (the workflow's check is a job that runs on every pull request; making it a required check is a repository setting outside the code) | Implemented |
+| Every suite leaves nothing behind (per-suite `TMPDIR`, file and process check) | `lib/vde-test-env`, `tests/run-sovereign-tests.zsh`, `tests/unit/suite-scratch-check.test.zsh` | Implemented |
 | Sandbox for anything an agent executes under test (`bin/vde-sandbox`, the rule in the preambles and rules, and the fail-closed standard) | `bin/vde-sandbox`, `tests/unit/vde-sandbox.test.zsh` and `tests/unit/sandbox-rule-wiring.test.zsh` | Implemented |
 | Per-suite scratch and process check, and the reaper for killed runs | Not yet in the tooling | Planned (#843) |
 
