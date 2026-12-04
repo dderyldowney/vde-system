@@ -19,7 +19,9 @@ typeset _ZSH_PURE=${(%):-%x}
 #                                          its scratch area (also when the suite swallowed the error and passed)
 #   FAIL  <suite>  rc=N ...                failed for another reason (e.g. it needs docker or the network, which the
 #                                          sandbox removes): NOT judged, a person looks at it
-# A suite that names the message on purpose (it tests the sandbox itself) is listed in EXPECTED_RO below.
+# No suite is exempted by name. A line the suite's own harness prints as a test title ([TEST] or [PASS], with or
+# without colour codes) is a title, not an error, so it is not read as evidence: a suite may quote the message in a
+# title. Every other line counts, including a [FAIL] line that carries the error.
 #
 # Exit codes: 0 no leak found, 1 at least one leak, 2 usage error (nothing was run), 3 bwrap missing (from the
 # sandbox, which never falls back to running unsandboxed). Scratch (one mktemp -d /tmp/vde-XXXXXX holding the logs)
@@ -29,10 +31,8 @@ typeset -g ROOT="${0:A:h:h}"
 typeset -g SANDBOX="${ROOT}/bin/vde-sandbox"
 typeset -g LOGDIR=""
 typeset -gi TIMEOUT_S=600
-# Suites whose job is to show the message; each needs a reason here.
-typeset -ga EXPECTED_RO=(
-    vde-sandbox.test        # tests bin/vde-sandbox: it asserts the Read-only message on purpose
-)
+# a test-title line: optional colour codes, then [TEST] or [PASS]
+typeset -g TITLE_RE=$'^(\e\\[[0-9;]*m)*\\[(TEST|PASS)\\]'
 
 usage() { print -r -- "Usage: vde-sandbox-detect.zsh [--timeout SECONDS] [suite.test.zsh ...]" >&2; }
 die_usage() { print -r -- "vde-sandbox-detect: $1" >&2; usage; exit 2; }
@@ -86,8 +86,8 @@ main() {
             cat "${log}" >&2
             exit 3
         fi
-        first="$(grep -i -m1 'read-only file system' "${log}" 2>/dev/null)"
-        if [[ -n "${first}" && ${EXPECTED_RO[(Ie)${name}]} -eq 0 ]]; then
+        first="$(grep -i 'read-only file system' "${log}" 2>/dev/null | grep -E -v "${TITLE_RE}" | head -n 1)"
+        if [[ -n "${first}" ]]; then
             n_leak+=1
             print -r -- "LEAK  ${name}  ${first[1,220]}"
         elif (( rc != 0 )); then

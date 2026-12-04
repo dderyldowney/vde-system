@@ -124,6 +124,48 @@ if (( RC == 1 && ${#MADE_DIRS} >= 2 && ${#STILL} == 0 )); then
     test_pass "D9"
 else test_fail "D9 leftovers" "rc=${RC} made=${#MADE_DIRS} still=[${STILL[*]}] out=${OUT}"; fi
 
+test_start "D10: a test TITLE that quotes the message is not a leak (the verdict judges error text, not titles)"
+typeset TITLE
+TITLE="$(fixture title-fixture 'print -r -- "[TEST] P3: every write says Read-only file system"; print -r -- "[PASS] P3: every write says Read-only file system"; exit 0')"
+run_detect "${TITLE}"
+if (( RC == 0 )) && [[ "${OUT}" == *"OK"*"title-fixture"* && "${OUT}" == *"0 leaks"* ]]; then
+    test_pass "D10"
+else test_fail "D10 title quoting the message" "rc=${RC} out=${OUT}"; fi
+
+test_start "D11: a colour-coded title is a title too"
+typeset COLOUR="${SCRATCH}/colour-fixture.test.zsh"
+cat >"${COLOUR}" <<'FX'
+#!/usr/bin/env zsh
+print -r -- $'\e[0;32m[PASS]\e[0m P3: every write says Read-only file system'
+exit 0
+FX
+run_detect "${COLOUR}"
+if (( RC == 0 )) && [[ "${OUT}" == *"OK"*"colour-fixture"* ]]; then
+    test_pass "D11"
+else test_fail "D11 colour-coded title" "rc=${RC} out=${OUT}"; fi
+
+test_start "D12: a real write error beside a title that quotes the message is still a LEAK"
+typeset BOTH
+BOTH="$(fixture both-fixture 'print -r -- "[PASS] a title says Read-only file system"; : >/etc/vde-detect-probe; exit 0')"
+run_detect "${BOTH}"
+if (( RC == 1 )) && [[ "${OUT}" == *"LEAK"*"both-fixture"* && "${OUT}" != *"a title says"* ]]; then
+    test_pass "D12"
+else test_fail "D12 error beside a title" "rc=${RC} out=${OUT}"; fi
+
+test_start "D13: a harness [FAIL] line that carries the error is still a LEAK"
+typeset FAILLINE
+FAILLINE="$(fixture failline-fixture 'print -r -- "[FAIL] scratch: mktemp: cannot create: Read-only file system"; exit 1')"
+run_detect "${FAILLINE}"
+if (( RC == 1 )) && [[ "${OUT}" == *"LEAK"*"failline-fixture"* ]]; then
+    test_pass "D13"
+else test_fail "D13 [FAIL] line with the error" "rc=${RC} out=${OUT}"; fi
+
+test_start "D14: the sandbox's own suite is judged for real, with no exemption: it passes because it passed"
+run_detect "${ROOT}/tests/unit/vde-sandbox.test.zsh"
+if (( RC == 0 )) && [[ "${OUT}" == *"OK"*"vde-sandbox.test"* ]]; then
+    test_pass "D14"
+else test_fail "D14 vde-sandbox.test judged for real" "rc=${RC} out=${OUT}"; fi
+
 print
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
