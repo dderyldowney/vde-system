@@ -625,11 +625,19 @@ exit 255' > "${fakebin}/ssh"; chmod +x "${fakebin}/ssh"
     : > "${log}"; GIT_SSH_COMMAND="${fakebin}/ssh -o MyOwnOption=1" run_up "${f}"
     [[ "$(< "${log}")" == *"MyOwnOption=1"* && "$(< "${log}")" != *"BatchMode=yes"* ]] \
         && test_pass "case29b a GIT_SSH_COMMAND you set is used as it is, with nothing appended" || test_fail "case29b a GIT_SSH_COMMAND you set is used as it is, with nothing appended" "ssh-args=$(< "${log}")"
+    local hung_pid_file="${TMP_ROOT}/ssh29c.pid" hung_pid
+    # The fake ssh that never answers records its pid; the upgrade gives up on it but does not stop it, so this
+    # case does, as soon as the run is over (a process left behind fails the suite in the runner).
     print -r -- '#!/usr/bin/env zsh
+print -r -- $$ > '"${(q)hung_pid_file}"'
 zmodload zsh/zselect
 zselect -t 3000' > "${fakebin}/ssh"
     f="$(make_fixture c29c)"; git -C "${f}/install" remote set-url origin "ssh://git@example.invalid/none.git"
     t0=${SECONDS}; PATH="${fakebin}:${PATH}" VDE_UPGRADE_NET_TIMEOUT=2 run_up "${f}"
+    if [[ -r "${hung_pid_file}" ]]; then
+        hung_pid="$(< "${hung_pid_file}")"
+        [[ "${hung_pid}" == <-> ]] && kill -TERM "${hung_pid}" 2>/dev/null
+    fi
     [[ "${UP_RC}" == 3 && "${UP_OUT}" == *"did not answer"* && $(( SECONDS - t0 )) -lt 20 ]] \
         && test_pass "case29c an origin that never answers is given up on after the deadline (exit 3)" || test_fail "case29c an origin that never answers is given up on after the deadline (exit 3)" "rc=${UP_RC} took=$(( SECONDS - t0 ))s out=${UP_OUT}"
 }

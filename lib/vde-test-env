@@ -97,6 +97,10 @@ vde_test_env_leave() {
     fi
     _VDE_TENV_ACTIVE=0
     if [[ -n "${dir}" && "${dir:t}" == vde-test-projects.* && -d "${dir}" && ! -L "${dir}" && "${dir:A}" == "${dir}" ]]; then
+        # A process that names this directory (a test's ssh-agent keeps its socket there) outlives it otherwise.
+        # In a subshell: this hook also runs when the script called exit from inside a loop, and a `return` run in
+        # that state (the stop function has one) would unwind this function too, before the directory is removed.
+        ( vde_suite_scratch_stop "${dir}" ) >/dev/null 2>&1
         rm -rf -- "${dir}"
     elif [[ -n "${dir}" ]]; then
         print -u2 -r -- "[TEST-ENV] refused to remove ${dir}: not a scratch directory this helper created"
@@ -112,6 +116,100 @@ vde_test_env_dir() {
         print -r -- "${_VDE_TENV_DIR}"
         return 0
     fi
+    return 1
+}
+
+# --- Per-suite scratch and process check (Signet #843, part 2) ---------------------------------------------------
+# The runner gives every suite its own TMPDIR (vde_suite_scratch_make) and, when the suite ends, checks it
+# (vde_suite_scratch_finish): a leftover file, or a leftover process whose command line names the directory (or the
+# suite's HOME), is a failure that names the leftover. The check then stops the process and removes the directory.
+# A path is only ever touched when its basename is one this library makes (s.*, vde-test-projects.*, jobhome.*,
+# rerunhome.*) and it is an absolute path with at least three components.
+
+# _vde_scratch_ours <path>: status 0 when the path is one this library may stop processes for.
+_vde_scratch_ours() {
+    [[ "$1" == /?*/?*/?* && ( "${1:t}" == s.* || "${1:t}" == vde-test-projects.* || "${1:t}" == jobhome.* || "${1:t}" == rerunhome.* ) ]]
+}
+
+# vde_suite_scratch_make: prints a fresh private directory (mode 700) under the scratch base. Fails closed.
+vde_suite_scratch_make() {
+    emulate -L zsh
+    local base="${_VDE_TENV_DIR}" d
+    if [[ -z "${base}" || ! -d "${base}" ]]; then
+        print -u2 -r -- "[TEST-ENV] refused: no scratch base to make a suite directory in"
+        return 1
+    fi
+    d="$(mktemp -d "${base}/s.XXXXXX" 2>/dev/null)" || { print -u2 -r -- "[TEST-ENV] refused: the suite directory could not be created"; return 1; }
+    print -r -- "${d}"
+}
+
+# vde_suite_scratch_stop <path>...: stops this user's processes whose command line names one of the paths
+# (ssh-agent first, TERM, then KILL for a survivor). Prints one "process: <pid> <command>" line per process found.
+# Status 1 when any was found, 0 when none. Never touches its own shell or an ancestor of it.
+vde_suite_scratch_stop() {
+    emulate -L zsh
+    local p pid args skip q i alive_any
+    local -a paths=() agents=() others=() all=()
+    for p in "$@"; do _vde_scratch_ours "${p}" && paths+=( "${p}" ); done
+    (( ${#paths} )) || return 0
+    local -a ancestors=( $$ )
+    q=$$
+    while (( q > 1 )); do
+        q="$(ps -o ppid= -p "${q}" 2>/dev/null)"; q="${q//[[:space:]]/}"
+        [[ "${q}" == <-> ]] || break
+        ancestors+=( "${q}" )
+    done
+    local -A cmd=()
+    while read -r pid args; do
+        [[ "${pid}" == <-> ]] || continue
+        (( ${ancestors[(I)${pid}]} )) && continue
+        for p in "${paths[@]}"; do
+            if [[ "${args} " == *"${p}/"* || "${args} " == *"${p} "* ]]; then
+                cmd[${pid}]="${args}"
+                [[ "${args}" == (|*/)ssh-agent* ]] && agents+=( "${pid}" ) || others+=( "${pid}" )
+                break
+            fi
+        done
+    done < <(ps -u "${UID}" -o pid=,args= 2>/dev/null)
+    all=( "${agents[@]}" "${others[@]}" )
+    (( ${#all} )) || return 0
+    for pid in "${all[@]}"; do args="${cmd[${pid}]}"; print -r -- "process: ${pid} ${args[1,120]}"; done
+    kill -TERM "${agents[@]}" 2>/dev/null
+    kill -TERM "${others[@]}" 2>/dev/null
+    zmodload zsh/zselect 2>/dev/null
+    for (( i = 0; i < 40; i++ )); do
+        alive_any=0
+        for pid in "${all[@]}"; do kill -0 "${pid}" 2>/dev/null && alive_any=1; done
+        (( alive_any )) || break
+        zselect -t 5
+    done
+    # A survivor (a pid-1 of a sandbox ignores TERM) gets KILL.
+    for pid in "${all[@]}"; do kill -0 "${pid}" 2>/dev/null && kill -KILL "${pid}" 2>/dev/null; done
+    return 1
+}
+
+# vde_suite_scratch_finish <suite dir> [<extra path>...]: the check. Prints nothing and returns 0 for a clean
+# directory. Otherwise prints "[SCRATCH-LEAK] ..." with one "file:" line per leftover entry and one "process:" line per
+# leftover process (the extra paths are searched for processes only, never removed), stops the processes, removes the
+# directory and returns 1. Returns 2 and removes nothing when the directory is not one this library made.
+vde_suite_scratch_finish() {
+    emulate -L zsh
+    setopt null_glob
+    local d="$1" e out
+    shift
+    if [[ "${d:t}" != s.* || "${d:h:t}" != vde-test-projects.* ]] || ! _vde_scratch_ours "${d}" || [[ -L "${d}" || ! -d "${d}" ]]; then
+        print -u2 -r -- "[TEST-ENV] refused to check ${d}: not a suite directory this library made"
+        return 2
+    fi
+    local -a files=( "${d}"/*(D) ) lines=()
+    for e in "${files[@]:0:20}"; do lines+=( "file: ${e:t}" ); done
+    (( ${#files} > 20 )) && lines+=( "file: ... and $(( ${#files} - 20 )) more" )
+    out="$(vde_suite_scratch_stop "${d}" "$@")"
+    [[ -n "${out}" ]] && lines+=( "${(@f)out}" )
+    rm -rf -- "${d}"
+    (( ${#lines} )) || return 0
+    print -r -- "[SCRATCH-LEAK] the suite left behind, in its private TMPDIR ${d:t}:"
+    print -rl -- "${lines[@]/#/    }"
     return 1
 }
 
