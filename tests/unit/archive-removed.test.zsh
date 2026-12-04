@@ -68,8 +68,7 @@ verdict "A3 conductor/ stays excluded" "conductor/ is no longer excluded" conduc
 
 # --- A4 the audit judges a file there like any other ---------------------------------------------
 test_start "A4 an untagged file at the old path is reported by the audit"
-mkdir -p -- "${VDE_ROOT_DIR}/.scratch" || exit 1
-typeset -r WORK="$(mktemp -d "${VDE_ROOT_DIR}/.scratch/archive-gone.XXXXXX")" || exit 1
+typeset -r WORK="$(mktemp -d "$(vde_test_env_dir)/archive-gone.XXXXXX")" || exit 1
 [[ -d "${WORK}" ]] || { print -r -- "cannot create scratch"; exit 1; }
 trap 'rm -rf -- "${WORK}"' EXIT
 typeset -r FX="${WORK}/fx"
