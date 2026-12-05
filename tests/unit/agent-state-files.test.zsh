@@ -71,6 +71,12 @@ typeset -a HANDOFF_FRAGS=(
     '#844'
     '#845'
     '#846'
+    '#854'
+    '#857'
+    '#859'
+    '#860'
+    '#862'
+    'actionlint'
     'vde-test-history.jsonl'
     'bin/vde-test-report.zsh'
     'PROOF OF LIFE TIMING'
@@ -84,9 +90,9 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -148,6 +154,13 @@ typeset -a STALE_MARKERS=(
     '- Gate step times (#837): the push gate records'
     # Generic on purpose: a state file describes the tree AFTER its pull request merges, so any "this refresh" self-reference is false once it does.
     'this refresh'
+    # Issue #862: the 2026-12-04 snapshot wording that kept #859 held outside the queue and omitted #854 ahead of #830.
+    'State snapshot: 2026-12-04'
+    '# VDE Session Handover: 2026-12-04'
+    'then #830, #833, #836; #859 is open and held'
+    'One pull request is open: #859, held for a later session'
+    '#859 (Mandate E wording, Signet #857) is open and held.'
+    'open and held for a later session'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
@@ -331,6 +344,25 @@ for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plan
     else
         test_fail "C9" "${order_out//$'\n'/ | }"
     fi
+done
+
+# C10: issue #862 aligns all four state files to the agreed order ahead of #830:
+# #843 (detector follow-up) -> #859 (Mandate E doctrine alignment) -> #854 (independent PR reviewers) -> #830.
+typeset -a ORDER_PAIRS=('#843:#859' '#859:#854' '#854:#830')
+typeset pair pair_a pair_b
+for order_rel in "${STATE_FILES[@]}"; do
+    for pair in "${ORDER_PAIRS[@]}"; do
+        pair_a="${pair%%:*}"
+        pair_b="${pair##*:}"
+        test_start "C10: ${order_rel} works ${pair_a} before ${pair_b}"
+        read_doc "$order_rel" C10 || continue 2
+        order_out="$(order_problems "$order_rel" "$REPLY" "$pair_a" "$pair_b")"
+        if [[ -z "$order_out" ]]; then
+            test_pass "C10: ${order_rel} works ${pair_a} before ${pair_b}"
+        else
+            test_fail "C10" "${order_out//$'\n'/ | }"
+        fi
+    done
 done
 
 # C4, C5: markers that must be absent from every state file.
@@ -525,6 +557,21 @@ expect_changed "reversed numbered queue behind an earlier mention sample" "$nq_g
 [[ -z "$(order_problems "sample" "$nq_good" '#843' '#830')" ]] && test_pass "C6: a numbered queue with #843 before #830 is not flagged" || test_fail "C6: numbered queue right order" "flagged: $(order_problems "sample" "$nq_good" '#843' '#830')"
 expect_changed "queue line with #833 before #830 sample" "$queue_good_837" "$queue_swapped_833" && \
     expect_flag "a queue line with #833 before #830 is flagged for the pair (#830,#833)" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$queue_swapped_833" '#830' '#833')"
+
+# C10 controls: the chain #843 -> #859 -> #854 -> #830 catches each reversed adjacent pair and passes when in order.
+typeset chain_good=$'1. #843 detector\n2. #859 mandate\n3. #854 reviewers\n4. #830 policing'
+typeset chain_swap_1=$'1. #859 mandate\n2. #843 detector\n3. #854 reviewers\n4. #830 policing'
+typeset chain_swap_2=$'1. #843 detector\n2. #854 reviewers\n3. #859 mandate\n4. #830 policing'
+typeset chain_swap_3=$'1. #843 detector\n2. #859 mandate\n3. #830 policing\n4. #854 reviewers'
+expect_changed "chain swap (#843,#859) sample" "$chain_good" "$chain_swap_1" && \
+    expect_flag "a numbered queue with #859 before #843 is flagged" "#859 is first, #843 must be worked first" "$(order_problems "sample" "$chain_swap_1" '#843' '#859')"
+expect_changed "chain swap (#859,#854) sample" "$chain_good" "$chain_swap_2" && \
+    expect_flag "a numbered queue with #854 before #859 is flagged" "#854 is first, #859 must be worked first" "$(order_problems "sample" "$chain_swap_2" '#859' '#854')"
+expect_changed "chain swap (#854,#830) sample" "$chain_good" "$chain_swap_3" && \
+    expect_flag "a numbered queue with #830 before #854 is flagged" "#830 is first, #854 must be worked first" "$(order_problems "sample" "$chain_swap_3" '#854' '#830')"
+[[ -z "$(order_problems "sample" "$chain_good" '#843' '#859')$(order_problems "sample" "$chain_good" '#859' '#854')$(order_problems "sample" "$chain_good" '#854' '#830')" ]] && \
+    test_pass "C6: a numbered queue with #843 -> #859 -> #854 -> #830 is not flagged" || \
+    test_fail "C6: chain right order" "flagged on valid chain"
 
 typeset ok_all
 ok_all="$(missing_frags "$GOOD" "${HANDOFF_FRAGS[@]}")$(present_markers "$GOOD" "private marker" "${PRIVATE_MARKERS[@]}")"

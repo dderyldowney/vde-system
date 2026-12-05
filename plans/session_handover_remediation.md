@@ -3,7 +3,7 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
-State snapshot: 2026-12-04
+State snapshot: 2026-12-05
 
 ## Paired Update Policy
 This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gemini/STATE/session_handover.md). A change that touches either file MUST touch the other in the same PR, so accomplishments (there) and outstanding debt (here) cannot drift apart. `bin/paired_update_enforcer` (CI workflow "Paired Update Check") compares the files a PR changed against its base and fails when only one of the two changed.
@@ -21,7 +21,9 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 
 ## Open Items
 - Detector follow-up (#843): `tests/unit/vde-build-cache.test.zsh` runs the real `bin/vde`, which really changes the repository's permissions; fix by running the router from a scratch root. The detector is never changed to make a suite pass. Eight other suites fail inside the sandbox for other reasons and are reported as not judged.
-- Mandate E wording (#859, issue #857): open and held for a later session; the rest of the rule documents (AGENTS.md Rule 3, the Phase 0 and phase-end swarms, `tools_mcp.md`, the supervisor and rule-enforcer MCP-first lines) still say the old thing and must be aligned before it merges.
+- Mandate E wording (issue #857): right after the #843 detector follow-up, align the rest of the rule documents (AGENTS.md Rule 3, the Phase 0 and phase-end swarms, `tools_mcp.md`, the supervisor and rule-enforcer MCP-first lines) and then finish and merge #859.
+- Workflow trigger-event typos (`actionlint`): two workflows use the invalid `synchronized` event type instead of `synchronize`; worked in its own Strike once an issue is approved.
+- Independent pull request reviewers (#854): add independent reviewers so no single bot's cap leaves a pull request unreviewed, starting by classifying a sample of resolved review threads.
 - Build-cache policy (#858, issue #856): merged. The cap is 7722MB (measured live set plus 1 GB); the Proof of Life takes about 308 s once the cache persists, 577 s on the first run.
 - **plans/session_handover_remediation.md**: Restored from git history (was missing pre-migration).
 - Ownership tags (Signet #802): PRs 1 (#811) and 2 (#813) are merged; PRs 3 and 4 remain (see the bullet below).
@@ -30,14 +32,14 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 - Agent skills that describe TDD without the commit-evidence rule (planner, supervisor, rule-enforcer): to be brought in line when the standards map is written (the test-first rule landed in #828).
 - Ownership tags (#802): PRs 3 and 4 (tag syntax per file format, then expected-owner rules).
 - Indentation (#777): step 3, the enforcement check; the last pull request on it says `Closes`.
-- Agent state files (Signet #829): refreshed to 2026-12-03 in Signet #851; the pair is refreshed together with `.gemini/STATE/handoff.md` and `.gemini/STATE/MEMORY.md`, and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
+- Agent state files (Signet #829): refreshed in Signet #851, Signet #860 (#861) and Signet #862; the pair is refreshed together with `.gemini/STATE/handoff.md` and `.gemini/STATE/MEMORY.md`, and `tests/unit/agent-state-files.test.zsh` pins their content and keeps them free of private details.
 - Push gate and the private-word check (#834): merged in #835. The gate resolves the private word list from the real home before it scrubs HOME; a fork or a fresh machine gets a loud "only the shapes" notice and is not blocked; an unusable list blocks. Still open from its reviews: the general private-information scan over every commit of a push range, and a refusal of a push whose tip moved while the gate certified it.
 - Mantra as a binding principle (#832): merged in PR #838 ("Well documented, empirically tested", stated concretely in every file agents load and pinned by a wiring test).
 - Policing suites (#830): one loud command that runs the suites that police the tree; two standards (name no removed path anywhere; run the suites that police the files you touched).
 - Gate step times (#837): merged in #841. The push gate records every gate step's time (audit, Proof of Life total and each scenario, documentation audit) in the run history (`vde-gate-history.jsonl`); the test report shows a trend per gate step; the Proof of Life estimate and a time-remaining countdown can now read data.
 - CI package installs (#842): merged in #845. One shared script, `.github/scripts/ci-apt-install.py`, runs every CI package install (bounded attempts, each step under root's own `timeout`, a best-effort `dpkg --configure -a` after a timed-out attempt, validated package names, fails closed outside CI, deletes nothing). The CI bash bootstrap exception is retired; the first CI run of the reworked steps passed.
 - Clean as you go and isolation (#844): merged in #846. Every agent records both: scratch lives outside the repository in `mktemp -d /tmp/vde-XXXXXX`, and no agent probes real paths except the project's own startup ritual, push gate and test runner. The enforcing tools (sandbox, per-suite scratch check, reaper) are tracked in #843.
-- Sandbox, per-suite scratch check, reaper and detector (#843): worked in four pull requests, all merged: the sandbox `bin/vde-sandbox` with the rule that every script under test and every probe runs through it and the fail-closed standard for destructive tools (#849); the per-suite scratch and process check (#850); the age-based reaper for killed runs (#853); the isolation-leak detector `bin/vde-sandbox-detect.zsh` with the eight leak fixes (#855). The detector found nine leaks; the ninth, the real permission change in `tests/unit/vde-build-cache.test.zsh`, is the open follow-up. It is first in the order of work: that follow-up, then #830, #833, #836.
+- Sandbox, per-suite scratch check, reaper and detector (#843): worked in four pull requests, all merged: the sandbox `bin/vde-sandbox` with the rule that every script under test and every probe runs through it and the fail-closed standard for destructive tools (#849); the per-suite scratch and process check (#850); the age-based reaper for killed runs (#853); the isolation-leak detector `bin/vde-sandbox-detect.zsh` with the eight leak fixes (#855). The detector found nine leaks; the ninth, the real permission change in `tests/unit/vde-build-cache.test.zsh`, is the open follow-up. It is first in the order of work: that follow-up, then #859, the two workflow trigger-event typos, #854, #830, #833, #836.
 - Stale-state report (#833): the snapshot date against the merges on `develop`, loud at session start, not a blocking gate.
 - A general private-information scan (its own Strike): every commit of a push range, message and diff, not only the tip.
 - A change of evidence format (its own Strike): commits and pull requests carry the behaviour story per check; the full literal output sits in the pull request in a collapsed block; the Test-first evidence wording is updated.
