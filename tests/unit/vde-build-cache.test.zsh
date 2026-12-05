@@ -41,6 +41,11 @@ typeset SCRATCH
 SCRATCH=$(mktemp -d) || { echo "mktemp failed"; exit 1; }
 trap 'rm -rf -- "${SCRATCH}"' EXIT
 
+# The libraries this suite loads write their cache, lock and state files under VDE_ROOT_DIR unless told
+# otherwise (lib/vde-constants): keep them in the scratch directory, never in the repository (Signet #864).
+mkdir -p "${SCRATCH}/state" || { echo "mkdir failed"; exit 1; }
+export VDE_CACHE_DIR="${SCRATCH}/state/cache" VDE_LOCKS_DIR="${SCRATCH}/state/locks" VDE_DOCKER_STATE_DIR="${SCRATCH}/state/docker-state"
+
 # --- a stub docker on PATH: records every call, answers the three we use -------
 mkdir -p "${SCRATCH}/bin"
 cat > "${SCRATCH}/bin/docker" <<'STUB'
@@ -533,7 +538,26 @@ fi
 # Router behaviour (real bin/vde, stub docker on PATH)
 typeset rc so_text se_text
 typeset _err_file="${SCRATCH}/err"
-run_vde() { reset_stub; so_text="$(zsh "${VDE_ROOT_DIR}/bin/vde" "$@" 2>"${_err_file}")"; rc=$?; se_text="$(<"${_err_file}")"; }
+# The router runs from a COPY of the tree in the suite's scratch directory (Signet #864): bin/vde derives its
+# root from its own path and its start-up changes the mode and owner of that root, data/ and logs/ and creates
+# state directories in it, which must never be the real repository. Real copies, not links, so nothing follows
+# a link back. The scratch directory is removed by the trap above.
+typeset ROUTER_ROOT="${SCRATCH}/router-root"
+mkdir -p "${ROUTER_ROOT}" || { echo "mkdir failed"; exit 1; }
+for _d in bin lib configs scripts data; do
+    [[ -d "${VDE_ROOT_DIR}/${_d}" ]] && cp -R -- "${VDE_ROOT_DIR}/${_d}" "${ROUTER_ROOT}/${_d}"
+done
+mkdir -p "${ROUTER_ROOT}/logs"
+run_vde() { reset_stub; so_text="$(zsh "${ROUTER_ROOT}/bin/vde" "$@" 2>"${_err_file}")"; rc=$?; se_text="$(<"${_err_file}")"; }
+
+# What the router may change in the repository it runs from (Signet #864): the mode and owner of the root
+# and of data/ and logs/ (lib/vde-security), and the lock and state directories it creates.
+repo_snapshot() {
+    typeset d
+    for d in "" data logs; do stat -c '%a %U %n' -- "${VDE_ROOT_DIR}/${d}" 2>/dev/null || print -r -- "absent ${d}"; done
+    for d in .locks .cache .docker-state; do [[ -e "${VDE_ROOT_DIR}/${d}" ]] && print -r -- "present ${d}" || print -r -- "absent ${d}"; done
+}
+typeset _repo_before="$(repo_snapshot)"
 
 for cmd in "clean --dry-run" "cleanup --dry-run" "cache clean --dry-run" "cache cleanup --dry-run"; do
     test_start "router: 'vde ${cmd}' reports the build cache and removes nothing"
@@ -609,6 +633,14 @@ if [[ "${so_text}" == *"clean"* && "${so_text}" == *"--keep-cache"* ]]; then
     test_pass "both documented in vde help"
 else
     test_fail "help" "clean/--keep-cache missing from vde help"
+fi
+
+test_start "the router cases leave the repository's modes, owners and state directories as they were"
+typeset _repo_after="$(repo_snapshot)"
+if [[ "${_repo_after}" == "${_repo_before}" ]]; then
+    test_pass "repository unchanged by the router runs"
+else
+    test_fail "repository changed" "before: ${_repo_before//$'\n'/; } after: ${_repo_after//$'\n'/; }"
 fi
 
 echo ""
