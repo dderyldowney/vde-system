@@ -3,7 +3,7 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
-State snapshot: 2026-12-04
+State snapshot: 2026-12-05
 
 ## SOVEREIGN BASELINE: 1.5.7
 - VDE 1.5.7 is the unique, global Sovereign Baseline (cut 2026-11-21 at the User's direction; Signet #672).
@@ -13,7 +13,7 @@ State snapshot: 2026-12-04
 - **develop HEAD**: read the tip with `git log -1 origin/develop` (advances past the 1.5.7 roll as code and doc PRs merge)
 - **stable HEAD**: read it with `git ls-remote origin stable`. It equalled `main` after the 1.5.7 release because `.github/workflows/update-stable-alias.yml` updates `stable` to `main` on pushes to `main` (it moved stable from 66a04308 to daffb810, 13 s after PR #675). `stable` is for release plus updates, so a develop -> stable roll without a release is normal and leaves it ahead of `main` until the next release.
 
-## RECENT STRIKES (2026-11-29 to 2026-12-03)
+## RECENT STRIKES (2026-11-29 to 2026-12-05)
 - #811 and #813 (Signet #802, PRs 1 and 2): every tracked file is owned by an ownership tag or by the ownership manifest; the audit judges coverage. #802 stays open for PRs 3 and 4.
 - #816 (Signet #812): the retired-code archive directory and every rule that skipped it were removed.
 - #817 (Signet #777, step 2): 17 shell scripts re-indented to the 4-space standard and the indentation check widened to every tracked shell script. #777 stays open for step 3.
@@ -26,7 +26,7 @@ State snapshot: 2026-12-04
 - #845 (issue #842, merged 2026-12-03): CI package installs go through one shared script `.github/scripts/ci-apt-install.py` (bounded attempts, each step under root's own `timeout`, a best-effort `dpkg --configure -a` after a timed-out attempt, validated package names, fails closed outside CI, deletes nothing); the CI bash bootstrap exception is retired; the first CI run of the reworked steps passed.
 - #846 (issue #844, merged 2026-12-03): clean as you go and isolation are recorded for every agent (scratch outside the repository in `mktemp -d /tmp/vde-XXXXXX`; never probe real paths except the project's own startup ritual, push gate and test runner); the enforcing tools are issue #843 (open): the sandbox `bin/vde-sandbox` and its rule (#849, merged), the per-suite scratch and process check (#850, merged), then a reaper for killed runs and the detector (planned, not built: unverified until built).
 - #849 and #850 (issue #843 parts 1 and 2, merged 2026-12-03): `bin/vde-sandbox` runs anything under test read-only with no real home and no network. The runner gives every suite its own `TMPDIR` and fails a suite that leaves a file behind in its private directory, or a process whose command line names that directory or its `HOME` (exit code 70 when the suite would otherwise have passed; a failing suite keeps its own code; the leftovers named; a leaker is not rerun; a process naming neither is not detected); its first full run found two real leaks (an exit hook that unwound before removing the scratch base, and a fake `ssh` that outlived its case), both fixed. Sourcery reviews are capped for now: a skipped review is temporarily not a blocker, so check each pull request head and say plainly when it was not reviewed.
-- Signet #860 refreshed these state files after #853, #855 and #858 merged; Signet #851 had refreshed them after #849 and #850; #847 had refreshed them after #841, #845 and #846, and #839 and #840 after #838. Order of work now: the detector follow-up of #843 first (`tests/unit/vde-build-cache.test.zsh`, the ninth leak), then #830, #833, #836; #859 is open and held.
+- Signet #862 aligned the order of work across these state files; Signet #860 (#861) had refreshed them after #853, #855 and #858 merged; Signet #851 after #849 and #850; #847 after #841, #845 and #846; and #839 and #840 after #838. Order of work now (each its own Strike, started only with the User's go-ahead): the detector follow-up of #843 first (`tests/unit/vde-build-cache.test.zsh`, the ninth leak), then #859 (Signet #857, after aligning the remaining rule documents), the two workflow trigger-event typos caught by `actionlint` (once an issue is approved), #854, #830, #833, #836.
 - Where to continue: `.gemini/STATE/handoff.md` (section 5, the order of work; section 9, the standing decisions; section 10, how these files are kept in sync with an agent's private memory without copying anything private).
 
 ## 2026-05-06

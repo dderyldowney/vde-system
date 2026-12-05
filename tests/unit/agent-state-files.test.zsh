@@ -71,6 +71,12 @@ typeset -a HANDOFF_FRAGS=(
     '#844'
     '#845'
     '#846'
+    '#854'
+    '#857'
+    '#859'
+    '#860'
+    '#862'
+    'actionlint'
     'vde-test-history.jsonl'
     'bin/vde-test-report.zsh'
     'PROOF OF LIFE TIMING'
@@ -84,9 +90,9 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -148,6 +154,13 @@ typeset -a STALE_MARKERS=(
     '- Gate step times (#837): the push gate records'
     # Generic on purpose: a state file describes the tree AFTER its pull request merges, so any "this refresh" self-reference is false once it does.
     'this refresh'
+    # Issue #862: the 2026-12-04 snapshot wording that kept #859 held outside the queue and omitted #854 ahead of #830.
+    'State snapshot: 2026-12-04'
+    '# VDE Session Handover: 2026-12-04'
+    'then #830, #833, #836; #859 is open and held'
+    'One pull request is open: #859, held for a later session'
+    '#859 (Mandate E wording, Signet #857) is open and held.'
+    'Mandate E wording (#859, issue #857): open and held for a later session'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
@@ -276,8 +289,8 @@ first_offset() {
 }
 # Prints one PROBLEM line per defect of the order pin for TEXT (file NAME): a missing number, or NUM_B before NUM_A.
 # NUM_A (default #830) must be worked before NUM_B (default #833). EVERY line that holds both numbers must have them in that
-# order (an in-order explanatory line cannot mask a reversed queue line); the first offending line is reported. When no
-# line holds both, the first occurrence of each number in TEXT is compared.
+# order (an in-order explanatory line cannot mask a reversed queue line), AND when both appear in the numbered queue
+# ("1. ...", "2. ...") their order there is always checked too, even if an earlier prose line held both in order.
 order_problems() {
     local name="$1" text="$2" num_a="${3:-#830}" num_b="${4:-#833}" a b line
     local -a lines=("${(@f)text}")
@@ -292,14 +305,15 @@ order_problems() {
             return 0
         fi
     done
-    (( held )) && return 0
-    # No single line holds both numbers: compare them within the numbered queue lines ("1. ...", "2. ...") when both are
-    # named there, so an earlier explanatory mention cannot satisfy the pin while the queue itself is reversed (#847).
     local queue="" scope="$text"
     for line in "${lines[@]}"; do
         [[ "$line" =~ '^[[:space:]]*[0-9]+\.[[:space:]]' ]] && queue+="${line}"$'\n'
     done
-    [[ "$queue" == *"$num_a"* && "$queue" == *"$num_b"* ]] && scope="$queue"
+    if [[ "$queue" == *"$num_a"* && "$queue" == *"$num_b"* ]]; then
+        scope="$queue"
+    elif (( held )); then
+        return 0
+    fi
     a="$(first_offset "$scope" "$num_a")"
     b="$(first_offset "$scope" "$num_b")"
     [[ -n "$a" ]] || print -r -- "PROBLEM: ${name}: ${num_a} is missing"
@@ -333,14 +347,58 @@ for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plan
     fi
 done
 
-# C4, C5: markers that must be absent from every state file.
+# C10: issue #862 aligns all four state files to the agreed order:
+# #843 (detector follow-up) -> #859 (Mandate E doctrine) -> trigger-event typos -> #854 (reviewers) -> #830 -> #833 -> #836.
+typeset -a ORDER_PAIRS=(
+    '#843:#859'
+    '#859:trigger-event typos'
+    'trigger-event typos:#854'
+    '#854:#830'
+    '#830:#833'
+    '#833:#836'
+)
+typeset pair pair_a pair_b state_text
+for order_rel in "${STATE_FILES[@]}"; do
+    if ! read_doc "$order_rel" C10; then
+        continue
+    fi
+    state_text="$REPLY"
+    for pair in "${ORDER_PAIRS[@]}"; do
+        pair_a="${pair%%:*}"
+        pair_b="${pair##*:}"
+        test_start "C10: ${order_rel} works ${pair_a} before ${pair_b}"
+        order_out="$(order_problems "$order_rel" "$state_text" "$pair_a" "$pair_b")"
+        if [[ -z "$order_out" ]]; then
+            test_pass "C10: ${order_rel} works ${pair_a} before ${pair_b}"
+        else
+            test_fail "C10" "${order_out//$'\n'/ | }"
+        fi
+    done
+done
+
+# Active state text above the optional HISTORY divider (used by C5 stale-marker checks; C4 private-marker checks still scan
+# the entire file so a private word in HISTORY is never ignored).
+active_text_of() {
+    local line
+    local -a kept=()
+    for line in "${(@f)1}"; do
+        [[ "$line" == *'Everything below this line is HISTORY'* ]] && break
+        kept+=("$line")
+    done
+    print -r -- "${(F)kept}"
+}
+
+# C4, C5: markers that must be absent from every state file (full text for private markers/shapes, active text for stale markers).
 check_absent() {
-    local case_id="$1" kind="$2" rel out
+    local case_id="$1" kind="$2" rel out target_text
     shift 2
     for rel in "${STATE_FILES[@]}"; do
         test_start "${case_id}: ${rel}"
         read_doc "$rel" "$case_id" || continue
-        out="$(present_markers "$REPLY" "$kind" "$@")$(present_patterns "$REPLY")"
+        target_text="$REPLY"
+        [[ "$kind" == "stale marker" ]] && target_text="$(active_text_of "$REPLY")"
+        out="$(present_markers "$target_text" "$kind" "$@")"
+        [[ "$kind" == "private marker" ]] && out+="$(present_patterns "$REPLY")"
         if [[ -z "$out" ]]; then
             test_pass "${case_id}: ${rel} has no ${kind}"
         else
@@ -525,6 +583,61 @@ expect_changed "reversed numbered queue behind an earlier mention sample" "$nq_g
 [[ -z "$(order_problems "sample" "$nq_good" '#843' '#830')" ]] && test_pass "C6: a numbered queue with #843 before #830 is not flagged" || test_fail "C6: numbered queue right order" "flagged: $(order_problems "sample" "$nq_good" '#843' '#830')"
 expect_changed "queue line with #833 before #830 sample" "$queue_good_837" "$queue_swapped_833" && \
     expect_flag "a queue line with #833 before #830 is flagged for the pair (#830,#833)" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$queue_swapped_833" '#830' '#833')"
+
+# C10 controls: the chain #843 -> #859 -> trigger-event typos -> #854 -> #830 -> #833 -> #836 catches each reversed adjacent pair,
+# and an in-order prose line holding both items must not mask a multi-line reversed numbered queue below it.
+typeset prose_then_rev_nq=$'Overview: #843 comes before #859.\n1. **#859**, mandate\n2. **#843**, detector'
+typeset prose_then_good_nq=$'Overview: #843 comes before #859.\n1. **#843**, detector\n2. **#859**, mandate'
+expect_changed "in-order prose then multi-line reversed numbered queue sample" "$prose_then_good_nq" "$prose_then_rev_nq" && \
+    expect_flag "an in-order prose line holding both items does not mask a multi-line reversed numbered queue" "#859 is first, #843 must be worked first" "$(order_problems "sample" "$prose_then_rev_nq" '#843' '#859')"
+typeset chain_good=$'1. #843 detector\n2. #859 mandate\n3. trigger-event typos\n4. #854 reviewers\n5. #830 policing\n6. #833 stale\n7. #836 contract'
+typeset chain_swap_1=$'1. #859 mandate\n2. #843 detector\n3. trigger-event typos\n4. #854 reviewers\n5. #830 policing\n6. #833 stale\n7. #836 contract'
+typeset chain_swap_w1=$'1. #843 detector\n2. trigger-event typos\n3. #859 mandate\n4. #854 reviewers\n5. #830 policing\n6. #833 stale\n7. #836 contract'
+typeset chain_swap_w2=$'1. #843 detector\n2. #859 mandate\n3. #854 reviewers\n4. trigger-event typos\n5. #830 policing\n6. #833 stale\n7. #836 contract'
+typeset chain_swap_3=$'1. #843 detector\n2. #859 mandate\n3. trigger-event typos\n4. #830 policing\n5. #854 reviewers\n6. #833 stale\n7. #836 contract'
+typeset chain_swap_4=$'1. #843 detector\n2. #859 mandate\n3. trigger-event typos\n4. #854 reviewers\n5. #833 stale\n6. #830 policing\n7. #836 contract'
+typeset chain_swap_5=$'1. #843 detector\n2. #859 mandate\n3. trigger-event typos\n4. #854 reviewers\n5. #830 policing\n6. #836 contract\n7. #833 stale'
+expect_changed "chain swap (#843,#859) sample" "$chain_good" "$chain_swap_1" && \
+    expect_flag "a numbered queue with #859 before #843 is flagged" "#859 is first, #843 must be worked first" "$(order_problems "sample" "$chain_swap_1" '#843' '#859')"
+expect_changed "chain swap (#859,trigger-event typos) sample" "$chain_good" "$chain_swap_w1" && \
+    expect_flag "a numbered queue with trigger-event typos before #859 is flagged" "trigger-event typos is first, #859 must be worked first" "$(order_problems "sample" "$chain_swap_w1" '#859' 'trigger-event typos')"
+expect_changed "chain swap (trigger-event typos,#854) sample" "$chain_good" "$chain_swap_w2" && \
+    expect_flag "a numbered queue with #854 before trigger-event typos is flagged" "#854 is first, trigger-event typos must be worked first" "$(order_problems "sample" "$chain_swap_w2" 'trigger-event typos' '#854')"
+expect_changed "chain swap (#854,#830) sample" "$chain_good" "$chain_swap_3" && \
+    expect_flag "a numbered queue with #830 before #854 is flagged" "#830 is first, #854 must be worked first" "$(order_problems "sample" "$chain_swap_3" '#854' '#830')"
+expect_changed "chain swap (#830,#833) sample" "$chain_good" "$chain_swap_4" && \
+    expect_flag "a numbered queue with #833 before #830 is flagged" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$chain_swap_4" '#830' '#833')"
+expect_changed "chain swap (#833,#836) sample" "$chain_good" "$chain_swap_5" && \
+    expect_flag "a numbered queue with #836 before #833 is flagged" "#836 is first, #833 must be worked first" "$(order_problems "sample" "$chain_swap_5" '#833' '#836')"
+[[ -z "$(order_problems "sample" "$chain_good" '#843' '#859')$(order_problems "sample" "$chain_good" '#859' 'trigger-event typos')$(order_problems "sample" "$chain_good" 'trigger-event typos' '#854')$(order_problems "sample" "$chain_good" '#854' '#830')$(order_problems "sample" "$chain_good" '#830' '#833')$(order_problems "sample" "$chain_good" '#833' '#836')" ]] && \
+    test_pass "C6: a numbered queue with #843 -> #859 -> trigger-event typos -> #854 -> #830 -> #833 -> #836 is not flagged" || \
+    test_fail "C6: chain right order" "flagged on valid chain"
+# C5 specificity and history-exclusion controls: an unrelated item in the active section, or a historical note below the
+# HISTORY divider (plain or Markdown-prefixed), must not trigger C5, while a stale marker ABOVE the HISTORY divider still does,
+# and active_text_of trims the real HISTORY tail of .gemini/STATE/session_handover.md while retaining its active header.
+typeset unrelated_held='Other item (#999): open and held for a later session.'
+[[ -z "$(present_markers "$unrelated_held" "stale marker" "${STALE_MARKERS[@]}")" ]] && \
+    test_pass "C6: generic held phrasing for another item is not flagged by C5" || \
+    test_fail "C6: generic held phrasing for another item" "flagged: $(present_markers "$unrelated_held" "stale marker" "${STALE_MARKERS[@]}")"
+typeset hist_clean=$'Active section\nEverything below this line is HISTORY (2026-11 and earlier)\nState snapshot: 2026-12-04'
+typeset hist_prefixed=$'Active section\n> **Everything below this line is HISTORY**\nState snapshot: 2026-12-04'
+typeset hist_stale_above=$'Active section\nState snapshot: 2026-12-04\nEverything below this line is HISTORY\nOld text'
+[[ -z "$(present_markers "$(active_text_of "$hist_clean")" "stale marker" "${STALE_MARKERS[@]}")" ]] && \
+    test_pass "C6: historical text below the HISTORY divider is not flagged by C5" || \
+    test_fail "C6: history divider exclusion" "flagged"
+[[ -z "$(present_markers "$(active_text_of "$hist_prefixed")" "stale marker" "${STALE_MARKERS[@]}")" ]] && \
+    test_pass "C6: historical text below a Markdown-prefixed HISTORY divider is not flagged by C5" || \
+    test_fail "C6: Markdown-prefixed history divider exclusion" "flagged"
+expect_changed "stale marker above HISTORY divider sample" "$hist_clean" "$hist_stale_above" && \
+    expect_flag "a stale marker ABOVE the HISTORY divider is still flagged after active_text_of" "stale marker present: State snapshot: 2026-12-04" "$(present_markers "$(active_text_of "$hist_stale_above")" "stale marker" "${STALE_MARKERS[@]}")"
+if read_doc .gemini/STATE/session_handover.md C6-handover-hist; then
+    typeset handover_active="$(active_text_of "$REPLY")"
+    if [[ "$handover_active" == *'# VDE Session Handover:'* && "$handover_active" != *'Everything below this line is HISTORY'* && "$handover_active" != *'PR #527'* ]]; then
+        test_pass "C6: active_text_of retains .gemini/STATE/session_handover.md active text and strips its HISTORY section"
+    else
+        test_fail "C6: active_text_of on .gemini/STATE/session_handover.md" "did not retain active header or strip HISTORY section"
+    fi
+fi
 
 typeset ok_all
 ok_all="$(missing_frags "$GOOD" "${HANDOFF_FRAGS[@]}")$(present_markers "$GOOD" "private marker" "${PRIVATE_MARKERS[@]}")"
