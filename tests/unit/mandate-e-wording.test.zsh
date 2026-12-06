@@ -81,6 +81,72 @@ for phrase in "${OLD_DOCTRINE[@]}"; do
     if grep -q -F -- "${phrase}" "${ROOT}/${DOC}"; then test_fail "W5 ${phrase}" "the old doctrine is still there"; else test_pass "W5 ${phrase}"; fi
 done
 
+# The rest of the doctrine that the review of PR 859 found still saying the old thing (Signet #857): the main agent edits one
+# file per step, MCP is used where it supplies something local tools lack (a local tool used directly is never a
+# violation), Git, GitHub and Docker commands run through their own command lines, and the phase-end re-audit and the
+# Phase 0 discovery are run by the main agent unless a helper is worth its measured cost.
+# (file|phrase) pairs that must be GONE:
+typeset -a OLD_REST=(
+    "AGENTS.md|The Main Agent MUST NOT write implementation code if it spans >1 file"
+    "AGENTS.md|Main Agent is Orchestrator ONLY"
+    "AGENTS.md|conclude with a supervised re-audit swarm"
+    "AGENTS.md|Always prefer MCP services"
+    "AGENTS.md|All operations must go through"
+    "AGENTS.md|Spawn \`scout\` and \`security-auditor\` agents"
+    "AGENTS.md|Swarms must be launched simultaneously"
+    ".gemini/RULES/tools_mcp.md|before local tools"
+    ".gemini/RULES/tools_mcp.md|PRIMARY - Use First"
+    ".gemini/RULES/tools_mcp.md|ALWAYS use first"
+    ".gemini/SKILLS/supervisor.md|MCP services MUST be tried before local or internal tools"
+    ".gemini/SKILLS/supervisor.md|gather context via MCP first"
+    ".gemini/SKILLS/rule-enforcer.md|MCP services MUST be tried before local or internal tools"
+    ".gemini/SKILLS/rule-enforcer.md|gather context via MCP first"
+    ".gemini/COMMANDS/vde-plan.md|The Main Agent MUST spawn a scout swarm"
+    ".gemini/RULES/subagent_mcp_mandate.md|before it did anything"
+    ".gemini/SKILLS/planner.md|tokens to start"
+    ".gemini/STATE/handoff.md|a few thousand tokens done directly (measured"
+)
+for entry in "${OLD_REST[@]}"; do
+    file="${entry%%|*}"; phrase="${entry#*|}"
+    test_start "W6: ${file} no longer says: ${phrase}"
+    if grep -q -F -- "${phrase}" "${ROOT}/${file}"; then test_fail "W6 ${file}" "the old wording is still there: ${phrase}"; else test_pass "W6 ${file}"; fi
+done
+
+# (file|phrase) pairs that must be PRESENT:
+typeset -a NEW_REST=(
+    "AGENTS.md|Main Agent edits one file per step"
+    "AGENTS.md|Phase-End Re-Audit (Rule B)"
+    "AGENTS.md|Using a local tool is never a violation"
+    "AGENTS.md|Git, GitHub (\`gh\`) and Docker commands are run through their own command lines"
+    "AGENTS.md|The Main Agent maps dependencies and security posture itself"
+    ".gemini/RULES/tools_mcp.md|where they supply facts or a capability that local tools lack"
+    ".gemini/SKILLS/supervisor.md|a local tool used directly is not a violation"
+    ".gemini/SKILLS/rule-enforcer.md|a local tool used directly is not a violation"
+    ".gemini/COMMANDS/vde-plan.md|only when each file's job is large enough to be worth the helper's measured cost"
+    ".gemini/SKILLS/planner.md|SWARM CONFIG: <none"
+    ".gemini/RULES/subagent_mcp_mandate.md|has not been measured"
+    ".gemini/STATE/handoff.md|the direct cost is an estimate, not a measurement"
+)
+for entry in "${NEW_REST[@]}"; do
+    file="${entry%%|*}"; phrase="${entry#*|}"
+    test_start "W7: ${file} says: ${phrase}"
+    if grep -q -F -- "${phrase}" "${ROOT}/${file}"; then test_pass "W7 ${file}"; else test_fail "W7 ${file}" "the sentence is missing: ${phrase}"; fi
+done
+
+# Every file that states the rule keeps all its clauses, not only the one sentence W1 pins: the one-file-per-step
+# clause everywhere, and the cost-reporting clause (a swarm's measured tokens go to the User in the same turn) wherever
+# the file gives the rule in full.
+typeset -a STEP_FILES=(.gemini/instructions.md AGENTS.md .gemini/RULES/subagent_mcp_mandate.md .gemini/SKILLS/supervisor.md .gemini/SKILLS/rule-enforcer.md .gemini/SKILLS/planner.md .gemini/STATE/handoff.md)
+for f in "${STEP_FILES[@]}"; do
+    test_start "W8: ${f} keeps the one-file-per-step clause"
+    if grep -q -i -F -- "one file per step" "${ROOT}/${f}"; then test_pass "W8 ${f}"; else test_fail "W8 ${f}" "the one-file-per-step clause is missing"; fi
+done
+typeset -a COST_FILES=(.gemini/instructions.md AGENTS.md .gemini/RULES/subagent_mcp_mandate.md .gemini/SKILLS/supervisor.md .gemini/SKILLS/rule-enforcer.md .gemini/STATE/handoff.md)
+for f in "${COST_FILES[@]}"; do
+    test_start "W9: ${f} keeps the cost-reporting clause"
+    if grep -q -F -- "same turn" "${ROOT}/${f}"; then test_pass "W9 ${f}"; else test_fail "W9 ${f}" "the same-turn cost-reporting clause is missing"; fi
+done
+
 # the term the state-file suite pins must survive in the handoff
 test_start "W3: handoff.md still names Mandate E (tests/unit/agent-state-files.test.zsh pins it)"
 if grep -q -F -- "Mandate E" "${ROOT}/.gemini/STATE/handoff.md"; then test_pass "W3"; else test_fail "W3" "Mandate E is no longer named in handoff.md"; fi
