@@ -388,6 +388,72 @@ run_coverage "${R15}" unit "VDE_TEST_JOBS=banana"
 check "bad VDE_TEST_JOBS: exit non-zero and no suite ran" "[[ \${COV_RC} != 0 ]] && ! ran_any '${R15}'" "rc=${COV_RC} markers=$(cat "${R15}/markers" 2>/dev/null | tr '\n' ' ') out=${COV_OUT}"
 
 #-------------------------------------------------------------------------------
+# Case 16: an interrupted run leaves no worker, kcov or suite process behind (Testing Policy: clean up on every exit path,
+# interruption included). One suite runs for 30 s; the run gets SIGTERM while it is running.
+zmodload zsh/zselect
+typeset R16 PID16 WAIT16 LEFT16 LEFT16_AFTER RC16 p16
+R16=$(new_root case16)
+make_test "${R16}/tests/unit/a.test.zsh" 0 'zmodload zsh/datetime zsh/zselect; print -r -- "S ${0:t} ${EPOCHREALTIME}" >> "${MARK_FILE}.t"; zselect -t 800'
+( cd "${R16}" && exec env -u VDE_ROOT_DIR MARK_FILE="${R16}/markers" KCOV_LOG="${R16}/kcov.log" KCOV_REAL="${KCOV_REAL}" PATH="${STUBS}:${PATH}" HOME="${HOME}" VDE_TEST_JOBS=2 ./bin/coverage.zsh unit </dev/null >"${R16}/out.log" 2>&1 ) &
+PID16=$!
+for (( WAIT16 = 0; WAIT16 < 100; WAIT16++ )); do
+    [[ -s "${R16}/markers.t" ]] && break
+    zselect -t 20
+done
+kill -TERM "${PID16}" 2>/dev/null
+wait "${PID16}" 2>/dev/null; RC16=$?
+# the leftovers: a zsh or kcov process whose command line names the suite
+left_pids() { ps -eo pid,args | awk -v p="${R16}/tests/unit/a.test.zsh" 'index($0, p) && $2 ~ /(^|\/)(zsh|kcov)$/ {print $1}'; }
+# Give the run 1.5 s to stop its own processes (zselect -t counts in hundredths of a second: 15 x 0.1 s). The suite runs for 8 s,
+# so a process that is still there after this was NOT stopped by the run, it has not finished by itself.
+for (( WAIT16 = 0; WAIT16 < 15; WAIT16++ )); do
+    [[ -z "$(left_pids)" ]] && break
+    zselect -t 10
+done
+LEFT16="$(left_pids | tr '\n' ' ')"
+# clean up after a failing run: stop what it left (exact pids, until none is left: an orphaned worker starts its next stage)
+for (( WAIT16 = 0; WAIT16 < 40; WAIT16++ )); do
+    [[ -z "$(left_pids)" ]] && break
+    for p16 in $(left_pids); do kill -KILL "${p16}" 2>/dev/null; done
+    zselect -t 25
+done
+check "interrupted run: the suite had started before the signal" "[[ -s '${R16}/markers.t' ]]" "no marker: $(cat "${R16}/out.log" 2>/dev/null | head -5)"
+check "interrupted run: coverage.zsh exits 143 on SIGTERM" "[[ \${RC16} == 143 ]]" "rc=${RC16}"
+check "interrupted run: no zsh or kcov process of the suite is left running" "[[ -z \"\${LEFT16}\" ]]" "left running: ${LEFT16}"
+
+#-------------------------------------------------------------------------------
+# Case 17: a serial list that cannot be read stops the run before any suite runs (it must not be treated as empty, which
+# would run the suites that must run alone at the same time)
+typeset R17
+R17=$(new_root case17)
+make_test "${R17}/tests/unit/a.test.zsh" 0
+print -r -- 'a.test.zsh must run alone' > "${R17}/tests/serial-unit-suites.txt"
+chmod 000 "${R17}/tests/serial-unit-suites.txt"
+if [[ -r "${R17}/tests/serial-unit-suites.txt" ]]; then
+    print -r -- "[SKIP] UNVERIFIED: this user can read a mode 000 file (root), so the unreadable-serial-list case did NOT run."
+else
+    run_coverage "${R17}" unit
+    check "unreadable serial list: exit non-zero, no suite ran, the output names the serial list" "[[ \${COV_RC} != 0 ]] && ! ran_any '${R17}' && [[ \"\${COV_OUT}\" == *serial* ]]" "rc=${COV_RC} markers=$(cat "${R17}/markers" 2>/dev/null | tr '\n' ' ') out=${COV_OUT}"
+fi
+
+#-------------------------------------------------------------------------------
+# Case 18: the unit-pool settings stop only the modes that use the unit pool: an invalid VDE_TEST_JOBS does not stop an
+# integration-only run
+typeset R18
+R18=$(new_root case18)
+make_test "${R18}/tests/unit/a.test.zsh" 0
+make_test "${R18}/tests/integration/i.test.zsh" 0
+run_coverage "${R18}" integration VDE_TEST_JOBS=banana
+check "integration mode with an invalid VDE_TEST_JOBS: exit 0, the integration suite ran, the unit suite did not" "[[ \${COV_RC} == 0 ]] && marked '${R18}' i.test.zsh && ! marked '${R18}' a.test.zsh" "rc=${COV_RC} markers=$(cat "${R18}/markers" 2>/dev/null | tr '\n' ' ') out=${COV_OUT}"
+
+#-------------------------------------------------------------------------------
+# Case 19 (static): coverage-honesty starts coverage.zsh with its own pool and kcov workers, so it runs alone: it is on the
+# serial list, with a reason, and so cannot push the outer pool past the measured cap
+typeset SERIAL_ENTRY
+SERIAL_ENTRY=$(grep -E '^coverage-honesty\.test\.zsh[[:space:]]+[^[:space:]#]' "${REPO}/tests/serial-unit-suites.txt" 2>/dev/null)
+check "static: tests/serial-unit-suites.txt lists coverage-honesty.test.zsh with a reason" "[[ -n \"\${SERIAL_ENTRY}\" ]]" "no entry"
+
+#-------------------------------------------------------------------------------
 echo ""
 echo "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))

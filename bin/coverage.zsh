@@ -131,6 +131,11 @@ load_serial_list() {
     local -a w
     UNIT_SERIAL=()
     [[ -f "${file}" ]] || return 0
+    # An unreadable list is an error, never an empty list: the suites on it must run alone
+    if [[ ! -r "${file}" ]]; then
+        print -u2 -r -- "ERROR: cannot read the serial list tests/serial-unit-suites.txt"
+        exit 1
+    fi
     while IFS= read -r line || [[ -n "${line}" ]]; do
         [[ "${line}" =~ '^[[:space:]]*(#|$)' ]] && continue
         w=( ${=line} )
@@ -199,12 +204,41 @@ collect_finished_suites() {
     return ${collected}
 }
 
-# Stops the workers that are still running (the exit hook of this script, so an interrupted run leaves none behind).
-kill_pool_workers() {
-    local name pid
-    for name pid in "${(@kv)COV_PIDS}"; do
-        kill -TERM "${pid}" 2>/dev/null
+# Appends PID and every process below it to TREE_PIDS (a local of the caller: zsh scoping is dynamic), children first.
+collect_process_tree() {
+    local child
+    for child in $(pgrep -P "${1}" 2>/dev/null); do
+        collect_process_tree "${child}"
     done
+    TREE_PIDS+=("${1}")
+}
+
+# Stops the workers that are still running AND everything they started (the kcov and the suite below each worker): a worker
+# is a subshell, so a TERM to it alone leaves its children running and writing coverage data after the run has exited. TERM
+# first, KILL for a survivor. Run before the scratch base is removed, on every exit path (see run_unit_pool_with_coverage).
+kill_pool_workers() {
+    local name pid p
+    local -a TREE_PIDS=()
+    for name pid in "${(@kv)COV_PIDS}"; do
+        collect_process_tree "${pid}"
+    done
+    COV_PIDS=()
+    # No `return` anywhere in this function: it runs as an exit hook, ahead of vde_test_env_leave, and a `return` run after
+    # `exit` from inside a function unwinds the whole hook chain, so the scratch base would never be removed (lib/vde-test-env).
+    if (( ${#TREE_PIDS} )); then
+        kill -TERM "${TREE_PIDS[@]}" 2>/dev/null
+        zselect -t 30
+        for p in "${TREE_PIDS[@]}"; do
+            kill -0 "${p}" 2>/dev/null && kill -KILL "${p}" 2>/dev/null
+        done
+    fi
+    :
+}
+
+# The one exit hook of a pool run: workers first, then the scratch base (see run_unit_pool_with_coverage).
+coverage_exit_hook() {
+    kill_pool_workers
+    vde_test_env_leave
 }
 
 # Runs the unit suites of DIR: the excluded ones are only announced, the serial-listed ones run alone after the pool.
@@ -232,7 +266,13 @@ run_unit_pool_with_coverage() {
         FAILED_TESTS+=("pool")
         return 1
     }
-    zshexit_functions+=(kill_pool_workers)
+    # The workers are stopped BEFORE the scratch base is removed, on every exit path. ONE exit hook does both: measured on zsh
+    # 5.9, when exit is called inside a function (main does), only the FIRST zshexit function runs, so a second hook never
+    # would. The signal handlers of lib/vde-test-env (which remove the scratch base first) are replaced by ones that stop the
+    # workers first.
+    zshexit_functions=(coverage_exit_hook)
+    TRAPTERM() { emulate -L zsh; kill_pool_workers; vde_test_env_leave; exit 143; }
+    TRAPINT() { emulate -L zsh; kill_pool_workers; vde_test_env_leave; exit 130; }
     print -P "${BLUE}Running ${#pool_files} unit suites under kcov, ${TEST_JOBS} at a time; ${#serial_files} serial suites follow.${NC}"
     for test_file in "${pool_files[@]}"; do
         while (( COV_RUNNING >= TEST_JOBS )); do
@@ -403,9 +443,14 @@ main() {
     local failed
 
     load_exclusions
-    # Every list and the job count are checked before anything is cleaned or run
-    resolve_jobs
-    load_serial_list
+    # The unit-pool settings (the job count and the serial list) are checked before anything is cleaned or run, but only for
+    # the modes that use the unit pool: an invalid VDE_TEST_JOBS must not stop an integration-only run
+    case "${test_type}" in
+        unit|all)
+            resolve_jobs
+            load_serial_list
+            ;;
+    esac
 
     case "${test_type}" in
         unit)
