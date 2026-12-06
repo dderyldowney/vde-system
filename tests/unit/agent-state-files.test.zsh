@@ -79,6 +79,7 @@ typeset -a HANDOFF_FRAGS=(
     '#864'
     '#865'
     '#866'
+    'refreshed 2026-12-05 (Signet #866'
     'actionlint'
     'vde-test-history.jsonl'
     'bin/vde-test-report.zsh'
@@ -95,7 +96,7 @@ typeset -a HANDOFF_FRAGS=(
 )
 typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -347,6 +348,41 @@ done
 
 # C9 (retired in issue #866): it pinned #843, the sandbox and clean-up safety work, before #830. #843 is closed (its last
 # part merged in #865), so the order below starts at #859 and the stale-marker list keeps the old #843-first wording out.
+
+# C11 (issue #866): a closed issue is never queued work, whatever the wording. Prints one PROBLEM line per numbered queue
+# line ("1. ...", "2. ...") of TEXT (file NAME) that names a closed issue number.
+closed_in_queue() {
+    local name="$1" text="$2" line num
+    shift 2
+    while IFS= read -r line; do
+        [[ "$line" =~ '^[[:space:]]*[0-9]+\.[[:space:]]' ]] || continue
+        for num in "$@"; do
+            [[ "$line" == *"${num}"* ]] && print -r -- "PROBLEM: ${name}: a numbered queue line names closed ${num}: ${line[1,80]}"
+        done
+    done <<< "$text"
+    return 0
+}
+
+test_start "C11: the closed-work check bites on a queue that puts #843 first in other words"
+typeset _c11_bad _c11_ok
+_c11_bad="$(closed_in_queue fixture $'## 5. Order\n1. **#843**, safety first, the last leak\n2. **#859**, Mandate E\n' '#843')"
+_c11_ok="$(closed_in_queue fixture $'## 5. Order\n1. **#859**, Mandate E\n2. **#854**, reviewers\nSee #843 (closed).\n' '#843')"
+if [[ -n "${_c11_bad}" && -z "${_c11_ok}" ]]; then
+    test_pass "C11: the fixture with #843 queued is rejected, the one that only names it as closed is not"
+else
+    test_fail "C11" "bad='${_c11_bad}' ok='${_c11_ok}'"
+fi
+
+for order_rel in "${STATE_FILES[@]}"; do
+    test_start "C11: ${order_rel} queues no closed work (#843)"
+    read_doc "$order_rel" C11 || continue
+    order_out="$(closed_in_queue "$order_rel" "$REPLY" '#843')"
+    if [[ -z "$order_out" ]]; then
+        test_pass "C11: ${order_rel} queues no closed work"
+    else
+        test_fail "C11" "${order_out//$'\n'/ | }"
+    fi
+done
 
 # C10: issues #862 and #866 keep all four state files in the agreed order:
 # #859 (Mandate E doctrine) -> trigger-event typos -> #854 (reviewers) -> #830 -> #833 -> #836.
