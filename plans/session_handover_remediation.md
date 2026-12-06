@@ -21,7 +21,6 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 
 ## Open Items
 - Suites the detector cannot judge: other suites fail inside the sandbox for other reasons and are reported as not judged (eight were counted when the detector was added, not recounted since); a person looks at them. The detector is never changed to make a suite pass.
-- Mandate E wording (#859, issue #857): merged, with the rest of the rule documents aligned. Workflow event-type typos (#869, issue #868): merged; `bin/vde-check-workflow-types.zsh` now judges every pull-request activity type.
 - Independent pull request reviewers (#854): add independent reviewers so no single bot's cap leaves a pull request unreviewed, starting by classifying a sample of resolved review threads.
 - Build-cache policy (#858, issue #856): merged. The cap is 7722MB (measured live set plus 1 GB); the Proof of Life takes about 308 s once the cache persists, 577 s on the first run.
 - **plans/session_handover_remediation.md**: Restored from git history (was missing pre-migration).

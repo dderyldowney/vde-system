@@ -181,6 +181,11 @@ typeset -a STALE_MARKERS=(
     'aligning #859 (Mandate E), or the two workflow'
     'Mandate E wording (issue #857): first in the order of work'
     '**#859** (Signet **#857**), Mandate E wording: align the remaining'
+    # Review of the pull request for issue #870: the open-pull-request sentence of the "Also done since" paragraph, and the
+    # merged items that sat in the plan's Open Items.
+    'One pull request is open: #859 (Signet #857, Mandate E wording), awaiting alignment'
+    'Mandate E wording (#859, issue #857): merged'
+    'Workflow event-type typos (#869, issue #868): merged'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
