@@ -7,7 +7,7 @@ on:
     types:
       - opened
       - edited
-      - synchronized
+      - synchronize
 
 permissions:
   pull-requests: write
