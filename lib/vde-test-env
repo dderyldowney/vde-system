@@ -230,5 +230,20 @@ vde_test_now() {
     fi
 }
 
+# vde_test_kcov_usable: status 0 when kcov can start here, 1 when it cannot. A suite that needs the real kcov asks first, and
+# does not run (it says so, loudly) where this returns 1. It tries kcov on a command that exits 0 in a private temporary
+# directory, which is removed again. kcov cannot start inside kcov ("Can't start/attach to /usr/bin/zsh"), so this is also
+# how a suite finds out that the coverage job, which runs every unit suite under kcov, is running it. Signet #872.
+vde_test_kcov_usable() {
+    emulate -L zsh
+    local d rc
+    command -v kcov >/dev/null 2>&1 || return 1
+    d="$(mktemp -d "${TMPDIR:-/tmp}/vde-kcov-probe.XXXXXX" 2>/dev/null)" || return 1
+    kcov '--exclude-pattern=/usr/*' "${d}/out" zsh -c 'exit 0' >/dev/null 2>&1
+    rc=$?
+    rm -r -- "${d}"
+    (( rc == 0 ))
+}
+
 # Register leave once per shell. zshexit_functions runs at shell exit; a suite's own EXIT trap is untouched.
 # (Registration happens in enter, so sourcing alone changes nothing.)

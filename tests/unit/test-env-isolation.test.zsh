@@ -69,42 +69,7 @@ vde_test_env_clear_private_list
 
 typeset SENT="${SCRATCH}/sentinel"
 typeset DOTENV_VAL="${SCRATCH}/dotenv-value"
-typeset STUBS="${SCRATCH}/stubs"
-mkdir -p -- "${STUBS}"
 
-# Stub kcov: logs each call to $STUB_LOG. A non-merge call takes the first non-option argument as the
-# output directory, writes an index.html and a data file there, then runs the remaining arguments.
-cat > "${STUBS}/kcov" <<'EOF'
-#!/usr/bin/env zsh
-print -r -- "$*" >> "${STUB_LOG}"
-if [[ "${1}" == "--merge" ]]; then
-    mkdir -p "${2}" || exit 1
-    typeset src f
-    for src in "${@[3,-1]}"; do
-        for f in "${src}"/data-*(N); do
-            cp -- "${f}" "${2}/" || exit 1
-        done
-    done
-    print -r -- '<html>covered">50.0<</html>' > "${2}/index.html"
-    exit 0
-fi
-typeset out="" arg
-typeset -a cmd
-for arg in "$@"; do
-    if [[ -z "${out}" ]]; then
-        [[ "${arg}" == --* ]] && continue
-        out="${arg}"
-    else
-        cmd+=("${arg}")
-    fi
-done
-mkdir -p "${out}" || exit 1
-print -r -- "${out:t}" > "${out}/data-${out:t}"
-print -r -- '<html>covered">50.0<</html>' > "${out}/index.html"
-"${cmd[@]}"
-exit $?
-EOF
-chmod +x "${STUBS}/kcov"
 
 # has_line <text> <line>: the text contains that exact line
 has_line() { print -r -- "$1" | timeout 120 grep -qxF -- "$2"; }
@@ -331,21 +296,26 @@ typeset R9_PFILE="${SCRATCH}/probe-runner.out"
 read_probe "${R9_PFILE}"
 entry_checks "runner"
 
-# B10: the coverage script, with a stub kcov and the probe as the only unit suite
-make_fixture coverage
-R10="${FX_ROOT}"
-mkdir -p -- "${R10}/bin" "${R10}/tests/unit" "${R10}/tests/integration"
-cp -- "${REAL_COV}" "${R10}/bin/coverage.zsh"
-chmod +x -- "${R10}/bin/coverage.zsh"
-# The cap of VDE_TEST_JOBS is read from the real policy file (Signet #872)
-cp -- "${REPO}/tests/test-policy.conf" "${R10}/tests/test-policy.conf"
-write_probe "${R10}/tests/unit/probe.test.zsh"
-typeset R10_PFILE="${SCRATCH}/probe-coverage.out"
-( cd "${R10}" && timeout 120 env HOME="${HOME}" TMPDIR="${TMPDIR}" PATH="${STUBS}:${PATH}" \
-    STUB_LOG="${SCRATCH}/kcov-coverage.log" VDE_PROJECTS_DIR="${SENT}" PROBE_FILE="${R10_PFILE}" \
-    ./bin/coverage.zsh unit </dev/null >/dev/null 2>&1 )
-read_probe "${R10_PFILE}"
-entry_checks "coverage"
+# B10: the coverage script, with the REAL kcov (Signet #872) and the probe as the only unit suite. Where kcov cannot start
+# here (not installed, or this suite runs inside the coverage job's own kcov) the case does not run and says so loudly.
+if vde_test_kcov_usable; then
+    make_fixture coverage
+    R10="${FX_ROOT}"
+    mkdir -p -- "${R10}/bin" "${R10}/tests/unit" "${R10}/tests/integration"
+    cp -- "${REAL_COV}" "${R10}/bin/coverage.zsh"
+    chmod +x -- "${R10}/bin/coverage.zsh"
+    # The cap of VDE_TEST_JOBS is read from the real policy file (Signet #872)
+    cp -- "${REPO}/tests/test-policy.conf" "${R10}/tests/test-policy.conf"
+    write_probe "${R10}/tests/unit/probe.test.zsh"
+    typeset R10_PFILE="${SCRATCH}/probe-coverage.out"
+    ( cd "${R10}" && timeout 120 env HOME="${HOME}" TMPDIR="${TMPDIR}" \
+        VDE_PROJECTS_DIR="${SENT}" PROBE_FILE="${R10_PFILE}" \
+        ./bin/coverage.zsh unit </dev/null >/dev/null 2>&1 )
+    read_probe "${R10_PFILE}"
+    entry_checks "coverage"
+else
+    print -r -- "[SKIP] UNVERIFIED: kcov cannot start here (not installed, or this suite runs inside kcov), so case B10 (the coverage script) did NOT run."
+fi
 
 # B11: the per-tree gate script githooks/gate-tree.zsh (Signet #770, the pre-push orchestrator's worker), with a stub python3 that records the value and exits 0
 make_fixture gate-tree

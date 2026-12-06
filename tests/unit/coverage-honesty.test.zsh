@@ -11,16 +11,16 @@ typeset _zsh_compliance_flag=${(z):-"zsh native parameter expansion"}
 # bin/coverage.zsh derives its root from $0, so every case copies the REAL
 # bin/coverage.zsh into a fixture tree <root>/bin/coverage.zsh, creates tiny
 # fake *.test.zsh scripts under <root>/tests/{unit,integration}, and runs the
-# script the way CI does: cd <root> && ./bin/coverage.zsh <mode>, with a stub
-# kcov first on PATH, a scratch HOME, and stdin from /dev/null.
+# script the way CI does: cd <root> && ./bin/coverage.zsh <mode>, with a scratch
+# HOME and stdin from /dev/null.
 #
-# The stub kcov logs every call to $STUB_LOG. A non-merge call takes the first
-# non-option argument as the output directory, writes an index.html and a
-# data-<dir name> file there, and runs the rest of its arguments as the command.
-# A --merge <dest> <src>... call copies every data-* file from each source into
-# the destination and writes an index.html there. Two switches exercise the
-# failure paths: STUB_MERGE_FAIL=1 makes a merge exit 1 without writing anything,
-# and STUB_NO_INDEX=1 suppresses every index.html.
+# The REAL kcov runs (Signet #872; no stub). The kcov first on PATH is a pass-through wrapper: it logs every
+# call to $KCOV_LOG and runs the real kcov ($KCOV_REAL) with the same arguments, so the script sees the real
+# tool's behaviour. Only two failure paths cannot be made to happen on demand with the real kcov, so the
+# wrapper has two fault switches and nothing else: KCOV_FAIL_MERGE=1 makes a --merge call exit 1 without
+# running, and KCOV_DROP_INDEX=1 removes the index.html a --merge call wrote. Where kcov cannot start here
+# (not installed, or this suite runs inside the coverage job's own kcov) the suite does not run and says so
+# loudly (UNVERIFIED): see vde_test_kcov_usable in lib/vde-test-env.
 #
 # Cases 2-7 pin the behaviour the script must keep: a failing test fails the run,
 # the exported root survives, the merge takes every directory, the exclusions
@@ -57,6 +57,12 @@ check() {
     fi
 }
 
+if ! vde_test_kcov_usable; then
+    print -r -- "[SKIP] UNVERIFIED: kcov cannot start here (not installed, or this suite runs inside kcov), so the coverage-honesty cases did NOT run (CI builds kcov in .github/scripts/ci-install-kcov.zsh; the Sovereign Tests job and the local gate run this suite)."
+    print -r -- "Passed: 0  Failed: 0  Skipped: all (kcov unusable)"
+    exit 0
+fi
+
 typeset SCRATCH
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/coverage-honesty.XXXXXX") || { echo "mktemp failed"; exit 1; }
 SCRATCH="${SCRATCH:A}"
@@ -65,45 +71,23 @@ trap 'rm -rf -- "${SCRATCH}"' EXIT
 export HOME="${SCRATCH}/home"
 mkdir -p "${HOME}"
 
-# Stub kcov: see the header comment for its contract.
-typeset STUBS="${SCRATCH}/stubs"
+# The pass-through kcov wrapper: see the header comment for its contract.
+typeset KCOV_REAL
+KCOV_REAL="$(command -v kcov)"
+typeset STUBS="${SCRATCH}/wrapper"
 mkdir -p "${STUBS}"
 cat > "${STUBS}/kcov" <<'EOF'
 #!/usr/bin/env zsh
-print -r -- "$*" >> "${STUB_LOG}"
-if [[ "${1}" == "--merge" ]]; then
-    if [[ "${STUB_MERGE_FAIL:-0}" == 1 ]]; then
-        exit 1
-    fi
-    mkdir -p "${2}" || exit 1
-    typeset src f
-    for src in "${@[3,-1]}"; do
-        for f in "${src}"/data-*(N); do
-            cp -- "${f}" "${2}/" || exit 1
-        done
-    done
-    if [[ "${STUB_NO_INDEX:-0}" != 1 ]]; then
-        print -r -- '<html>covered">50.0<</html>' > "${2}/index.html"
-    fi
-    exit 0
+print -r -- "$*" >> "${KCOV_LOG}"
+if [[ "${1}" == "--merge" && "${KCOV_FAIL_MERGE:-0}" == 1 ]]; then
+    exit 1
 fi
-typeset out="" arg
-typeset -a cmd
-for arg in "$@"; do
-    if [[ -z "${out}" ]]; then
-        [[ "${arg}" == --* ]] && continue
-        out="${arg}"
-    else
-        cmd+=("${arg}")
-    fi
-done
-mkdir -p "${out}" || exit 1
-print -r -- "${out:t}" > "${out}/data-${out:t}"
-if [[ "${STUB_NO_INDEX:-0}" != 1 ]]; then
-    print -r -- '<html>covered">50.0<</html>' > "${out}/index.html"
+"${KCOV_REAL}" "$@"
+typeset rc=$?
+if [[ "${1}" == "--merge" && "${KCOV_DROP_INDEX:-0}" == 1 ]]; then
+    rm -f -- "${2}/index.html"
 fi
-"${cmd[@]}"
-exit $?
+exit ${rc}
 EOF
 chmod +x "${STUBS}/kcov"
 
@@ -138,7 +122,7 @@ make_test() {
 run_coverage() {
     typeset root="$1" mode="$2"
     shift 2
-    COV_OUT=$(cd "${root}" && env -u VDE_ROOT_DIR MARK_FILE="${root}/markers" STUB_LOG="${root}/stub.log" PATH="${STUBS}:${PATH}" HOME="${HOME}" "$@" timeout 120 ./bin/coverage.zsh "${mode}" </dev/null 2>&1)
+    COV_OUT=$(cd "${root}" && env -u VDE_ROOT_DIR MARK_FILE="${root}/markers" KCOV_LOG="${root}/kcov.log" KCOV_REAL="${KCOV_REAL}" PATH="${STUBS}:${PATH}" HOME="${HOME}" "$@" timeout 120 ./bin/coverage.zsh "${mode}" </dev/null 2>&1)
     COV_RC=$?
 }
 
@@ -199,7 +183,7 @@ make_test "${R4}/tests/unit/b.test.zsh" 0
 make_test "${R4}/tests/unit/c.test.zsh" 0
 run_coverage "${R4}" unit
 typeset MERGE_LINES BOTH_LINE BAD_MERGE=""
-MERGE_LINES=$(grep '^--merge' "${R4}/stub.log" 2>/dev/null)
+MERGE_LINES=$(grep '^--merge' "${R4}/kcov.log" 2>/dev/null)
 BOTH_LINE=$(print -r -- "${MERGE_LINES}" | grep 'coverage/b.test.zsh' | grep 'coverage/c.test.zsh')
 if [[ -n "${MERGE_LINES}" ]]; then
     # A call reads `--merge <dest> <source>...`: the destination may live under merged/, a SOURCE may not.
@@ -213,7 +197,7 @@ check "merge: one --merge call carries both the b and c coverage directories" "[
 check "merge: no merge SOURCE is the merged directory or inside it" "[[ -z \"\${BAD_MERGE}\" ]]" "bad args: ${BAD_MERGE}"
 check "merge: merge output was not copied into itself" "[[ ! -e '${R4}/coverage/merged/merged' ]]" "merged/merged exists"
 check "merge: merged/index.html exists after the run" "[[ -f '${R4}/coverage/merged/index.html' ]]" "merged/index.html missing"
-check "merge: merged/ holds the data of a, b and c" "[[ -f '${R4}/coverage/merged/data-a.test.zsh' && -f '${R4}/coverage/merged/data-b.test.zsh' && -f '${R4}/coverage/merged/data-c.test.zsh' ]]" "merged/ contents: $(ls -A "${R4}/coverage/merged" 2>/dev/null | tr '\n' ' ')"
+check "merge: a, b and c each have their own kcov directory" "[[ -d '${R4}/coverage/a.test.zsh' && -d '${R4}/coverage/b.test.zsh' && -d '${R4}/coverage/c.test.zsh' ]]" "merged/ contents: $(ls -A "${R4}/coverage/merged" 2>/dev/null | tr '\n' ' ')"
 
 #-------------------------------------------------------------------------------
 # Case 5: comprehensive mode fails loudly on a missing named file and runs all named files
@@ -264,7 +248,7 @@ check "exclusion naming a missing file: no test ran" "! ran_any '${R6C}'" "marke
 #-------------------------------------------------------------------------------
 # Case 7: static checks against the real repository
 typeset REAL_ENTRIES="" ENTRY_COUNT=0 ENTRY_NAMES="" BLANK_REASONS=0
-typeset WANT_NAMES=$'integration/jupyterlab-spoke.test.zsh\nintegration/spoke-smoke-matrix.test.zsh\nintegration/tech-stack-empirical.test.zsh\nunit/coverage-real-kcov.test.zsh\nunit/git-fixture-isolation.test.zsh'
+typeset WANT_NAMES=$'integration/jupyterlab-spoke.test.zsh\nintegration/spoke-smoke-matrix.test.zsh\nintegration/tech-stack-empirical.test.zsh\nunit/git-fixture-isolation.test.zsh'
 if [[ -f "${REAL_EXCL}" ]]; then
     REAL_ENTRIES=$(grep -Ev '^[[:space:]]*(#|$)' "${REAL_EXCL}")
 fi
@@ -277,10 +261,10 @@ while IFS= read -r line; do
 done <<< "${REAL_ENTRIES}"
 
 check "static: tests/ci-coverage-exclusions.txt exists" "[[ -f '${REAL_EXCL}' ]]" "missing: ${REAL_EXCL}"
-check "static: exactly five non-comment entries" "[[ \${ENTRY_COUNT} == 5 ]]" "count=${ENTRY_COUNT}"
-check "static: the entries are the jupyterlab, spoke-smoke-matrix, tech-stack, coverage-real-kcov and git-fixture tests" "[[ \"\${ENTRY_NAMES}\" == \"\${WANT_NAMES}\" ]]" "names=${ENTRY_NAMES}"
+check "static: exactly four non-comment entries" "[[ \${ENTRY_COUNT} == 4 ]]" "count=${ENTRY_COUNT}"
+check "static: the entries are the jupyterlab, spoke-smoke-matrix, tech-stack and git-fixture tests (the real-kcov suites skip themselves where kcov cannot start, so they need no entry)" "[[ \"\${ENTRY_NAMES}\" == \"\${WANT_NAMES}\" ]]" "names=${ENTRY_NAMES}"
 check "static: every entry has a non-empty reason" "[[ \${BLANK_REASONS} == 0 ]]" "entries without a reason: ${BLANK_REASONS}"
-check "static: all five named test files exist" "[[ -f '${REPO}/tests/unit/coverage-real-kcov.test.zsh' && -f '${REPO}/tests/integration/jupyterlab-spoke.test.zsh' &&-f '${REPO}/tests/integration/spoke-smoke-matrix.test.zsh' && -f '${REPO}/tests/integration/tech-stack-empirical.test.zsh' && -f '${REPO}/tests/unit/git-fixture-isolation.test.zsh' ]]" "a named test file is missing"
+check "static: all four named test files exist" "[[ -f '${REPO}/tests/integration/jupyterlab-spoke.test.zsh' && -f '${REPO}/tests/integration/spoke-smoke-matrix.test.zsh' && -f '${REPO}/tests/integration/tech-stack-empirical.test.zsh' && -f '${REPO}/tests/unit/git-fixture-isolation.test.zsh' ]]" "a named test file is missing"
 
 #-------------------------------------------------------------------------------
 # Case 8: a failed merge is reported honestly
@@ -289,7 +273,7 @@ R8=$(new_root case8)
 make_test "${R8}/tests/unit/a.test.zsh" 0
 make_test "${R8}/tests/unit/b.test.zsh" 0
 make_test "${R8}/tests/unit/c.test.zsh" 0
-run_coverage "${R8}" unit "STUB_MERGE_FAIL=1"
+run_coverage "${R8}" unit "KCOV_FAIL_MERGE=1"
 check "merge failure: exit status is non-zero" "[[ \${COV_RC} != 0 ]]" "rc=${COV_RC} out=${COV_OUT}"
 check "merge failure: the output mentions merge" "[[ \"\${COV_OUT}\" == *merge* ]]" "out=${COV_OUT}"
 
@@ -300,7 +284,7 @@ R9=$(new_root case9)
 make_test "${R9}/tests/unit/a.test.zsh" 0
 make_test "${R9}/tests/unit/b.test.zsh" 0
 make_test "${R9}/tests/unit/c.test.zsh" 0
-run_coverage "${R9}" unit "STUB_NO_INDEX=1"
+run_coverage "${R9}" unit "KCOV_DROP_INDEX=1"
 check "missing report: exit status is non-zero" "[[ \${COV_RC} != 0 ]]" "rc=${COV_RC} out=${COV_OUT}"
 
 #-------------------------------------------------------------------------------
@@ -348,7 +332,7 @@ run_coverage "${R10}" unit "VDE_TEST_JOBS=2"
 check "pool: exit 0" "[[ \${COV_RC} == 0 ]]" "rc=${COV_RC} out=${COV_OUT}"
 check "pool: a and b both ran" "marked '${R10}' a.test.zsh && marked '${R10}' b.test.zsh" "markers=$(cat "${R10}/markers" 2>/dev/null | tr '\n' ' ')"
 check "pool: a and b ran at the same time (VDE_TEST_JOBS=2)" "[[ -n \"\$(overlap_pairs '${R10}')\" ]]" "no overlap in $(cat "${R10}/markers.t" 2>/dev/null | tr '\n' ';')"
-check "pool: merged/ holds the data of a and b and the report" "[[ -f '${R10}/coverage/merged/data-a.test.zsh' && -f '${R10}/coverage/merged/data-b.test.zsh' && -f '${R10}/coverage/merged/index.html' ]]" "merged: $(ls "${R10}/coverage/merged" 2>/dev/null | tr '\n' ' ')"
+check "pool: a and b each have their own kcov directory and the merged report exists" "[[ -d '${R10}/coverage/a.test.zsh' && -d '${R10}/coverage/b.test.zsh' && -f '${R10}/coverage/merged/index.html' ]]" "merged: $(ls "${R10}/coverage/merged" 2>/dev/null | tr '\n' ' ')"
 
 #-------------------------------------------------------------------------------
 # Case 11 (control): one job runs them one after another, so the overlap check is not always true
