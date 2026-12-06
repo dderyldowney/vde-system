@@ -5,16 +5,15 @@ typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 
-# Unit Tests: every pull_request / pull_request_target `types:` entry in a workflow is a documented
-# activity type (Signet #868). `actionlint` found `synchronized` where the name is `synchronize`.
-# Source of the list: GitHub Docs, "Events that trigger workflows", pull_request.
-#
-# check_file reads the workflow text, not a YAML library (none is allowed in the Tetrad), so it is written to be
-# indentation-independent and to judge each entry as a whole scalar. Forms it handles: block lists at any indent
-# (items indented or level with `types:`), quoted items, trailing comments, inline `[a, b]` lists, multi-line `[...]`
-# lists and the one-line event map `pull_request: { types: [...] }`. T3 holds a fixture per form.
+# Unit Tests: bin/vde-check-workflow-types.zsh (Signet #868). `actionlint` found the invalid pull_request type
+# `synchronized` (the name is `synchronize`). The tool judges every `types:` entry of a pull_request or
+# pull_request_target event in .github/workflows against GitHub's documented activity types. This suite runs the real
+# tool, on the real workflows and on one violating fixture per YAML form, and judges its exit status and output
+# ("Well documented, empirically tested").
+#   exit 0 pass; exit 1 an invalid type (named as FILE: invalid pull_request type 'X'); exit 2 usage error.
 
 typeset -r ROOT="${0:A:h:h:h}"
+typeset -r TOOL="${ROOT}/bin/vde-check-workflow-types.zsh"
 typeset TESTS_PASSED=0 TESTS_FAILED=0
 if [[ -t 1 ]]; then
     typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
@@ -25,106 +24,68 @@ test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
 test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
 test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
 
-typeset -ra VALID=("assigned" "unassigned" "labeled" "unlabeled" "opened" "edited" "closed" "reopened" "synchronize"
-    "converted_to_draft" "locked" "unlocked" "enqueued" "dequeued" "milestoned" "demilestoned" "ready_for_review"
-    "review_requested" "review_request_removed" "auto_merge_enabled" "auto_merge_disabled")
-
-# Every workflow file of a directory, .yml and .yaml.
-workflow_files() { print -l -- "$1"/*.(yml|yaml)(N); }
-
-# Print each entry of a comma list that is not a documented type (whole value, quotes and comments removed).
-check_csv() {
-    typeset item
-    for item in "${(@s:,:)1}"; do
-        item="${item%%\#*}"
-        item="${item//[[:space:]\"\']/}"
-        [[ -n "${item}" ]] || continue
-        (( ${VALID[(Ie)${item}]} )) || print -r -- "${item}"
-    done
-}
-
-# Print every invalid type of a workflow file, one per line. Only the `types:` of a pull_request or
-# pull_request_target event are judged (other events have their own activity types).
-check_file() {
-    typeset file="$1" line trimmed rest flow="" in_flow=0 indent ev_indent=-1 types_indent=-1
-    while IFS= read -r line; do
-        trimmed="${line#"${line%%[![:space:]]*}"}"
-        [[ -n "${trimmed}" && "${trimmed}" != \#* ]] || continue
-        indent=$(( ${#line} - ${#trimmed} ))
-        if (( in_flow )); then
-            flow+=" ${trimmed}"
-            if [[ "${trimmed}" == *\]* ]]; then in_flow=0; check_csv "${flow%%\]*}"; fi
-            continue
-        fi
-        # the one-line event map, wherever it sits
-        if [[ "${trimmed}" =~ '(pull_request|pull_request_target):[[:space:]]*\{[^}]*types:[[:space:]]*\[([^]]*)\]' ]]; then
-            check_csv "${match[2]}"
-        fi
-        if (( ev_indent >= 0 && indent <= ev_indent )); then ev_indent=-1; types_indent=-1; fi
-        if (( types_indent >= 0 && indent <= types_indent )) && [[ "${trimmed}" != -* ]]; then types_indent=-1; fi
-        if [[ "${trimmed}" =~ '^(pull_request|pull_request_target):' ]]; then
-            ev_indent="${indent}"; types_indent=-1
-            continue
-        fi
-        (( ev_indent >= 0 )) || continue
-        if [[ "${trimmed}" =~ '^types:[[:space:]]*(.*)$' ]]; then
-            rest="${match[1]}"
-            if [[ "${rest}" == \[* ]]; then
-                rest="${rest#\[}"
-                if [[ "${rest}" == *\]* ]]; then check_csv "${rest%%\]*}"; else in_flow=1; flow="${rest}"; fi
-            elif [[ -z "${rest}" || "${rest}" == \#* ]]; then
-                types_indent="${indent}"
-            else
-                check_csv "${rest}"
-            fi
-        elif (( types_indent >= 0 )) && [[ "${trimmed}" =~ '^-[[:space:]]*(.*)$' ]]; then
-            check_csv "${match[1]}"
-        fi
-    done < "${file}"
-}
-
-# T1: every workflow in the repository
-typeset wf bad
-for wf in ${(f)"$(workflow_files "${ROOT}/.github/workflows")"}; do
-    test_start "T1: ${wf:t} lists only documented pull_request types"
-    bad="$(check_file "${wf}")"
-    if [[ -z "${bad}" ]]; then test_pass "T1 ${wf:t}"; else test_fail "T1 ${wf:t}" "invalid type: ${bad//$'\n'/, }"; fi
-done
-
-# T2: the check bites. Violating fixtures (block list and inline list) must be caught, a valid one must pass.
 typeset SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-wfpr-XXXXXX")"
 trap 'rm -rf -- "${SCRATCH}"' EXIT
-print -r -- $'on:\n  pull_request:\n    types:\n      - opened\n      - synchronized\n' > "${SCRATCH}/block.yml"
-print -r -- $'on:\n  pull_request_target:\n    types: [opened, synchronized]\n' > "${SCRATCH}/inline.yml"
-print -r -- $'on:\n  pull_request:\n    types:\n      - opened\n      - synchronize\n  issues:\n    types:\n      - transferred\n' > "${SCRATCH}/valid.yml"
-print -r -- $'on:\n    pull_request:\n        types: ["opened", \'synchronize\' # ok\n        ]\n    workflow_run:\n        types: [completed]\n' > "${SCRATCH}/valid2.yml"
 
-# T3: one violating fixture per YAML form the checker must understand
-typeset -A GAP=(
-    quoted    $'on:\n  pull_request:\n    types:\n      - "synchronized"\n'
-    indent4   $'on:\n    pull_request:\n        types:\n            - synchronized\n'
-    sameind   $'on:\n  pull_request:\n    types:\n    - synchronized\n'
-    prefix    $'on:\n  pull_request:\n    types:\n      - opened_x\n'
-    eventmap  $'on:\n  pull_request: { types: [opened, synchronized] }\n'
-    multiline $'on:\n  pull_request:\n    types: [\n      opened,\n      synchronized\n    ]\n'
-    comment   $'on:\n  pull_request:\n    types:\n      - synchronized # typo\n'
-)
-typeset gap
-for gap in "${(@k)GAP}"; do
-    print -r -- "${GAP[$gap]}" > "${SCRATCH}/gap-${gap}.yml"
-    test_start "T3: the ${gap} form is reported"
-    if [[ -n "$(check_file "${SCRATCH}/gap-${gap}.yml")" ]]; then test_pass "T3 ${gap}"; else test_fail "T3 ${gap}" "an invalid type in the ${gap} form was not caught"; fi
-done
-cp "${SCRATCH}/block.yml" "${SCRATCH}/ext.yaml"
-test_start "T4: .yaml workflows are enumerated like .yml ones"
-if [[ "$(workflow_files "${SCRATCH}")" == *ext.yaml* ]]; then test_pass "T4 glob"; else test_fail "T4" "the workflow glob skips .yaml"; fi
+# run the tool on the given arguments; sets OUT (stdout and stderr) and RC
+typeset OUT="" RC=0
+run_tool() { OUT="$(zsh "${TOOL}" "$@" 2>&1)"; RC=$?; }
 
-test_start "T2a: a block list with synchronized is reported"
-if [[ "$(check_file "${SCRATCH}/block.yml")" == "synchronized" ]]; then test_pass "T2a"; else test_fail "T2a" "the violating block fixture was not caught"; fi
-test_start "T2b: an inline list with synchronized is reported"
-if [[ "$(check_file "${SCRATCH}/inline.yml")" == "synchronized" ]]; then test_pass "T2b"; else test_fail "T2b" "the violating inline fixture was not caught"; fi
-test_start "T2c: valid files (and another event's own types) are accepted"
-if [[ -z "$(check_file "${SCRATCH}/valid.yml")" && -z "$(check_file "${SCRATCH}/valid2.yml")" ]]; then test_pass "T2c"; else test_fail "T2c" "a valid fixture was reported"; fi
+# expect <id> <wanted rc> <wanted output fragment or empty> <tool args...>
+expect() {
+    typeset id="$1" want_rc="$2" want_out="$3"; shift 3
+    test_start "${id}"
+    run_tool "$@"
+    if (( RC != want_rc )); then test_fail "${id}" "exit ${RC}, wanted ${want_rc}; output: ${OUT}"
+    elif [[ -n "${want_out}" && "${OUT}" != *"${want_out}"* ]]; then test_fail "${id}" "output lacks '${want_out}': ${OUT}"
+    else test_pass "${id}"; fi
+}
+
+# fixture <name> <content>: a directory holding one workflow
+fixture() {
+    mkdir -p "${SCRATCH}/$1"
+    print -r -- "$2" > "${SCRATCH}/$1/wf.yml"
+}
+
+# T1: the real workflows of the repository pass
+expect "T1: the repository's workflows list only documented pull_request types" 0 "pass" "${ROOT}/.github/workflows"
+expect "T1b: no argument checks the repository's own workflows" 0 "pass"
+
+# T2: the basic forms bite, a valid file passes, other events keep their own types
+fixture block $'on:\n  pull_request:\n    types:\n      - opened\n      - synchronized\n'
+fixture inline $'on:\n  pull_request_target:\n    types: [opened, synchronized]\n'
+fixture valid $'on:\n  pull_request:\n    types:\n      - opened\n      - synchronize\n  issues:\n    types:\n      - transferred\n'
+fixture valid2 $'on:\n    pull_request:\n        types: ["opened", \'synchronize\' # ok\n        ]\n    workflow_run:\n        types: [completed]\n'
+expect "T2a: a block list with synchronized is reported" 1 "wf.yml: invalid pull_request type 'synchronized'" "${SCRATCH}/block"
+expect "T2b: an inline list with synchronized is reported" 1 "invalid pull_request type 'synchronized'" "${SCRATCH}/inline"
+expect "T2c: a valid file is accepted" 0 "pass" "${SCRATCH}/valid"
+expect "T2d: another valid file (indent, quotes, comment, other event types) is accepted" 0 "pass" "${SCRATCH}/valid2"
+
+# T3: one violating fixture per YAML form the tool must understand
+fixture quoted    $'on:\n  pull_request:\n    types:\n      - "synchronized"\n'
+fixture indent4   $'on:\n    pull_request:\n        types:\n            - synchronized\n'
+fixture sameind   $'on:\n  pull_request:\n    types:\n    - synchronized\n'
+fixture prefix    $'on:\n  pull_request:\n    types:\n      - opened_x\n'
+fixture eventmap  $'on:\n  pull_request: { types: [opened, synchronized] }\n'
+fixture multiline $'on:\n  pull_request:\n    types: [\n      opened,\n      synchronized\n    ]\n'
+fixture comment   $'on:\n  pull_request:\n    types:\n      - synchronized # typo\n'
+expect "T3 quoted"    1 "invalid pull_request type 'synchronized'" "${SCRATCH}/quoted"
+expect "T3 indent4"   1 "invalid pull_request type 'synchronized'" "${SCRATCH}/indent4"
+expect "T3 sameind"   1 "invalid pull_request type 'synchronized'" "${SCRATCH}/sameind"
+expect "T3 prefix"    1 "invalid pull_request type 'opened_x'" "${SCRATCH}/prefix"
+expect "T3 eventmap"  1 "invalid pull_request type 'synchronized'" "${SCRATCH}/eventmap"
+expect "T3 multiline" 1 "invalid pull_request type 'synchronized'" "${SCRATCH}/multiline"
+expect "T3 comment"   1 "invalid pull_request type 'synchronized'" "${SCRATCH}/comment"
+
+# T4: .yaml workflows are read like .yml ones
+mkdir -p "${SCRATCH}/yaml"
+print -r -- $'on:\n  pull_request:\n    types: [synchronized]\n' > "${SCRATCH}/yaml/ext.yaml"
+expect "T4: a .yaml workflow is checked" 1 "ext.yaml: invalid pull_request type 'synchronized'" "${SCRATCH}/yaml"
+
+# T5: usage errors
+expect "T5a: a directory that does not exist is a usage error" 2 "usage" "${SCRATCH}/no-such-dir"
+mkdir -p "${SCRATCH}/empty"
+expect "T5b: a directory without workflows is a usage error, not a silent pass" 2 "usage" "${SCRATCH}/empty"
 
 print
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
