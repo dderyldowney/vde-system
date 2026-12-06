@@ -3,7 +3,7 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
-State snapshot: 2026-12-05
+State snapshot: 2026-12-06
 
 ## SOVEREIGN BASELINE: 1.5.7
 - VDE 1.5.7 is the unique, global Sovereign Baseline (cut 2026-11-21 at the User's direction; Signet #672).
@@ -13,7 +13,7 @@ State snapshot: 2026-12-05
 - **develop HEAD**: read the tip with `git log -1 origin/develop` (advances past the 1.5.7 roll as code and doc PRs merge)
 - **stable HEAD**: read it with `git ls-remote origin stable`. It equalled `main` after the 1.5.7 release because `.github/workflows/update-stable-alias.yml` updates `stable` to `main` on pushes to `main` (it moved stable from 66a04308 to daffb810, 13 s after PR #675). `stable` is for release plus updates, so a develop -> stable roll without a release is normal and leaves it ahead of `main` until the next release.
 
-## RECENT STRIKES (2026-11-29 to 2026-12-05)
+## RECENT STRIKES (2026-11-29 to 2026-12-06)
 - #811 and #813 (Signet #802, PRs 1 and 2): every tracked file is owned by an ownership tag or by the ownership manifest; the audit judges coverage. #802 stays open for PRs 3 and 4.
 - #816 (Signet #812): the retired-code archive directory and every rule that skipped it were removed.
 - #817 (Signet #777, step 2): 17 shell scripts re-indented to the 4-space standard and the indentation check widened to every tracked shell script. #777 stays open for step 3.
@@ -27,7 +27,8 @@ State snapshot: 2026-12-05
 - #846 (issue #844, merged 2026-12-03): clean as you go and isolation are recorded for every agent (scratch outside the repository in `mktemp -d /tmp/vde-XXXXXX`; never probe real paths except the project's own startup ritual, push gate and test runner); the enforcing tools are issue #843 (open): the sandbox `bin/vde-sandbox` and its rule (#849, merged), the per-suite scratch and process check (#850, merged), then a reaper for killed runs and the detector (planned, not built: unverified until built).
 - #849 and #850 (issue #843 parts 1 and 2, merged 2026-12-03): `bin/vde-sandbox` runs anything under test read-only with no real home and no network. The runner gives every suite its own `TMPDIR` and fails a suite that leaves a file behind in its private directory, or a process whose command line names that directory or its `HOME` (exit code 70 when the suite would otherwise have passed; a failing suite keeps its own code; the leftovers named; a leaker is not rerun; a process naming neither is not detected); its first full run found two real leaks (an exit hook that unwound before removing the scratch base, and a fake `ssh` that outlived its case), both fixed. Sourcery reviews are capped for now: a skipped review is temporarily not a blocker, so check each pull request head and say plainly when it was not reviewed.
 - #864 (merged in #865): the `vde-build-cache` suite, the last leak the detector named, no longer changes the repository: its router cases run from a scratch copy, its cache, lock, state and SSH paths are in scratch, and a pin checks the repository's directories and state directories are unchanged. With it #843 is closed (#849, #850, #853, #855, #865).
-- Signet #866 refreshed these state files after #865 and the close of #843; Signet #862 had aligned the order of work; Signet #860 (#861) had refreshed them after #853, #855 and #858 merged; Signet #851 after #849 and #850; #847 after #841, #845 and #846; and #839 and #840 after #838. Order of work now (each its own Strike, started only with the User's go-ahead): #859 first (Signet #857, after aligning the remaining rule documents), then the two workflow trigger-event typos caught by `actionlint` (once an issue is approved), #854, #830, #833, #836.
+- #859 (issue #857, merged): Mandate E reads one file per step by the main agent, a swarm only when each edit is worth its measured cost, and the rest of the rule documents say the same, pinned by `tests/unit/mandate-e-wording.test.zsh`. #869 (issue #868, merged): two workflows use the valid pull-request event type `synchronize`, and `bin/vde-check-workflow-types.zsh`, run by `tests/unit/workflow-pr-types.test.zsh`, judges every pull-request activity type in the workflow files.
+- Signet #870 refreshed these state files after #859 and #869; Signet #866 had refreshed them after #865 and the close of #843; Signet #862 had aligned the order of work; Signet #860 (#861) had refreshed them after #853, #855 and #858 merged; Signet #851 after #849 and #850; #847 after #841, #845 and #846; and #839 and #840 after #838. Order of work now (each its own Strike, started only with the User's go-ahead): #854, #830, #833, #836; the User picks which one starts.
 - Where to continue: `.gemini/STATE/handoff.md` (section 5, the order of work; section 9, the standing decisions; section 10, how these files are kept in sync with an agent's private memory without copying anything private).
 
 ## 2026-05-06

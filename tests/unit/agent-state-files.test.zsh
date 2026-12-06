@@ -79,8 +79,8 @@ typeset -a HANDOFF_FRAGS=(
     '#864'
     '#865'
     '#866'
-    'refreshed 2026-12-05 (Signet #866'
-    'actionlint'
+    'refreshed 2026-12-06 (Signet #870'
+    '#869'
     'vde-test-history.jsonl'
     'bin/vde-test-report.zsh'
     'PROOF OF LIFE TIMING'
@@ -94,7 +94,7 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
 typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
@@ -174,6 +174,13 @@ typeset -a STALE_MARKERS=(
     'Detector follow-up (#843): `tests/unit'
     'the #843 detector follow-up in tests/unit/vde-build-cache.test.zsh, or aligning #859'
     '1. #843 (four pull requests merged; the detector'
+    # Issue #870: #859 and #869 are merged, so no file may still queue the Mandate E alignment or the workflow event-type typos.
+    '#859 first (Signet #857'
+    '#859 comes first (Mandate E wording'
+    'the two workflow trigger-event typos caught by'
+    'aligning #859 (Mandate E), or the two workflow'
+    'Mandate E wording (issue #857): first in the order of work'
+    '**#859** (Signet **#857**), Mandate E wording: align the remaining'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
@@ -374,9 +381,9 @@ else
 fi
 
 for order_rel in "${STATE_FILES[@]}"; do
-    test_start "C11: ${order_rel} queues no closed work (#843)"
+    test_start "C11: ${order_rel} queues no closed work (#843, #857, #859, #868, #869)"
     read_doc "$order_rel" C11 || continue
-    order_out="$(closed_in_queue "$order_rel" "$REPLY" '#843')"
+    order_out="$(closed_in_queue "$order_rel" "$REPLY" '#843' '#857' '#859' '#868' '#869')"
     if [[ -z "$order_out" ]]; then
         test_pass "C11: ${order_rel} queues no closed work"
     else
@@ -384,11 +391,9 @@ for order_rel in "${STATE_FILES[@]}"; do
     fi
 done
 
-# C10: issues #862 and #866 keep all four state files in the agreed order:
-# #859 (Mandate E doctrine) -> trigger-event typos -> #854 (reviewers) -> #830 -> #833 -> #836.
+# C10: issues #862, #866 and #870 keep all four state files in the agreed order:
+# #854 (reviewers) -> #830 -> #833 -> #836 (#859 and #869 are merged and left the queue in issue #870).
 typeset -a ORDER_PAIRS=(
-    '#859:trigger-event typos'
-    'trigger-event typos:#854'
     '#854:#830'
     '#830:#833'
     '#833:#836'

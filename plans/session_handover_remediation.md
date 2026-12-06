@@ -3,7 +3,7 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
-State snapshot: 2026-12-05
+State snapshot: 2026-12-06
 
 ## Paired Update Policy
 This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gemini/STATE/session_handover.md). A change that touches either file MUST touch the other in the same PR, so accomplishments (there) and outstanding debt (here) cannot drift apart. `bin/paired_update_enforcer` (CI workflow "Paired Update Check") compares the files a PR changed against its base and fails when only one of the two changed.
@@ -21,8 +21,7 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 
 ## Open Items
 - Suites the detector cannot judge: other suites fail inside the sandbox for other reasons and are reported as not judged (eight were counted when the detector was added, not recounted since); a person looks at them. The detector is never changed to make a suite pass.
-- Mandate E wording (issue #857): first in the order of work, align the rest of the rule documents (AGENTS.md Rule 3, the Phase 0 and phase-end swarms, `tools_mcp.md`, the supervisor and rule-enforcer MCP-first lines) and then finish and merge #859.
-- Workflow trigger-event typos (`actionlint`): two workflows use the invalid `synchronized` event type instead of `synchronize`; worked in its own Strike once an issue is approved.
+- Mandate E wording (#859, issue #857): merged, with the rest of the rule documents aligned. Workflow event-type typos (#869, issue #868): merged; `bin/vde-check-workflow-types.zsh` now judges every pull-request activity type.
 - Independent pull request reviewers (#854): add independent reviewers so no single bot's cap leaves a pull request unreviewed, starting by classifying a sample of resolved review threads.
 - Build-cache policy (#858, issue #856): merged. The cap is 7722MB (measured live set plus 1 GB); the Proof of Life takes about 308 s once the cache persists, 577 s on the first run.
 - **plans/session_handover_remediation.md**: Restored from git history (was missing pre-migration).
