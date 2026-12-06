@@ -26,7 +26,7 @@ The Main Agent establishes ground truth itself. It uses a scout swarm only when 
 Using the Phase 0 findings, the Planner Agent designs a strategy that includes:
 1.  **TDD Plan**: Explicit identification of failing test scenarios.
 2.  **DRY Analysis**: List of existing functions to extend vs. new parameterized ones.
-3.  **Swarm Config**: The Main Agent edits one file per step. An implementation swarm for Phase 2 is named only when each file's job is large enough to be worth the helper's measured cost; otherwise the plan says none.
+3.  **Swarm Config**: The Main Agent edits one file per step. An implementation swarm for Phase 2 is named only when each file's job is large enough to be worth the helper's measured cost; otherwise the plan says none. When the swarm runs, report the Phase 2 helper's actual measured token use to the User in the same turn.
 
 ## Exit Gate (MANDATORY)
 **HARD STOP**: Present the plan and wait for explicit **User Approval** before proceeding to Phase 2 (Implementation).

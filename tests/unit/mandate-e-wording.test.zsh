@@ -124,6 +124,8 @@ typeset -a NEW_REST=(
     ".gemini/SKILLS/rule-enforcer.md|a local tool used directly is not a violation"
     ".gemini/COMMANDS/vde-plan.md|only when each file's job is large enough to be worth the helper's measured cost"
     ".gemini/SKILLS/planner.md|SWARM CONFIG: <none"
+    ".gemini/SKILLS/planner.md|report the Phase 2 helper's actual measured token use to the User in the same turn"
+    ".gemini/COMMANDS/vde-plan.md|report the Phase 2 helper's actual measured token use to the User in the same turn"
     ".gemini/RULES/subagent_mcp_mandate.md|has not been measured"
     ".gemini/STATE/handoff.md|the direct cost is an estimate, not a measurement"
 )
