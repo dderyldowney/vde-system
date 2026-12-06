@@ -76,6 +76,9 @@ typeset -a HANDOFF_FRAGS=(
     '#859'
     '#860'
     '#862'
+    '#864'
+    '#865'
+    '#866'
     'actionlint'
     'vde-test-history.jsonl'
     'bin/vde-test-report.zsh'
@@ -90,7 +93,7 @@ typeset -a HANDOFF_FRAGS=(
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
 typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
@@ -161,6 +164,15 @@ typeset -a STALE_MARKERS=(
     'One pull request is open: #859, held for a later session'
     '#859 (Mandate E wording, Signet #857) is open and held.'
     'Mandate E wording (#859, issue #857): open and held for a later session'
+    # Issue #866: #843 is closed (its last part, the vde-build-cache suite, merged in #865): no file may still queue it first.
+    'the #843 detector follow-up comes first'
+    'the detector follow-up of #843 first'
+    'plus one open follow-up: fix the real permission change'
+    'is the open follow-up. It is first in the order of work'
+    'right after the #843 detector follow-up'
+    'Detector follow-up (#843): `tests/unit'
+    'the #843 detector follow-up in tests/unit/vde-build-cache.test.zsh, or aligning #859'
+    '1. #843 (four pull requests merged; the detector'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
@@ -333,24 +345,12 @@ for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plan
     fi
 done
 
-# C9: the three files that name the next work (handoff, session handover and the remediation plan) also work #843 (the
-# sandbox and clean-up safety work) before #830. The pin was #830 before #837 (added with #839); #837 merged in #841, so
-# issue #847 moved it to the safety work that now comes first. A plan without #843 or #830 fails here, naming the file.
-for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plans/session_handover_remediation.md; do
-    test_start "C9: ${order_rel} works #843 before #830"
-    read_doc "$order_rel" C9 || continue
-    order_out="$(order_problems "$order_rel" "$REPLY" '#843' '#830')"
-    if [[ -z "$order_out" ]]; then
-        test_pass "C9: ${order_rel} works #843 before #830"
-    else
-        test_fail "C9" "${order_out//$'\n'/ | }"
-    fi
-done
+# C9 (retired in issue #866): it pinned #843, the sandbox and clean-up safety work, before #830. #843 is closed (its last
+# part merged in #865), so the order below starts at #859 and the stale-marker list keeps the old #843-first wording out.
 
-# C10: issue #862 aligns all four state files to the agreed order:
-# #843 (detector follow-up) -> #859 (Mandate E doctrine) -> trigger-event typos -> #854 (reviewers) -> #830 -> #833 -> #836.
+# C10: issues #862 and #866 keep all four state files in the agreed order:
+# #859 (Mandate E doctrine) -> trigger-event typos -> #854 (reviewers) -> #830 -> #833 -> #836.
 typeset -a ORDER_PAIRS=(
-    '#843:#859'
     '#859:trigger-event typos'
     'trigger-event typos:#854'
     '#854:#830'
