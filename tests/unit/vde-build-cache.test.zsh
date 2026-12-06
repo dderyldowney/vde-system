@@ -41,6 +41,19 @@ typeset SCRATCH
 SCRATCH=$(mktemp -d) || { echo "mktemp failed"; exit 1; }
 trap 'rm -rf -- "${SCRATCH}"' EXIT
 
+# The libraries this suite loads write their cache, lock and state files under VDE_ROOT_DIR unless told
+# otherwise (lib/vde-constants): keep them in the scratch directory, never in the repository (Signet #864).
+router_env_setup() {
+    mkdir -p "${SCRATCH}/state" || { echo "mkdir failed"; exit 1; }
+    export VDE_CACHE_DIR="${SCRATCH}/state/cache" VDE_LOCKS_DIR="${SCRATCH}/state/locks" VDE_DOCKER_STATE_DIR="${SCRATCH}/state/docker-state"
+    # Every path the libraries derive from these, set outright so a value the caller exported cannot send
+    # one of them outside scratch; the SSH files default to the caller's home, which the router would chmod.
+    export VDE_PORT_REGISTRY="${SCRATCH}/state/cache/port-registry" VDE_VM_TYPES_CACHE="${SCRATCH}/state/cache/vm-types.cache"
+    export VDE_SSH_DIR="${SCRATCH}/state/ssh" VDE_SSH_IDENTITY="${SCRATCH}/state/ssh/vde_student" \
+           VDE_SSH_CONFIG="${SCRATCH}/state/ssh/config" VDE_SSH_KNOWN_HOSTS="${SCRATCH}/state/ssh/known_hosts"
+}
+router_env_setup
+
 # --- a stub docker on PATH: records every call, answers the three we use -------
 mkdir -p "${SCRATCH}/bin"
 cat > "${SCRATCH}/bin/docker" <<'STUB'
@@ -533,7 +546,41 @@ fi
 # Router behaviour (real bin/vde, stub docker on PATH)
 typeset rc so_text se_text
 typeset _err_file="${SCRATCH}/err"
-run_vde() { reset_stub; so_text="$(zsh "${VDE_ROOT_DIR}/bin/vde" "$@" 2>"${_err_file}")"; rc=$?; se_text="$(<"${_err_file}")"; }
+# The router runs from a COPY of the tree in the suite's scratch directory (Signet #864): bin/vde derives its
+# root from its own path and its start-up changes the mode and owner of that root, data/ and logs/ and creates
+# state directories in it, which must never be the real repository. Real copies, not links, so nothing follows
+# a link back. The scratch directory is removed by the trap above.
+typeset ROUTER_ROOT="${SCRATCH}/router-root"
+build_router_root() {
+    typeset src="$1" dst="$2" d
+    typeset -a files
+    mkdir -p "${dst}/data" "${dst}/logs" || return 1
+    # -L: a linked directory becomes a real one, so a chmod in the copy can never reach the original.
+    for d in bin lib configs scripts; do
+        [[ -d "${src}/${d}" ]] && { cp -RL -- "${src}/${d}" "${dst}/${d}" || return 1; }
+    done
+    # data/ may hold the persisted data of running services: the router cases need only its files.
+    files=( "${src}"/data/*(-.N) )
+    (( ${#files} )) && { cp -L -- "${files[@]}" "${dst}/data/" || return 1; }
+    return 0
+}
+build_router_root "${VDE_ROOT_DIR}" "${ROUTER_ROOT}" || { echo "router root failed"; exit 1; }
+run_vde() { reset_stub; so_text="$(zsh "${ROUTER_ROOT}/bin/vde" "$@" 2>"${_err_file}")"; rc=$?; se_text="$(<"${_err_file}")"; }
+
+# What the router may change in the repository it runs from (Signet #864): the mode and owner of the root
+# and of data/ and logs/ (lib/vde-security), and the lock and state directories it creates.
+repo_snapshot() {
+    typeset r="${1:-${VDE_ROOT_DIR}}" d dirs
+    # An unreadable root is an error, never "absent": a check that cannot run must not pass.
+    [[ -d "${r}" ]] || { print -r -- "ERROR: cannot read the repository root ${r}"; return 1; }
+    # Mode, owner and path of every directory down to depth two (GNU find), then the state directories.
+    dirs="$(find "${r}" -maxdepth 2 -type d -not -name .git -not -path "${r}/.git/*" -not -path "${r}/.locks*" -not -path "${r}/.cache*" -not -path "${r}/.docker-state*" -printf '%m %u %P\n' 2>/dev/null | LC_ALL=C sort; (( ${pipestatus[1]} == 0 )))" \
+        || { print -r -- "ERROR: find failed in ${r}"; return 1; }
+    [[ -n "${dirs}" ]] || { print -r -- "ERROR: no directories found in ${r}"; return 1; }
+    print -r -- "${dirs}"
+    for d in .locks .cache .docker-state; do [[ -e "${r}/${d}" ]] && print -r -- "present ${d}" || print -r -- "absent ${d}"; done
+}
+typeset _repo_before="$(repo_snapshot)"
 
 for cmd in "clean --dry-run" "cleanup --dry-run" "cache clean --dry-run" "cache cleanup --dry-run"; do
     test_start "router: 'vde ${cmd}' reports the build cache and removes nothing"
@@ -609,6 +656,78 @@ if [[ "${so_text}" == *"clean"* && "${so_text}" == *"--keep-cache"* ]]; then
     test_pass "both documented in vde help"
 else
     test_fail "help" "clean/--keep-cache missing from vde help"
+fi
+
+test_start "the router cases leave the repository's modes, owners and state directories as they were"
+typeset _repo_after="$(repo_snapshot)"
+if [[ "${_repo_after}" == "${_repo_before}" ]]; then
+    test_pass "repository unchanged by the router runs"
+else
+    test_fail "repository changed" "before: ${_repo_before//$'\n'/; } after: ${_repo_after//$'\n'/; }"
+fi
+
+#-------------------------------------------------------------------------------
+# The isolation helpers themselves (Signet #864)
+
+test_start "router_env_setup puts every cache, lock, state and SSH path under scratch, even when the caller set them"
+typeset _bad _v
+# A fresh zsh: this suite has already sourced lib/vde-constants, which makes these variables read-only.
+_bad="$(SCRATCH="${SCRATCH}" zsh -fc "
+    $(functions router_env_setup)
+    export VDE_CACHE_DIR=/poison VDE_LOCKS_DIR=/poison VDE_DOCKER_STATE_DIR=/poison VDE_PORT_REGISTRY=/poison \
+           VDE_VM_TYPES_CACHE=/poison VDE_SSH_DIR=/poison VDE_SSH_IDENTITY=/poison VDE_SSH_CONFIG=/poison VDE_SSH_KNOWN_HOSTS=/poison
+    router_env_setup
+    for v in VDE_CACHE_DIR VDE_LOCKS_DIR VDE_DOCKER_STATE_DIR VDE_PORT_REGISTRY VDE_VM_TYPES_CACHE VDE_SSH_DIR VDE_SSH_IDENTITY VDE_SSH_CONFIG VDE_SSH_KNOWN_HOSTS; do
+        [[ \"\${(P)v}\" == \"\${SCRATCH}\"/* ]] || print -rn -- \" \${v}\"
+    done
+" 2>&1)"
+if [[ -z "${_bad}" ]]; then
+    test_pass "all nine paths are under the scratch directory"
+else
+    test_fail "router_env_setup" "not redirected:${_bad}"
+fi
+
+test_start "the router leaves the caller's SSH files alone (a VDE key at mode 644 under the caller's HOME)"
+mkdir -p "${SCRATCH}/home/.ssh/vde" && print -r -- x > "${SCRATCH}/home/.ssh/vde/vde_student" && chmod 644 "${SCRATCH}/home/.ssh/vde/vde_student"
+( export HOME="${SCRATCH}/home"; run_vde help )
+typeset _ssh_mode="$(stat -c '%a' -- "${SCRATCH}/home/.ssh/vde/vde_student")"
+if [[ "${_ssh_mode}" == 644 ]]; then
+    test_pass "mode still 644"
+else
+    test_fail "ssh key mode" "now ${_ssh_mode}"
+fi
+
+test_start "build_router_root copies real directories and only the top-level files of data/, whatever data/ is"
+typeset _fs="${SCRATCH}/fx-src" _fe="${SCRATCH}/fx-ext" _fd="${SCRATCH}/fx-dst"
+mkdir -p "${_fs}/bin" "${_fs}/lib" "${_fs}/configs" "${_fs}/scripts" "${_fe}/svc-db"
+print -r -- a > "${_fs}/bin/vde"; print -r -- '{}' > "${_fe}/vm-types.json"; print -r -- big > "${_fe}/svc-db/ibdata"
+ln -s "${_fe}" "${_fs}/data"
+build_router_root "${_fs}" "${_fd}"
+if [[ -d "${_fd}/data" && ! -L "${_fd}/data" && -f "${_fd}/data/vm-types.json" && ! -e "${_fd}/data/svc-db" && -f "${_fd}/bin/vde" ]]; then
+    test_pass "data/ is a real directory with the files only"
+else
+    test_fail "build_router_root" "link=$([[ -L ${_fd}/data ]] && print yes || print no) svc-db=$([[ -e ${_fd}/data/svc-db ]] && print copied || print absent)"
+fi
+
+test_start "repo_snapshot fails, and says so, when it cannot read the repository"
+typeset _snap _snap_rc
+_snap="$(repo_snapshot "${SCRATCH}/no-such-root" 2>&1)"; _snap_rc=$?
+if (( _snap_rc != 0 )) && [[ "${_snap}" == *ERROR* ]]; then
+    test_pass "an unreadable root is an error, not 'absent'"
+else
+    test_fail "repo_snapshot" "rc=${_snap_rc} out=${_snap//$'\n'/; }"
+fi
+
+test_start "repo_snapshot sees a mode change in a nested directory the router could touch"
+typeset _sr="${SCRATCH}/snap-root"
+mkdir -p "${_sr}/data" "${_sr}/logs" "${_sr}/scripts/setup" "${_sr}/env-files"
+typeset _s1="$(repo_snapshot "${_sr}")"
+chmod 700 "${_sr}/scripts/setup" "${_sr}/env-files"
+typeset _s2="$(repo_snapshot "${_sr}")"
+if [[ "${_s1}" != "${_s2}" ]]; then
+    test_pass "the change shows in the snapshot"
+else
+    test_fail "repo_snapshot" "a chmod of scripts/setup and env-files went unseen"
 fi
 
 echo ""
