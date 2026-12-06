@@ -337,6 +337,8 @@ R10="${FX_ROOT}"
 mkdir -p -- "${R10}/bin" "${R10}/tests/unit" "${R10}/tests/integration"
 cp -- "${REAL_COV}" "${R10}/bin/coverage.zsh"
 chmod +x -- "${R10}/bin/coverage.zsh"
+# The cap of VDE_TEST_JOBS is read from the real policy file (Signet #872)
+cp -- "${REPO}/tests/test-policy.conf" "${R10}/tests/test-policy.conf"
 write_probe "${R10}/tests/unit/probe.test.zsh"
 typeset R10_PFILE="${SCRATCH}/probe-coverage.out"
 ( cd "${R10}" && timeout 120 env HOME="${HOME}" TMPDIR="${TMPDIR}" PATH="${STUBS}:${PATH}" \

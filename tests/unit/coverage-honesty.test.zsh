@@ -113,6 +113,8 @@ new_root() {
     mkdir -p "${root}/bin" "${root}/tests/unit" "${root}/tests/integration"
     cp "${REAL_COV}" "${root}/bin/coverage.zsh"
     chmod +x "${root}/bin/coverage.zsh"
+    # The cap of VDE_TEST_JOBS is read from the real policy file (Signet #872)
+    cp "${REPO}/tests/test-policy.conf" "${root}/tests/test-policy.conf"
     ln -sfn "${REPO}/lib" "${root}/lib"
     print -r -- "${root}"
 }
@@ -300,6 +302,106 @@ make_test "${R9}/tests/unit/b.test.zsh" 0
 make_test "${R9}/tests/unit/c.test.zsh" 0
 run_coverage "${R9}" unit "STUB_NO_INDEX=1"
 check "missing report: exit status is non-zero" "[[ \${COV_RC} != 0 ]]" "rc=${COV_RC} out=${COV_OUT}"
+
+#-------------------------------------------------------------------------------
+# Cases 10-15 (Signet #872): the unit suites run through a pool, the way tests/run-sovereign-tests.zsh runs them
+# (VDE_TEST_JOBS at a time, a suite named in tests/serial-unit-suites.txt alone), instead of one after another. A slow
+# fake suite logs "S <name> <epoch>" before and "E <name> <epoch>" after a pause to <root>/markers.t; overlap_pairs reads
+# that log and prints one "<name> <name>" line per pair of suites whose runs overlapped in time. Cases 11, 13 and 14
+# are controls that pass on the one-after-another script too: they keep the pool from buying speed with a wrong result.
+# Cases 10, 12 and 15 are the new behaviour and fail on the one-after-another script (RED).
+typeset SLOW_BODY='zmodload zsh/datetime zsh/zselect; print -r -- "S ${0:t} ${EPOCHREALTIME}" >> "${MARK_FILE}.t"; zselect -t 80; print -r -- "E ${0:t} ${EPOCHREALTIME}" >> "${MARK_FILE}.t"'
+
+# overlap_pairs <root>: a pair of DIFFERENT suites whose runs overlapped, one "<name> <name>" line each
+overlap_pairs() {
+    typeset f="$1/markers.t" kind name ts
+    typeset -A open
+    typeset -a iname=() istart=() iend=()
+    typeset -F s1 e1 s2 e2
+    typeset -i i j
+    [[ -f "${f}" ]] || return 0
+    while read -r kind name ts; do
+        if [[ "${kind}" == S ]]; then
+            open[${name}]="${ts}"
+        elif [[ "${kind}" == E && -n "${open[${name}]:-}" ]]; then
+            iname+=("${name}"); istart+=("${open[${name}]}"); iend+=("${ts}")
+            unset "open[${name}]"
+        fi
+    done < <(sort -g -k3 "${f}")
+    for (( i = 1; i <= ${#iname}; i++ )); do
+        for (( j = i + 1; j <= ${#iname}; j++ )); do
+            [[ "${iname[i]}" == "${iname[j]}" ]] && continue
+            s1="${istart[i]}"; e1="${iend[i]}"; s2="${istart[j]}"; e2="${iend[j]}"
+            (( s1 < e2 && s2 < e1 )) && print -r -- "${iname[i]} ${iname[j]}"
+        done
+    done
+    return 0
+}
+
+#-------------------------------------------------------------------------------
+# Case 10: two slow unit suites with two jobs run at the same time
+typeset R10
+R10=$(new_root case10)
+make_test "${R10}/tests/unit/a.test.zsh" 0 "${SLOW_BODY}"
+make_test "${R10}/tests/unit/b.test.zsh" 0 "${SLOW_BODY}"
+run_coverage "${R10}" unit "VDE_TEST_JOBS=2"
+check "pool: exit 0" "[[ \${COV_RC} == 0 ]]" "rc=${COV_RC} out=${COV_OUT}"
+check "pool: a and b both ran" "marked '${R10}' a.test.zsh && marked '${R10}' b.test.zsh" "markers=$(cat "${R10}/markers" 2>/dev/null | tr '\n' ' ')"
+check "pool: a and b ran at the same time (VDE_TEST_JOBS=2)" "[[ -n \"\$(overlap_pairs '${R10}')\" ]]" "no overlap in $(cat "${R10}/markers.t" 2>/dev/null | tr '\n' ';')"
+check "pool: merged/ holds the data of a and b and the report" "[[ -f '${R10}/coverage/merged/data-a.test.zsh' && -f '${R10}/coverage/merged/data-b.test.zsh' && -f '${R10}/coverage/merged/index.html' ]]" "merged: $(ls "${R10}/coverage/merged" 2>/dev/null | tr '\n' ' ')"
+
+#-------------------------------------------------------------------------------
+# Case 11 (control): one job runs them one after another, so the overlap check is not always true
+typeset R11
+R11=$(new_root case11)
+make_test "${R11}/tests/unit/a.test.zsh" 0 "${SLOW_BODY}"
+make_test "${R11}/tests/unit/b.test.zsh" 0 "${SLOW_BODY}"
+run_coverage "${R11}" unit "VDE_TEST_JOBS=1"
+check "one job: exit 0 and both ran" "[[ \${COV_RC} == 0 ]] && marked '${R11}' a.test.zsh && marked '${R11}' b.test.zsh" "rc=${COV_RC} out=${COV_OUT}"
+check "one job: nothing overlaps" "[[ -z \"\$(overlap_pairs '${R11}')\" ]]" "overlaps: $(overlap_pairs "${R11}" | tr '\n' ';')"
+
+#-------------------------------------------------------------------------------
+# Case 12: a suite in tests/serial-unit-suites.txt runs alone while the others use the pool
+typeset R12
+R12=$(new_root case12)
+make_test "${R12}/tests/unit/a.test.zsh" 0 "${SLOW_BODY}"
+make_test "${R12}/tests/unit/b.test.zsh" 0 "${SLOW_BODY}"
+make_test "${R12}/tests/unit/s.test.zsh" 0 "${SLOW_BODY}"
+print -r -- 's.test.zsh loads every core and must run alone' > "${R12}/tests/serial-unit-suites.txt"
+run_coverage "${R12}" unit "VDE_TEST_JOBS=3"
+check "serial list: exit 0 and all three ran" "[[ \${COV_RC} == 0 ]] && marked '${R12}' a.test.zsh && marked '${R12}' b.test.zsh && marked '${R12}' s.test.zsh" "rc=${COV_RC} out=${COV_OUT}"
+check "serial list: the pool suites a and b ran at the same time" "overlap_pairs '${R12}' | grep -qE '^(a|b)\\.test\\.zsh (a|b)\\.test\\.zsh\$'" "overlaps: $(overlap_pairs "${R12}" | tr '\n' ';')"
+check "serial list: s.test.zsh overlapped no other suite" "! overlap_pairs '${R12}' | grep -q 's\\.test\\.zsh'" "overlaps: $(overlap_pairs "${R12}" | tr '\n' ';')"
+
+#-------------------------------------------------------------------------------
+# Case 13 (control): a failing suite in the pool still fails the run, shows its output and does not stop the others
+typeset R13
+R13=$(new_root case13)
+make_test "${R13}/tests/unit/a.test.zsh" 0 "${SLOW_BODY}"
+make_test "${R13}/tests/unit/b.test.zsh" 1 "${SLOW_BODY}; print -r -- POOL-BOOM"
+make_test "${R13}/tests/unit/c.test.zsh" 0 "${SLOW_BODY}"
+run_coverage "${R13}" unit "VDE_TEST_JOBS=3"
+check "pool failure: exit status is non-zero" "[[ \${COV_RC} != 0 ]]" "rc=${COV_RC} out=${COV_OUT}"
+check "pool failure: a and c still ran" "marked '${R13}' a.test.zsh && marked '${R13}' c.test.zsh" "markers=$(cat "${R13}/markers" 2>/dev/null | tr '\n' ' ')"
+check "pool failure: the output names b.test.zsh and shows its output" "[[ \"\${COV_OUT}\" == *b.test.zsh* && \"\${COV_OUT}\" == *POOL-BOOM* ]]" "out=${COV_OUT}"
+
+#-------------------------------------------------------------------------------
+# Case 14 (control): an excluded suite does not run in the pool either
+typeset R14
+R14=$(new_root case14)
+make_test "${R14}/tests/unit/a.test.zsh" 0 "${SLOW_BODY}"
+make_test "${R14}/tests/unit/x.test.zsh" 0 "${SLOW_BODY}"
+print -r -- 'unit/x.test.zsh needs Docker' > "${R14}/tests/ci-coverage-exclusions.txt"
+run_coverage "${R14}" unit "VDE_TEST_JOBS=2"
+check "pool exclusion: exit 0, a ran, x did not" "[[ \${COV_RC} == 0 ]] && marked '${R14}' a.test.zsh && ! marked '${R14}' x.test.zsh" "rc=${COV_RC} markers=$(cat "${R14}/markers" 2>/dev/null | tr '\n' ' ') out=${COV_OUT}"
+
+#-------------------------------------------------------------------------------
+# Case 15: an invalid VDE_TEST_JOBS stops the run before any suite runs, as it does in the runner
+typeset R15
+R15=$(new_root case15)
+make_test "${R15}/tests/unit/a.test.zsh" 0 "${SLOW_BODY}"
+run_coverage "${R15}" unit "VDE_TEST_JOBS=banana"
+check "bad VDE_TEST_JOBS: exit non-zero and no suite ran" "[[ \${COV_RC} != 0 ]] && ! ran_any '${R15}'" "rc=${COV_RC} markers=$(cat "${R15}/markers" 2>/dev/null | tr '\n' ' ') out=${COV_OUT}"
 
 #-------------------------------------------------------------------------------
 echo ""

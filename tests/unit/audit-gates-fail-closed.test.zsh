@@ -87,6 +87,8 @@ make_root() {
     for s in "$@"; do cp -- "${VDE_ROOT_DIR}/bin/${s}" "${root}/bin/${s}"; done
     cp -- "${VDE_ROOT_DIR}/lib/vde-shibboleth" "${root}/lib/vde-shibboleth"
     cp -- "${VDE_ROOT_DIR}/lib/vde-test-env" "${root}/lib/vde-test-env"
+    # bin/coverage.zsh reads the cap of VDE_TEST_JOBS from the real policy file (Signet #872)
+    cp -- "${VDE_ROOT_DIR}/tests/test-policy.conf" "${root}/tests/test-policy.conf"
     print -r -- "${root}"
 }
 
