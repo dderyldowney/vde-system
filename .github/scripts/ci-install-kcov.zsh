@@ -16,6 +16,13 @@ typeset _ZSH_PURE=${(%):-%x}
 typeset work=""
 
 main() {
+    # Fail closed (Testing Policy, "Tools that change the system fail closed"): this installs kcov system-wide with sudo, so
+    # it runs only in CI (GITHUB_ACTIONS exactly "true") or for a local run that opted in (VDE_CI_KCOV_ALLOW_LOCAL exactly
+    # "1"). Anywhere else it stops with status 2 before it runs or makes anything.
+    if [[ "${GITHUB_ACTIONS:-}" != true && "${VDE_CI_KCOV_ALLOW_LOCAL:-}" != 1 ]]; then
+        print -u2 -r -- "ci-install-kcov: refusing to run outside CI: it installs kcov system-wide with sudo (set VDE_CI_KCOV_ALLOW_LOCAL=1 to run it on purpose)"
+        return 2
+    fi
     work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/vde-kcov-XXXXXX")" || {
         print -u2 -r -- "ci-install-kcov: cannot make a scratch directory"
         return 1

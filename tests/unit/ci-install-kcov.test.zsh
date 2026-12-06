@@ -59,7 +59,7 @@ run_script() {
     rm -f -- "${SCRATCH}/shim.log"
     rm -rf -- "${SCRATCH}/tmp"
     mkdir -p "${SCRATCH}/tmp"
-    OUT=$(env -u RUNNER_TEMP TMPDIR="${SCRATCH}/tmp" SHIM_LOG="${SCRATCH}/shim.log" PATH="${SHIMS}:${PATH}" "$@" zsh "${SCRIPT}" 2>&1 </dev/null)
+    OUT=$(env -u RUNNER_TEMP -u VDE_CI_KCOV_ALLOW_LOCAL GITHUB_ACTIONS=true TMPDIR="${SCRATCH}/tmp" SHIM_LOG="${SCRATCH}/shim.log" PATH="${SHIMS}:${PATH}" "$@" zsh "${SCRIPT}" 2>&1 </dev/null)
     RC=$?
 }
 typeset RC OUT
@@ -76,7 +76,7 @@ check "success: the scratch directory is removed" "[[ -z \"\$(ls -A '${SCRATCH}/
 #-------------------------------------------------------------------------------
 # I2: a failing clone stops everything
 run_script SHIM_FAIL_git=1
-check "failing git clone: exit non-zero and no build step ran" "[[ \${RC} != 0 && \"\$(cat '${SCRATCH}/shim.log')\" != *cmake* && \"\$(cat '${SCRATCH}/shim.log')\" != *sudo* ]]" "rc=${RC} log=$(cat "${SCRATCH}/shim.log" | tr '\n' ';')"
+check "failing git clone: exit non-zero and the log holds only the clone call (no cmake, make, sudo or kcov)" "[[ \${RC} != 0 && \$(grep -c . '${SCRATCH}/shim.log') == 1 && \"\$(cat '${SCRATCH}/shim.log')\" == 'git clone '* ]]" "rc=${RC} log=$(cat "${SCRATCH}/shim.log" | tr '\n' ';')"
 check "failing git clone: the scratch directory is removed" "[[ -z \"\$(ls -A '${SCRATCH}/tmp')\" ]]" "left: $(ls -A "${SCRATCH}/tmp" | tr '\n' ' ')"
 
 #-------------------------------------------------------------------------------
@@ -93,6 +93,22 @@ check "failing sudo make install: exit non-zero and kcov --version did not run" 
 # I5: a kcov that cannot report its version fails the script (the install is not trusted without it)
 run_script SHIM_FAIL_kcov=1
 check "kcov --version failing: exit non-zero" "[[ \${RC} != 0 ]]" "rc=${RC} out=${OUT}"
+
+#-------------------------------------------------------------------------------
+# I7: fail closed (Testing Policy: tools that change the system fail closed outside their intended environment). The script
+# runs only in CI (GITHUB_ACTIONS exactly "true") or for a local run that opted in (VDE_CI_KCOV_ALLOW_LOCAL exactly "1");
+# anywhere else it exits 2 and runs and removes nothing.
+typeset V
+for V in "GITHUB_ACTIONS=" "GITHUB_ACTIONS=false" "GITHUB_ACTIONS=True" "GITHUB_ACTIONS=1" "GITHUB_ACTIONS=true VDE_CI_KCOV_ALLOW_LOCAL=0"; do
+    run_script ${=V}
+    if [[ "${V}" == "GITHUB_ACTIONS=true VDE_CI_KCOV_ALLOW_LOCAL=0" ]]; then
+        check "outside the allowed environments (${V}): GITHUB_ACTIONS=true alone is CI, so this one runs" "[[ \${RC} == 0 ]]" "rc=${RC}"
+    else
+        check "outside CI (${V:-unset}): exit 2, no tool was called and nothing was made" "[[ \${RC} == 2 && ! -s '${SCRATCH}/shim.log' && -z \"\$(ls -A '${SCRATCH}/tmp')\" ]]" "rc=${RC} log=$(cat "${SCRATCH}/shim.log" 2>/dev/null | tr '\n' ';') out=${OUT}"
+    fi
+done
+run_script GITHUB_ACTIONS= VDE_CI_KCOV_ALLOW_LOCAL=1
+check "a local run that opted in (VDE_CI_KCOV_ALLOW_LOCAL=1) runs the whole build" "[[ \${RC} == 0 && \$(grep -c . '${SCRATCH}/shim.log') == 5 ]]" "rc=${RC} log=$(cat "${SCRATCH}/shim.log" 2>/dev/null | tr '\n' ';')"
 
 #-------------------------------------------------------------------------------
 # I6 (static): the script deletes only its own scratch directory, once
