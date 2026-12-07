@@ -17,7 +17,6 @@ typeset _zsh_compliance_flag=${(z):-"zsh native parameter expansion"}
 typeset REPO="${0:A:h:h:h}"
 typeset HELPER="${REPO}/lib/vde-test-env"
 typeset REAL_RUNNER="${REPO}/tests/run-sovereign-tests.zsh"
-typeset REAL_COV="${REPO}/bin/coverage.zsh"
 typeset REAL_GATE_TREE="${REPO}/githooks/gate-tree.zsh"
 typeset REAL_ENV_PY="${REPO}/tests/features/environment.py"
 
@@ -296,26 +295,7 @@ typeset R9_PFILE="${SCRATCH}/probe-runner.out"
 read_probe "${R9_PFILE}"
 entry_checks "runner"
 
-# B10: the coverage script, with the REAL kcov (Signet #872) and the probe as the only unit suite. Where kcov cannot start
-# here (not installed, or this suite runs inside the coverage job's own kcov) the case does not run and says so loudly.
-if vde_test_kcov_usable; then
-    make_fixture coverage
-    R10="${FX_ROOT}"
-    mkdir -p -- "${R10}/bin" "${R10}/tests/unit" "${R10}/tests/integration"
-    cp -- "${REAL_COV}" "${R10}/bin/coverage.zsh"
-    chmod +x -- "${R10}/bin/coverage.zsh"
-    # The cap of VDE_TEST_JOBS is read from the real policy file (Signet #872)
-    cp -- "${REPO}/tests/test-policy.conf" "${R10}/tests/test-policy.conf"
-    write_probe "${R10}/tests/unit/probe.test.zsh"
-    typeset R10_PFILE="${SCRATCH}/probe-coverage.out"
-    ( cd "${R10}" && timeout 120 env HOME="${HOME}" TMPDIR="${TMPDIR}" \
-        VDE_PROJECTS_DIR="${SENT}" PROBE_FILE="${R10_PFILE}" \
-        ./bin/coverage.zsh unit </dev/null >/dev/null 2>&1 )
-    read_probe "${R10_PFILE}"
-    entry_checks "coverage"
-else
-    print -r -- "[SKIP] UNVERIFIED: kcov cannot start here (not installed, or this suite runs inside kcov), so case B10 (the coverage script) did NOT run."
-fi
+# B10 (the coverage script) was retired with the coverage job (issue #874): no tool measures zsh coverage.
 
 # B11: the per-tree gate script githooks/gate-tree.zsh (Signet #770, the pre-push orchestrator's worker), with a stub python3 that records the value and exits 0
 make_fixture gate-tree

@@ -730,13 +730,39 @@ test_layers_rows_policy() {
 }
 
 test_coverage_exclusions() {
-    test_start "13: (G) the Coverage subsection mentions tests/ci-coverage-exclusions.txt"
-    local cov
+    # Issue #874: the coverage job is retired. The Coverage subsection says plainly that zsh coverage is NOT measured and why
+    # (no tool: kcov supports bash and Python, not zsh; measured), and that the project will not write its own tool. It names
+    # no minimum or ratchet, and no layers row claims a coverage output or a coverage minimum.
+    test_start "13: (G) the Coverage subsection states plainly that zsh coverage is not measured, and why"
+    local cov phrase missing=""
     cov="$(block "${COVERAGE_HEADING}" "${DOC}")"
-    if [[ "${cov}" == *'tests/ci-coverage-exclusions.txt'* ]]; then
-        test_pass "the Coverage subsection names tests/ci-coverage-exclusions.txt"
+    for phrase in 'not measured' 'kcov' 'zsh' '#874' 'no tool' 'will not write' 'not measure how much'; do
+        [[ "${cov}" == *"${phrase}"* ]] || missing+="[${phrase}] "
+    done
+    if [[ -z "${missing}" ]]; then
+        test_pass "the Coverage subsection says zsh coverage is not measured, names kcov and #874, and says why"
     else
-        test_fail "the Coverage subsection names tests/ci-coverage-exclusions.txt" "absent from the subsection"
+        test_fail "the Coverage subsection says zsh coverage is not measured, names kcov and #874, and says why" "missing phrases: ${missing}"
+    fi
+    test_start "13b: (G) the Coverage subsection claims no minimum, ratchet, exclusion list or coverage job"
+    local claims=""
+    for phrase in 'ratchet' 'ci-coverage-exclusions' 'Planned (#782' 'continuous integration coverage job runs'; do
+        [[ "${cov}" == *"${phrase}"* ]] && claims+="[${phrase}] "
+    done
+    if [[ -z "${claims}" ]]; then
+        test_pass "the Coverage subsection claims no minimum, ratchet, exclusion list or running coverage job"
+    else
+        test_fail "the Coverage subsection claims no minimum, ratchet, exclusion list or running coverage job" "still says: ${claims}"
+    fi
+    test_start "13c: (G) no layers row claims a coverage output or a coverage minimum"
+    local line cov_rows=""
+    for line in "${(@f)$(layer_rows)}"; do
+        [[ "${(L)line}" == *coverage* ]] && cov_rows+="[${line%%$'\t'*}] "
+    done
+    if [[ -z "${cov_rows}" ]]; then
+        test_pass "no layers row names coverage"
+    else
+        test_fail "no layers row names coverage" "rows: ${cov_rows}"
     fi
 }
 
