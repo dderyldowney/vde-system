@@ -99,6 +99,19 @@ else
     test_skip "T14 unverified branch" "${LIVE_WHY}"
 fi
 
+# A check run is trusted by the app that owns it, not by its name (a name is free text: any workflow job can be called
+# "Sourcery review"). Read from GitHub on 2026-12-07: the real run is owned by app `sourcery-ai`, the real CodeQL run by
+# `github-advanced-security`, and 16 other runs on the same head by `github-actions`. With a different expected app the
+# same real run is an impostor and must not count.
+if (( LIVE )); then
+    test_start "T16 a check run with the right name from the wrong app is not a review (fails closed)"
+    OUT="$(VDE_PR_REVIEWERS_SOURCERY_APP='github-actions' zsh "${TOOL}" --repo "${REPO}" 877 2>&1)"; RC=$?
+    if (( RC == 1 )) && [[ "${OUT}" == *"Sourcery: NOT reviewed"* && "${OUT}" == *"from app 'sourcery-ai'"* && "${OUT}" == *"expected 'github-actions'"* ]]; then test_pass "T16"
+    else test_fail "T16" "exit ${RC}, wanted 1 with 'Sourcery: NOT reviewed', \"from app 'sourcery-ai'\" and \"expected 'github-actions'\"; output: ${OUT}"; fi
+else
+    test_skip "T16 wrong-app check run" "${LIVE_WHY}"
+fi
+
 # Clean as you go: the tool's own temporary file is removed on the success path and on the error path.
 if (( LIVE )); then
     test_start "T15 the tool leaves nothing in its TMPDIR (reviewed run, and the unreadable-GitHub run)"
