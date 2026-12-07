@@ -766,6 +766,27 @@ test_coverage_exclusions() {
     fi
 }
 
+
+test_measurement_rule() {
+    # Issue #874: a check that reports a measurement must be shown to measure. The Testing Policy states the rule, says the
+    # output is judged by what it contains, requires the check to fail on an empty output, and names the case it came from.
+    test_start "13d: (G) the Testing Policy has the rule that a check reporting a measurement must be shown to measure"
+    local sec phrase missing=""
+    sec="$(block '### A check that reports a measurement must be shown to measure (binding)' "${DOC}")"
+    if [[ -z "${sec}" ]]; then
+        test_fail "the measurement rule section exists" "no section with that heading"
+        return 0
+    fi
+    for phrase in 'what its output CONTAINS' 'fail when its output is empty' 'a green result can never mean an empty measurement' 'control that is known to work' '#874'; do
+        [[ "${sec}" == *"${phrase}"* ]] || missing+="[${phrase}] "
+    done
+    if [[ -z "${missing}" ]]; then
+        test_pass "the measurement rule says the output is judged by its content, must fail when empty, needs a control, and names #874"
+    else
+        test_fail "the measurement rule says the output is judged by its content, must fail when empty, needs a control, and names #874" "missing phrases: ${missing}"
+    fi
+}
+
 test_legacy_deferral() {
     test_start "14: (H) the legacy sections 4 and 5 each defer to the Testing Policy (binding)"
     local h b
@@ -1182,6 +1203,7 @@ test_timing_pins
 test_preamble_order
 test_layers_rows_policy
 test_coverage_exclusions
+test_measurement_rule
 test_legacy_deferral
 test_size_exceptions
 test_config_scope

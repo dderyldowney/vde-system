@@ -97,6 +97,14 @@ The full suite and the Proof of Life run at the push are the certification. Do n
 
 An independent review must pass before a commit. The review checklist is Implemented as the Testing Policy step in the reviewer skill (`.gemini/SKILLS/reviewer.md`). A reviewer applies that step; no tool checks that the review took place.
 
+### A check that reports a measurement must be shown to measure (binding)
+
+A job or tool that reports a measurement (coverage, a count, a size, a score, a trend) is judged by what its output CONTAINS, never by whether it passed or how fast it ran. Before such a check is trusted, and again whenever it is changed, it is run once and its output is read: the output must hold the repository's own files or data, and a figure above zero for code known to run. The check must also fail when its output is empty (no repository file in the report, a zero total, a missing figure), so that a green result can never mean an empty measurement. A tool is not assumed to support a language: the claim is shown first, with the real tool run on a small script of that language, and a control that is known to work.
+
+Why: the coverage job passed on every run while its report held 0 lines in 0 files (issue #874). kcov does not support zsh, nothing noticed, and the job was made faster and wrapped in suites that tested the tool, not the claim. A warning on the way ("could not extract coverage percentage", an empty figure) was recorded as unexplained and not followed.
+
+Status: binding rule. No measuring job exists today, so there is no empty-output check to build yet; the first measuring job added carries its own empty-output check and a test that shows it failing on an empty report.
+
 ### Test-first evidence (binding)
 
 This is standard test-driven development (Kent Beck, *Test-Driven Development: By Example*). The tests are written first and run on the current code, and that run must fail (RED). The implementation is then reworked until the same tests pass (GREEN). A test is never weakened or faked to reach GREEN.
