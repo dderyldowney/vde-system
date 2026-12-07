@@ -25,8 +25,8 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 # The login uses the student identity in ~/.ssh/vde (VDE_SSH_DIR overrides it).
 # Service Spokes keep their data in the checkout's data/<name> directory, as
 # `vde start` always does; run this from a disposable checkout if that matters.
-# Listed in tests/ci-coverage-exclusions.txt: run by hand before a release and
-# whenever a change touches the templates, an image or the entrypoint.
+# Run by hand before a release and whenever a change touches the templates, an
+# image or the entrypoint.
 
 typeset SCRIPT_DIR="${0:A:h}"
 typeset PROJECT_ROOT="${SCRIPT_DIR:h:h}"

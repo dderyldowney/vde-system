@@ -402,6 +402,22 @@ else
     test_fail "S13 integration stub budget" "rc=${RC} summary-rc=${SUM_RC} budget=${BUDGET_TEXT//$'\n'/ ; }"
 fi
 
+test_start "S14 a results file with no test cases is not a pass: it exits 2 and says so (Testing Policy: a check that reports a measurement must fail when its output is empty, issue #874)"
+typeset -a why14=()
+print -l -- '<testsuites name="vde-sovereign" tests="0" failures="0" errors="0" skipped="0">' '</testsuites>' > "${SCRATCH}/empty.xml" || exit 1
+run_summary --junit "${SCRATCH}/empty.xml"
+(( SUM_RC == 2 )) || why14+=( "empty-rc=${SUM_RC}" )
+[[ "${SUM}" == *'no test cases'* ]] || why14+=( "empty-message" )
+[[ "${SUM}" != *'run: PASS'* ]] || why14+=( "empty-printed-PASS" )
+print -l -- '<testsuites name="vde-sovereign" tests="0" failures="0" errors="0" skipped="0">' '  <testsuite name="vde-sovereign.unit" tests="0" failures="0" errors="0" skipped="0">' '  </testsuite>' '</testsuites>' > "${SCRATCH}/empty-suite.xml" || exit 1
+run_summary --junit "${SCRATCH}/empty-suite.xml"
+(( SUM_RC == 2 )) || why14+=( "empty-suite-rc=${SUM_RC}" )
+if (( ${#why14} == 0 )); then
+    test_pass "S14 no test cases: exit 2 with a message, never PASS"
+else
+    test_fail "S14 no test cases" "${why14[*]} output=${SUM//$'\n'/ ; }"
+fi
+
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 )) || exit 1
 exit 0

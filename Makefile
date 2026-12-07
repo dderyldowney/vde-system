@@ -3,7 +3,7 @@
 # VDE Makefile
 # Targets for testing and development
 
-.PHONY: help test test-unit test-integration test-comprehensive test-coverage test-ai-api test-real-ai-api test-bdd test-security test-benchmark test-compatibility lint check clean install-deps coverage-view coverage-clean bdd-shell docker-clean test-docker test-docker-lifecycle
+.PHONY: help test test-unit test-integration test-comprehensive test-ai-api test-real-ai-api test-bdd test-security test-benchmark test-compatibility lint check clean install-deps bdd-shell docker-clean test-docker test-docker-lifecycle
 
 # Default target
 help:
@@ -14,11 +14,6 @@ help:
 	@echo "  make test-unit            - Run unit tests only"
 	@echo "  make test-integration     - Run integration tests only"
 	@echo "  make test-comprehensive   - Run comprehensive test suite (parser + commands)"
-	@echo "  make test-coverage        - Run all tests with code coverage (kcov required)"
-	@echo "  make coverage-unit        - Run unit tests with code coverage"
-	@echo "  make coverage-integration - Run integration tests with code coverage"
-	@echo "  make coverage-view        - Open coverage report in browser"
-	@echo "  make coverage-clean       - Clean coverage reports"
 	@echo ""
 	@echo "BDD Testing (feature files):"
 	@echo "  make test-bdd            - Run all BDD tests (in container)"
@@ -133,58 +128,6 @@ test-real-ai-api:
 	@echo "✓ Real AI API tests passed"
 
 # =============================================================================
-# Code Coverage (requires kcov)
-# =============================================================================
-
-COVERAGE_DIR := coverage
-COVERAGE_SCRIPT := bin/coverage.zsh
-
-test-coverage:
-	@echo "Running all tests with code coverage..."
-	@if ! command -v kcov >/dev/null 2>&1; then \
-		echo "⚠ kcov not found. Install kcov for code coverage:"; \
-		echo "  macOS: brew install kcov"; \
-		echo "  Ubuntu: sudo apt-get install kcov"; \
-		echo "  Or build from source: https://github.com/SimonKagstrom/kcov"; \
-		exit 1; \
-	fi
-	@chmod +x $(COVERAGE_SCRIPT)
-	@zsh $(COVERAGE_SCRIPT) all
-
-coverage-unit:
-	@echo "Running unit tests with code coverage..."
-	@if ! command -v kcov >/dev/null 2>&1; then \
-		echo "⚠ kcov not found. Install: brew/apt install kcov"; \
-		exit 1; \
-	fi
-	@chmod +x $(COVERAGE_SCRIPT)
-	@zsh $(COVERAGE_SCRIPT) unit
-
-coverage-integration:
-	@echo "Running integration tests with code coverage..."
-	@if ! command -v kcov >/dev/null 2>&1; then \
-		echo "⚠ kcov not found. Install: brew/apt install kcov"; \
-		exit 1; \
-	fi
-	@chmod +x $(COVERAGE_SCRIPT)
-	@zsh $(COVERAGE_SCRIPT) integration
-
-coverage-view:
-	@if [ -f "$(COVERAGE_DIR)/merged/index.html" ]; then \
-		echo "Opening coverage report..."; \
-		open "$(COVERAGE_DIR)/merged/index.html" 2>/dev/null || \
-		xdg-open "$(COVERAGE_DIR)/merged/index.html" 2>/dev/null || \
-		echo "Report available at: $(COVERAGE_DIR)/merged/index.html"; \
-	else \
-		echo "⚠ Coverage report not found. Run 'make test-coverage' first."; \
-	fi
-
-coverage-clean:
-	@echo "Cleaning coverage reports..."
-	@rm -rf $(COVERAGE_DIR)
-	@echo "✓ Coverage reports cleaned"
-
-# =============================================================================
 # Linting Targets
 # =============================================================================
 
@@ -284,25 +227,24 @@ bdd-shell:
 
 install-deps:
 	@echo "Installing development dependencies..."
-	@echo "Note: Install shellcheck, shfmt, yamllint, kcov based on your OS"
+	@echo "Note: Install shellcheck, shfmt, yamllint based on your OS"
 	@echo ""
 	@echo "macOS:"
-	@echo "  brew install shellcheck shfmt yamllint kcov"
+	@echo "  brew install shellcheck shfmt yamllint"
 	@echo ""
 	@echo "Ubuntu/Debian:"
-	@echo "  sudo apt-get install shellcheck zsh kcov"
+	@echo "  sudo apt-get install shellcheck zsh"
 	@echo "  go install mvdan.cc/sh/v3/cmd/shfmt@latest"
 	@echo "  pip install yamllint"
-	@echo ""
-	@echo "Other platforms:"
-	@echo "  Build kcov from source: https://github.com/SimonKagstrom/kcov"
 
 # =============================================================================
 # Cleanup
 # =============================================================================
 
-clean: coverage-clean
+clean:
 	@echo "Cleaning test artifacts..."
 	@rm -rf tests/.test-tmp
+	@# the output directory of the retired coverage job (issue #874): a checkout that still has old output is cleaned too
+	@rm -rf coverage
 	@rm -f tests/*.log
 	@echo "✓ Clean complete"

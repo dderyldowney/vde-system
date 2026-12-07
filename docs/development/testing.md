@@ -81,11 +81,9 @@ Status of enforcement: budgets are not yet enforced by the tooling. Planned (#77
 
 ### Coverage
 
-Today the continuous integration coverage job runs kcov over every test that is not listed in [`tests/ci-coverage-exclusions.txt`](../../tests/ci-coverage-exclusions.txt) (the list currently names four tests) and publishes the report. It does not gate on a minimum, and the CI summary only requires that the job ran.
+Line coverage of the zsh code is **not measured**. The project has no coverage job, no coverage figure and no minimum, and it claims none. The reason is that there is no tool. kcov, the tool the project used, supports compiled programs, Python scripts and Bash scripts, but not zsh. Measured in issue #874: run on a zsh script, kcov recorded none of the script's lines, so the coverage job it fed reported an empty report (0 lines in 0 files) on every run while it passed; the job is retired. A web search found no mature line-coverage tool for zsh, and the project will not write its own coverage tool.
 
-Policy: record the measured baseline from the published report, then ratchet it. The minimum may rise and must never fall. A pull request that lowers measured coverage must say why. The baseline value is recorded only when it has been measured; no value is invented.
-
-Status: Planned (#782, the umbrella issue for this policy).
+What stands in for coverage, and what it does not give: every new or changed test is shown failing before the change and passing after it (see the next subsection), and a rule that guards behaviour is shown to bite on a violating fixture or a mutation. These show that a test can fail. They do not measure how much code the tests run.
 
 ### Test quality and evidence
 
@@ -98,6 +96,14 @@ Fake tests are forbidden. The rule and its examples are in `.gemini/RULES/fake_t
 The full suite and the Proof of Life run at the push are the certification. Do not hand-run them first in place of the certification.
 
 An independent review must pass before a commit. The review checklist is Implemented as the Testing Policy step in the reviewer skill (`.gemini/SKILLS/reviewer.md`). A reviewer applies that step; no tool checks that the review took place.
+
+### A check that reports a measurement must be shown to measure (binding)
+
+A job or tool that reports a measurement (coverage, a count, a size, a score, a trend) is judged by what its output CONTAINS, never by whether it passed or how fast it ran. Before such a check is trusted, and again whenever it is changed, it is run once and its output is read: the output must hold the repository's own files or data, and a figure above zero for code known to run. The check must also fail when its output is empty (no repository file in the report, a zero total, a missing figure), so that a green result can never mean an empty measurement. A tool is not assumed to support a language: the claim is shown first, with the real tool run on a small script of that language, and a control that is known to work.
+
+Why: the coverage job passed on every run while its report held 0 lines in 0 files (issue #874). kcov does not support zsh, nothing noticed, and the job was made faster and wrapped in suites that tested the tool, not the claim. A warning on the way ("could not extract coverage percentage", an empty figure) was recorded as unexplained and not followed.
+
+Status: binding rule. No measuring job exists today, so there is no empty-output check to build yet; the first measuring job added carries its own empty-output check and a test that shows it failing on an empty report.
 
 ### Test-first evidence (binding)
 
@@ -158,13 +164,11 @@ Tools that change the system (they install packages, or delete or change files o
 | Gate step times (#837: one JSON line per gate step and per Proof of Life scenario; section (5) of the history report) | `lib/vde-gate-history`, `githooks/gate-tree.zsh`, `bin/vde-test-report.zsh`, `tests/unit/gate-step-history.test.zsh` | Implemented |
 | JUnit XML results file (`VDE_TEST_JUNIT_FILE`: one testcase per suite, whose classname names its phase (`vde-sovereign.unit`, `.integration`, `.audit`, `.bdd`), failure, flakyFailure, skipped with reason; the pool's wall time is a property) | `tests/run-sovereign-tests.zsh` and `tests/unit/runner-junit.test.zsh` | Implemented |
 | CI job summary (result, counts, failed/flaky/skipped suites, slowest suites, per-suite budget status (each unit suite against UNIT_SUITE_BUDGET_SECONDS; the time of a suite that was rerun is its first run plus the rerun), written to the GitHub job summary) | [`bin/vde-test-summary.zsh`](../../bin/vde-test-summary.zsh), the `Test results summary` step of `.github/workflows/vde-ci.yml` and `tests/unit/test-summary.test.zsh` | Implemented |
-| Coverage in Cobertura XML | Not yet in the tooling | Planned (#784) |
 | Audit findings as SARIF 2.1.0 | Not yet in the tooling | Planned (#784) |
 | Timing budget enforcement | Not yet in the tooling | Planned (#779) |
 | Pinned test environment | Not yet in the tooling | Planned (#780) |
 | Mutation checks for the gate and the tooling | Not yet in the tooling | Planned (#781) |
 | Style (4-space indentation) conformance | Not yet in the tooling | Planned (#777) |
-| Coverage minimum ratchet | Not yet in the tooling | Planned (#782) |
 | Reviewer checklist (Testing Policy step in the reviewer skill) | `.gemini/SKILLS/reviewer.md` | Implemented |
 | Test-first evidence in commits and pull requests (rule wording in every document agents load) | `docs/development/testing.md`, `.gemini/instructions.md`, `AGENTS.md`, `.gemini/RULES/testing.md`, `.gemini/RULES/testing-preamble.md`, the reviewer, coder and tester skills, and `tests/unit/test-first-commit-order.test.zsh` | Implemented |
 | Pull request evidence check (RED and GREEN output in the body) | `bin/vde-check-pr-evidence.zsh` and `.github/workflows/pr-evidence.yml` (the workflow's check is a job that runs on every pull request; making it a required check is a repository setting outside the code) | Implemented |

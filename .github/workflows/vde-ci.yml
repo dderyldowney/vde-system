@@ -135,19 +135,11 @@ jobs:
         timeout-minutes: 10
         run: |
           import subprocess, sys
-          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq", "cmake", "libcurl4-openssl-dev", "libelf-dev", "libdw-dev", "binutils-dev"]).returncode)
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
 
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
         run: bin/vde-enforce-uap.zsh
-
-      # The suites that run the real kcov (coverage-honesty, coverage-real-kcov, test-env-isolation) need it here, not only in the coverage job.
-      - name: Install kcov
-        shell: zsh {0}
-        timeout-minutes: 15
-        run: |
-          setopt errexit pipefail
-          .github/scripts/ci-install-kcov.zsh
 
       - name: Run Sovereign Test Runner
         shell: zsh {0}
@@ -173,52 +165,7 @@ jobs:
           fi
 
   # =============================================================================
-  # Job 3: Code Coverage
-  # =============================================================================
-  coverage:
-    name: Code Coverage
-    runs-on: ubuntu-latest
-    # 30: every test now runs under kcov too once it passes (Signet #725); the old 15 relied on failures skipping kcov
-    timeout-minutes: 30
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
-      - name: Install dependencies
-        shell: python3 {0}
-        timeout-minutes: 10
-        run: |
-          import subprocess, sys
-          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq", "cmake", "libcurl4-openssl-dev", "libelf-dev", "libdw-dev", "binutils-dev"]).returncode)
-
-      - name: Sovereign Audit (Rule A)
-        shell: zsh {0}
-        run: bin/vde-enforce-uap.zsh
-
-      - name: Install kcov
-        shell: zsh {0}
-        timeout-minutes: 15
-        run: |
-          setopt errexit pipefail
-          .github/scripts/ci-install-kcov.zsh
-
-      - name: Run tests with coverage
-        shell: zsh {0}
-        run: |
-          chmod +x bin/coverage.zsh
-          ./bin/coverage.zsh all
-
-      - name: Upload coverage report
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-report
-          path: coverage/merged/
-          retention-days: 30
-
-  # =============================================================================
-  # Job 4: Sovereign Image Build (Hub-and-Spoke Lifecycle)
+  # Job 3: Sovereign Image Build (Hub-and-Spoke Lifecycle)
   # =============================================================================
   image-build:
     name: Build Sovereign Artifacts
@@ -274,13 +221,13 @@ jobs:
         run: bin/vde rebuild --vm redis
 
   # =============================================================================
-  # Job 5: Summary
+  # Job 4: Summary
   # =============================================================================
   summary:
     name: CI Summary
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [lint, sovereign-tests, coverage, image-build]
+    needs: [lint, sovereign-tests, image-build]
     if: always()
 
     steps:
@@ -304,7 +251,6 @@ jobs:
         env:
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.sovereign-tests.result }}
-          COVERAGE_RESULT: ${{ needs.coverage.result }}
           BUILD_RESULT: ${{ needs.image-build.result }}
         run: |
           echo "╔════════════════════════════════════════════════════════════╗"
@@ -314,7 +260,6 @@ jobs:
           echo "Job Results:"
           echo "  ┌─ Linting: $LINT_RESULT"
           echo "  ├─ Sovereign Tests: $TEST_RESULT"
-          echo "  ├─ Code Coverage: $COVERAGE_RESULT"
           echo "  └─ Image Builds: $BUILD_RESULT"
           echo ""
           echo "  Note: Container-required tests (DinD) are skipped in CI."
@@ -322,7 +267,6 @@ jobs:
 
           if [[ "$LINT_RESULT" == "failure" ]] || \
              [[ "$TEST_RESULT" == "failure" ]] || \
-             [[ "$COVERAGE_RESULT" == "failure" ]] || \
              [[ "$BUILD_RESULT" == "failure" ]]; then
             echo "::error::CI Pipeline Failed"
             exit 1

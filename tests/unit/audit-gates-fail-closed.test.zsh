@@ -13,7 +13,7 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   Cases 1-4  bin/vde-security-audit.zsh  (CodeQL query, API failure, leak scan root)
 #   Cases 5-8  bin/check-zsh-shebang.zsh   (violations in bin/ and lib/, interpreter match)
 #   Case  9    bin/targeted-test.zsh       (--fail-fast exits non-zero and stops after the first failure)
-#   Case 10    bin/coverage.zsh            (unknown test type is rejected with a non-zero exit)
+#   Case 10    retired with the coverage job (issue #874)
 #   Case 11    bin/vde-security-audit.zsh  (gh present but repository unknown must fail closed)
 #   Case 12    bin/targeted-test.zsh       (a selector matching no test must exit non-zero)
 #   Case 13    bin/vde-security-audit.zsh  (unauthenticated gh is a loud skip, exit 0, leak scan still runs)
@@ -87,8 +87,6 @@ make_root() {
     for s in "$@"; do cp -- "${VDE_ROOT_DIR}/bin/${s}" "${root}/bin/${s}"; done
     cp -- "${VDE_ROOT_DIR}/lib/vde-shibboleth" "${root}/lib/vde-shibboleth"
     cp -- "${VDE_ROOT_DIR}/lib/vde-test-env" "${root}/lib/vde-test-env"
-    # bin/coverage.zsh reads the cap of VDE_TEST_JOBS from the real policy file (Signet #872)
-    cp -- "${VDE_ROOT_DIR}/tests/test-policy.conf" "${root}/tests/test-policy.conf"
     print -r -- "${root}"
 }
 
@@ -245,19 +243,6 @@ test_case9_fail_fast_stops_after_the_first_failure() {
     fi
 }
 
-test_case10_coverage_unknown_type_exits_non_zero() {
-    test_start "10: coverage.zsh with an unknown test type exits non-zero because the type is rejected"
-    local root; root="$(make_root c10 coverage.zsh)"
-    run_in "${root}" clean zsh "${root}/bin/coverage.zsh" bogus-type
-    if (( RC == 0 )); then
-        test_fail "case 10" "exit 0 for an unknown test type; output: ${OUT}"
-    elif [[ "${OUT}" != *"Unknown test type"* ]]; then
-        test_fail "case 10" "exited ${RC} but did not reject the type as unknown; output: ${OUT}"
-    else
-        test_pass "case 10"
-    fi
-}
-
 test_case11_unknown_repository_fails_closed() {
     test_start "11: an authenticated gh that cannot determine the repository must fail (CRITICAL, non-zero exit)"
     local root; root="$(make_root c11 vde-security-audit.zsh)"
@@ -339,7 +324,6 @@ test_case6_bad_shebang_in_lib_fails
 test_case7_interpreter_match_is_exact
 test_case8_clean_tree_still_passes
 test_case9_fail_fast_stops_after_the_first_failure
-test_case10_coverage_unknown_type_exits_non_zero
 test_case11_unknown_repository_fails_closed
 test_case12_targeted_test_with_no_matching_test_fails
 test_case13_unauthenticated_gh_skips_with_a_warning

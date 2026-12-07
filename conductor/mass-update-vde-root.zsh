@@ -26,7 +26,6 @@ files_bin=(
     bin/vde-port
     bin/vde-matrix-rebuild.zsh
     bin/add-vm-type
-    bin/coverage.zsh
     bin/vde
     bin/vde-dns-check.zsh
     bin/vde-poll
