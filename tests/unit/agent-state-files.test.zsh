@@ -93,6 +93,8 @@ typeset -a HANDOFF_FRAGS=(
     'gh release create <tag> --target main'
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
+    'zsh coverage is not measured and nothing is planned for it'
+    'the coverage job was retired in #875'
 )
 typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875')
