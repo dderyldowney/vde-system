@@ -1,0 +1,118 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Unit Tests: bin/vde-pr-reviewers.zsh (issue #854). The tool says, for the CURRENT head of one pull request, which
+# review sentinels (Sourcery, CodeQL) reviewed that head and which did not. It replaces the by-hand check.
+#
+# This suite runs the REAL tool with the REAL `gh` against REAL merged pull requests of this repository ("Well
+# documented, empirically tested"); there is no stand-in for `gh`. The expected verdicts come from facts read from
+# GitHub on 2026-12-07 (the heads of merged pull requests never change):
+#   #877 head e6d91aeb  Sourcery check success; NO review object on the head (the bot had nothing new to say), yet its
+#                       comments were updated inside the head's check window: the head WAS reviewed.
+#   #869 head 73c12dc7  Sourcery check success; its linked-issues comment still says "Checked at" an older commit, so
+#                       that line must not decide the verdict.
+#   #855 head a42a0512  Sourcery check success; no linked-issues comment exists at all.
+#   #849, #853          Sourcery check "skipped" (the review-budget notice): not reviewed.
+# `gh` keeps its login under the real home (the keyring), which the scrubbed suite cannot see, so the live cases need
+# GH_TOKEN in the environment (CI sets it). Without it they are SKIPPED LOUDLY as UNVERIFIED, never silently passed.
+#   exit 0 every sentinel reviewed the head; 1 some sentinel did not (skipped, absent, failed or unverified);
+#   2 usage error; 3 a sentinel is still pending; 4 GitHub could not be read.
+
+typeset -r ROOT="${0:A:h:h:h}"
+typeset -r TOOL="${ROOT}/bin/vde-pr-reviewers.zsh"
+typeset -r REPO="dderyldowney/vde-system"
+typeset TESTS_PASSED=0 TESTS_FAILED=0 TESTS_SKIPPED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+test_skip()  { print -P "${YELLOW}[SKIP]${RESET} UNVERIFIED: $1 ($2)"; TESTS_SKIPPED=$(( TESTS_SKIPPED + 1 )); }
+
+# run the tool on the given arguments; sets OUT (stdout and stderr) and RC
+typeset OUT="" RC=0
+run_tool() { OUT="$(zsh "${TOOL}" "$@" 2>&1)"; RC=$?; }
+
+# expect <id> <wanted rc> <fragment>... -- <tool args...>: every fragment must appear in the output
+expect() {
+    typeset id="$1" want_rc="$2" frag; shift 2
+    typeset -a frags=()
+    while [[ "$1" != "--" ]]; do frags+=("$1"); shift; done
+    shift
+    test_start "${id}"
+    run_tool "$@"
+    if (( RC != want_rc )); then test_fail "${id}" "exit ${RC}, wanted ${want_rc}; output: ${OUT}"; return; fi
+    for frag in "${frags[@]}"; do
+        if [[ "${OUT}" != *"${frag}"* ]]; then test_fail "${id}" "output lacks '${frag}': ${OUT}"; return; fi
+    done
+    test_pass "${id}"
+}
+
+# --- offline cases: the arguments are judged before GitHub is asked ---------------------------------------------
+expect "T1 no argument is a usage error" 2 "usage" --
+expect "T2 a non-numeric pull request number is refused" 2 "usage" -- abc
+expect "T3 two pull requests are refused" 2 "usage" -- 1 2
+expect "T4 a malformed --repo is refused (no shell metacharacters reach a path)" 2 "usage" -- --repo 'a/b;c' 877
+expect "T5 --repo without a value is refused" 2 "usage" -- 877 --repo
+expect "T6 an unknown option is refused" 2 "usage" -- --nope 877
+
+# --- live cases: real gh, real pull requests --------------------------------------------------------------------
+typeset LIVE=1 LIVE_WHY=""
+if ! command -v gh >/dev/null 2>&1; then LIVE=0; LIVE_WHY="gh is not installed"
+elif ! gh api "repos/${REPO}/pulls/877" --jq .head.sha >/dev/null 2>&1; then
+    LIVE=0; LIVE_WHY="gh cannot read GitHub here: no GH_TOKEN in the environment, or offline"
+fi
+
+live() {
+    if (( LIVE )); then expect "$@"; else test_skip "$1" "${LIVE_WHY}"; fi
+}
+
+live "T7 #877: head e6d91aeb reviewed by both sentinels although it has no review object" 0 \
+    "head e6d91aeb" "Sourcery: reviewed" "CodeQL: reviewed" -- --repo "${REPO}" 877
+live "T8 #869: a stale 'Checked at' line does not decide the verdict" 0 \
+    "head 73c12dc7" "Sourcery: reviewed" -- --repo "${REPO}" 869
+live "T9 #855: no linked-issues comment is not a missing review" 0 \
+    "head a42a0512" "Sourcery: reviewed" -- --repo "${REPO}" 855
+live "T10 #849: a skipped Sourcery check is not reviewed, and the budget notice is named" 1 \
+    "head 0c97b11f" "Sourcery: NOT reviewed" "skipped" "budget notice" "CodeQL: reviewed" -- --repo "${REPO}" 849
+live "T11 #853: the same on a second budget-skipped head" 1 \
+    "Sourcery: NOT reviewed" "skipped" -- --repo "${REPO}" 853
+live "T12 a pull request that does not exist: GitHub could not be read (exit 4, not 'not reviewed')" 4 \
+    "could not read GitHub: " "Not Found" -- --repo "${REPO}" 99999999
+live "T13 the repository is derived from the origin remote when --repo is not given" 0 \
+    "Sourcery: reviewed" -- 877
+# A comment-writing sentinel is judged by activity on the head: with a login that never commented, the same real
+# success check cannot be confirmed and must fail closed as unverified.
+if (( LIVE )); then
+    test_start "T14 a success check without comment activity of the sentinel is unverified (fails closed)"
+    OUT="$(VDE_PR_REVIEWERS_SOURCERY_LOGIN='nobody-at-all[bot]' zsh "${TOOL}" --repo "${REPO}" 877 2>&1)"; RC=$?
+    if (( RC == 1 )) && [[ "${OUT}" == *"Sourcery: NOT reviewed"* && "${OUT}" == *"unverified"* ]]; then test_pass "T14"
+    else test_fail "T14" "exit ${RC}, wanted 1 with 'Sourcery: NOT reviewed' and 'unverified'; output: ${OUT}"; fi
+else
+    test_skip "T14 unverified branch" "${LIVE_WHY}"
+fi
+
+# Clean as you go: the tool's own temporary file is removed on the success path and on the error path.
+if (( LIVE )); then
+    test_start "T15 the tool leaves nothing in its TMPDIR (reviewed run, and the unreadable-GitHub run)"
+    typeset LEAKDIR="$(mktemp -d "${TMPDIR:-/tmp}/vde-prrev-leak-XXXXXX")"
+    TMPDIR="${LEAKDIR}" zsh "${TOOL}" --repo "${REPO}" 877 >/dev/null 2>&1
+    TMPDIR="${LEAKDIR}" zsh "${TOOL}" --repo "${REPO}" 99999999 >/dev/null 2>&1
+    typeset -a LEFT=("${LEAKDIR}"/*(N) "${LEAKDIR}"/.[^.]*(N))
+    if (( ${#LEFT} == 0 )); then test_pass "T15"; else test_fail "T15" "left behind: ${(j: :)LEFT:t}"; fi
+    rm -rf -- "${LEAKDIR}"
+else
+    test_skip "T15 no leftovers" "${LIVE_WHY}"
+fi
+
+print -r -- ""
+print -r -- "pr-reviewers: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed, ${TESTS_SKIPPED} skipped (UNVERIFIED)"
+(( TESTS_FAILED == 0 )) || exit 1
+exit 0
