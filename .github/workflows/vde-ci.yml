@@ -135,11 +135,19 @@ jobs:
         timeout-minutes: 10
         run: |
           import subprocess, sys
-          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq", "cmake", "libcurl4-openssl-dev", "libelf-dev", "libdw-dev", "binutils-dev"]).returncode)
 
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
         run: bin/vde-enforce-uap.zsh
+
+      # The suites that run the real kcov (coverage-honesty, coverage-real-kcov, test-env-isolation) need it here, not only in the coverage job.
+      - name: Install kcov
+        shell: zsh {0}
+        timeout-minutes: 15
+        run: |
+          setopt errexit pipefail
+          .github/scripts/ci-install-kcov.zsh
 
       - name: Run Sovereign Test Runner
         shell: zsh {0}
@@ -194,13 +202,7 @@ jobs:
         timeout-minutes: 15
         run: |
           setopt errexit pipefail
-          git clone https://github.com/SimonKagstrom/kcov.git
-          cd kcov
-          cmake .
-          make
-          sudo make install
-          cd ..
-          rm -rf kcov
+          .github/scripts/ci-install-kcov.zsh
 
       - name: Run tests with coverage
         shell: zsh {0}

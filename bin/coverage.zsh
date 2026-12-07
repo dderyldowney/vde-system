@@ -73,6 +73,224 @@ load_exclusions() {
     done < "${exclusions_file}"
 }
 
+# --- Unit suites in a pool (Signet #872) ------------------------------------------------------
+# The unit suites run VDE_TEST_JOBS at a time under kcov, the way tests/run-sovereign-tests.zsh runs them: the cap is
+# TEST_PARALLEL_JOBS in tests/test-policy.conf (the measured maximum), a suite named in tests/serial-unit-suites.txt runs
+# alone after the pool, and every pooled suite has its own HOME and TMPDIR. The integration suites stay one after another.
+typeset -i TEST_JOBS=1
+typeset -A UNIT_SERIAL=()
+typeset POOL_DIR=""
+typeset -A COV_PIDS=()
+typeset -i COV_RUNNING=0
+
+# Sets TEST_JOBS from VDE_TEST_JOBS, or from the online CPU count when it is unset, never above the cap. A value that is
+# not a whole number of at least 1 exits 2 before anything runs; a value above the cap is clamped to it, and the run says so.
+resolve_jobs() {
+    local policy="${VDE_ROOT_DIR}/tests/test-policy.conf" line raw digits ncpu max=""
+    if [[ ! -r "${policy}" ]]; then
+        print -u2 -r -- "ERROR: cannot read tests/test-policy.conf (the cap of VDE_TEST_JOBS is TEST_PARALLEL_JOBS there)"
+        exit 1
+    fi
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        [[ "${line}" == TEST_PARALLEL_JOBS=<1-> ]] && max="${line#TEST_PARALLEL_JOBS=}"
+    done < "${policy}"
+    if [[ -z "${max}" ]]; then
+        print -u2 -r -- "ERROR: tests/test-policy.conf has no TEST_PARALLEL_JOBS=<whole number>"
+        exit 1
+    fi
+    if (( ${+VDE_TEST_JOBS} )); then
+        raw="${VDE_TEST_JOBS}"
+        if [[ "${raw}" != <1-> ]]; then
+            print -u2 -r -- "ERROR: VDE_TEST_JOBS must be a whole number from 1 to ${max}"
+            exit 2
+        fi
+        # Leading zeros are dropped before the length is judged: a value of more than two digits is above the cap without
+        # being converted (a number beyond the native integer range would wrap around to below 1).
+        digits="${raw}"
+        while [[ "${digits}" == 0?* ]]; do digits="${digits#0}"; done
+        if (( ${#digits} > 2 )); then
+            TEST_JOBS=$(( max + 1 ))
+        else
+            TEST_JOBS=$(( 10#${digits} ))
+        fi
+        if (( TEST_JOBS > max )); then
+            print -r -- "VDE_TEST_JOBS=${raw} exceeds the tested maximum ${max}; using ${max}"
+            TEST_JOBS=${max}
+        fi
+        return 0
+    fi
+    ncpu="$(getconf _NPROCESSORS_ONLN 2>/dev/null)"
+    [[ "${ncpu}" == <1-> ]] || ncpu=1
+    TEST_JOBS=$(( ncpu < max ? ncpu : max ))
+}
+
+# Reads tests/serial-unit-suites.txt ("<suite>.test.zsh <reason>", a file name only) into UNIT_SERIAL. A missing file is an
+# empty list; the first error is printed to stderr and exits 1 before anything runs, with the runner's rules.
+load_serial_list() {
+    local file="${VDE_ROOT_DIR}/tests/serial-unit-suites.txt" line name reason
+    local -a w
+    UNIT_SERIAL=()
+    [[ -f "${file}" ]] || return 0
+    # An unreadable list is an error, never an empty list: the suites on it must run alone
+    if [[ ! -r "${file}" ]]; then
+        print -u2 -r -- "ERROR: cannot read the serial list tests/serial-unit-suites.txt"
+        exit 1
+    fi
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        [[ "${line}" =~ '^[[:space:]]*(#|$)' ]] && continue
+        w=( ${=line} )
+        name="${w[1]}"
+        reason="${(j: :)w[2,-1]}"
+        if [[ "${name}" != *.test.zsh || "${name}" == */* ]]; then
+            print -u2 -r -- "ERROR: ${name}: a serial entry names a *.test.zsh suite by its file name only (tests/serial-unit-suites.txt)"
+            exit 1
+        fi
+        if [[ -z "${reason}" || "${reason}" == \#* ]]; then
+            print -u2 -r -- "ERROR: ${name}: a serial entry with no reason in tests/serial-unit-suites.txt"
+            exit 1
+        fi
+        if [[ ! -f "${VDE_ROOT_DIR}/tests/unit/${name}" ]]; then
+            print -u2 -r -- "ERROR: ${name}: stale serial entry, no such suite in tests/unit/"
+            exit 1
+        fi
+        if (( ${+UNIT_SERIAL[${name}]} )); then
+            print -u2 -r -- "ERROR: ${name}: listed twice in tests/serial-unit-suites.txt"
+            exit 1
+        fi
+        UNIT_SERIAL[${name}]="${reason}"
+    done < "${file}"
+}
+
+# Starts one suite in the background with its own HOME and TMPDIR; its output goes to a log and its exit status to a file in
+# POOL_DIR. The exit hooks are cleared in the worker: the first worker to finish must not remove the shared scratch base.
+launch_pool_suite() {
+    local test_file="${1}" name="${1:t}" job_home job_tmp
+    job_home="$(vde_suite_scratch_make)" && job_tmp="$(vde_suite_scratch_make)" || {
+        print -P "${RED}✗ Cannot make a scratch HOME and TMPDIR for: ${name//\%/%%}${NC}"
+        FAILED_TESTS+=("${name}")
+        return 1
+    }
+    (
+        trap - EXIT INT TERM
+        unfunction TRAPINT TRAPTERM 2>/dev/null
+        zshexit_functions=()
+        _VDE_TENV_ACTIVE=0
+        export HOME="${job_home}" TMPDIR="${job_tmp}"
+        run_test_with_coverage "${test_file}"
+        print -r -- "$?" > "${POOL_DIR}/status.${name}.part" && mv -f -- "${POOL_DIR}/status.${name}.part" "${POOL_DIR}/status.${name}"
+    ) > "${POOL_DIR}/log.${name}" 2>&1 < /dev/null &!
+    COV_PIDS[${name}]=$!
+    COV_RUNNING+=1
+}
+
+# Collects every pool suite that has finished: prints its output as one block, and records a failure. Status 0 when at
+# least one was collected, 1 when none had finished yet.
+collect_finished_suites() {
+    local name pid rc collected=1
+    for name pid in "${(@kv)COV_PIDS}"; do
+        if [[ ! -f "${POOL_DIR}/status.${name}" ]] && kill -0 "${pid}" 2>/dev/null; then
+            continue
+        fi
+        # A worker that died without writing its status counts as failed
+        rc=1
+        [[ -f "${POOL_DIR}/status.${name}" ]] && rc="$(<"${POOL_DIR}/status.${name}")"
+        [[ "${rc}" == <-> ]] || rc=1
+        cat -- "${POOL_DIR}/log.${name}"
+        (( rc != 0 )) && FAILED_TESTS+=("${name}")
+        unset "COV_PIDS[${name}]"
+        COV_RUNNING=$(( COV_RUNNING - 1 ))
+        collected=0
+    done
+    return ${collected}
+}
+
+# Appends PID and every process below it to TREE_PIDS (a local of the caller: zsh scoping is dynamic), children first.
+collect_process_tree() {
+    local child
+    for child in $(pgrep -P "${1}" 2>/dev/null); do
+        collect_process_tree "${child}"
+    done
+    TREE_PIDS+=("${1}")
+}
+
+# Stops the workers that are still running AND everything they started (the kcov and the suite below each worker): a worker
+# is a subshell, so a TERM to it alone leaves its children running and writing coverage data after the run has exited. TERM
+# first, KILL for a survivor. Run before the scratch base is removed, on every exit path (see run_unit_pool_with_coverage).
+kill_pool_workers() {
+    local name pid p
+    local -a TREE_PIDS=()
+    for name pid in "${(@kv)COV_PIDS}"; do
+        collect_process_tree "${pid}"
+    done
+    COV_PIDS=()
+    # No `return` anywhere in this function: it runs as an exit hook, ahead of vde_test_env_leave, and a `return` run after
+    # `exit` from inside a function unwinds the whole hook chain, so the scratch base would never be removed (lib/vde-test-env).
+    if (( ${#TREE_PIDS} )); then
+        kill -TERM "${TREE_PIDS[@]}" 2>/dev/null
+        zselect -t 30
+        for p in "${TREE_PIDS[@]}"; do
+            kill -0 "${p}" 2>/dev/null && kill -KILL "${p}" 2>/dev/null
+        done
+    fi
+    :
+}
+
+# The one exit hook of a pool run: workers first, then the scratch base (see run_unit_pool_with_coverage).
+coverage_exit_hook() {
+    kill_pool_workers
+    vde_test_env_leave
+}
+
+# Runs the unit suites of DIR: the excluded ones are only announced, the serial-listed ones run alone after the pool.
+run_unit_pool_with_coverage() {
+    local dir="${1}" test_file rel
+    local -a pool_files=() serial_files=()
+    local -i test_count=0
+    setopt local_options null_glob
+    zmodload zsh/zselect
+    for test_file in "${dir}"/*.zsh(N); do
+        [[ -f "${test_file}" ]] || continue
+        test_count+=1
+        rel="${test_file#"${VDE_ROOT_DIR}/tests/"}"
+        if (( ${+COVERAGE_EXCLUDED[${rel}]} )); then
+            run_test_with_coverage "${test_file}" || true
+        elif (( ${+UNIT_SERIAL[${test_file:t}]} )); then
+            serial_files+=("${test_file}")
+        else
+            pool_files+=("${test_file}")
+        fi
+    done
+
+    POOL_DIR="$(vde_suite_scratch_make)" || {
+        print -P "${RED}✗ Cannot make a scratch directory for the pool${NC}"
+        FAILED_TESTS+=("pool")
+        return 1
+    }
+    # The workers are stopped BEFORE the scratch base is removed, on every exit path. ONE exit hook does both: measured on zsh
+    # 5.9, when exit is called inside a function (main does), only the FIRST zshexit function runs, so a second hook never
+    # would. The signal handlers of lib/vde-test-env (which remove the scratch base first) are replaced by ones that stop the
+    # workers first.
+    zshexit_functions=(coverage_exit_hook)
+    TRAPTERM() { emulate -L zsh; kill_pool_workers; vde_test_env_leave; exit 143; }
+    TRAPINT() { emulate -L zsh; kill_pool_workers; vde_test_env_leave; exit 130; }
+    print -P "${BLUE}Running ${#pool_files} unit suites under kcov, ${TEST_JOBS} at a time; ${#serial_files} serial suites follow.${NC}"
+    for test_file in "${pool_files[@]}"; do
+        while (( COV_RUNNING >= TEST_JOBS )); do
+            collect_finished_suites || zselect -t 20
+        done
+        launch_pool_suite "${test_file}" || true
+    done
+    while (( COV_RUNNING > 0 )); do
+        collect_finished_suites || zselect -t 20
+    done
+    # A failure is recorded in FAILED_TESTS; keep going so every test still runs
+    for test_file in "${serial_files[@]}"; do
+        run_test_with_coverage "${test_file}" || true
+    done
+
+    print -P "${GREEN}✓ Ran ${test_count} test(s) from ${dir//\%/%%}${NC}"
+}
+
 # Clean previous coverage data
 clean_coverage() {
     print -P "${BLUE}Cleaning previous coverage data...${NC}"
@@ -225,12 +443,20 @@ main() {
     local failed
 
     load_exclusions
+    # The unit-pool settings (the job count and the serial list) are checked before anything is cleaned or run, but only for
+    # the modes that use the unit pool: an invalid VDE_TEST_JOBS must not stop an integration-only run
+    case "${test_type}" in
+        unit|all)
+            resolve_jobs
+            load_serial_list
+            ;;
+    esac
 
     case "${test_type}" in
         unit)
             print -P "${YELLOW}Running unit tests with coverage...${NC}"
             clean_coverage
-            run_directory_with_coverage "${VDE_ROOT_DIR}/tests/unit"
+            run_unit_pool_with_coverage "${VDE_ROOT_DIR}/tests/unit"
             ;;
         integration)
             print -P "${YELLOW}Running integration tests with coverage...${NC}"
@@ -248,7 +474,7 @@ main() {
         all)
             print -P "${YELLOW}Running all tests with coverage...${NC}"
             clean_coverage
-            run_directory_with_coverage "${VDE_ROOT_DIR}/tests/unit"
+            run_unit_pool_with_coverage "${VDE_ROOT_DIR}/tests/unit"
             run_directory_with_coverage "${VDE_ROOT_DIR}/tests/integration"
             ;;
         *)
