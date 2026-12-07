@@ -22,7 +22,8 @@ typeset _ZSH_PURE=${(%):-%x}
 # markup). Output uses a dot decimal in any locale.
 #
 #   exit 0  summary printed (also for a failed run: the summary is a report, the run's own exit code is the verdict)
-#   exit 2  usage error, or the file is missing, unreadable, truncated or not a results file of this runner
+#   exit 2  usage error, or the file is missing, unreadable, truncated, not a results file of this runner, or holds no test
+#           cases (a run that ran nothing is not a pass)
 #===============================================================================
 
 export LC_ALL=C LC_NUMERIC=C
@@ -94,6 +95,9 @@ main() {
     done < "${junit}"
     (( seen_root )) || { print -u2 -r -- "ERROR: not a results file of the VDE test runner: ${junit}"; return 2; }
     (( seen_end )) || { print -u2 -r -- "ERROR: the results file is truncated (no closing testsuites tag): ${junit}"; return 2; }
+    # A run that ran nothing is not a pass (Testing Policy: a check that reports a measurement must fail when its output is
+    # empty, issue #874): a results file with no test cases would otherwise print "PASS" with every count at zero.
+    (( ${#names} > 0 )) || { print -u2 -r -- "ERROR: the results file holds no test cases, so the run measured nothing and is not a pass: ${junit}"; return 2; }
 
     local -i n=${#names} i npass=0 nfail=0 nflaky=0 nskip=0 tenths_total=0
     for (( i = 1; i <= n; i++ )); do

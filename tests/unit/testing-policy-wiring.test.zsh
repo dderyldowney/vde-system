@@ -749,6 +749,12 @@ test_coverage_exclusions() {
     for phrase in 'ratchet' 'ci-coverage-exclusions' 'Planned (#782' 'continuous integration coverage job runs'; do
         [[ "${cov}" == *"${phrase}"* ]] && claims+="[${phrase}] "
     done
+    # A stated minimum or figure, in any wording ("a minimum of 0%", "at least 60 percent", "must stay above 50"): the subsection
+    # may say that there is NO minimum, and may not set one. Review of the pull request for #874.
+    local stripped="${cov//no minimum/}"
+    if [[ "${stripped}" =~ '[Mm]inimum (of|is|at)|at least [0-9]|[0-9]+(\.[0-9]+)? ?(%|percent)|(above|below|over|under) [0-9]' ]]; then
+        claims+="[a stated minimum or figure: ${MATCH}] "
+    fi
     if [[ -z "${claims}" ]]; then
         test_pass "the Coverage subsection claims no minimum, ratchet, exclusion list or running coverage job"
     else

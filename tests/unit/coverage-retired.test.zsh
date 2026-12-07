@@ -13,14 +13,15 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 typeset REPO="${0:A:h:h:h}"
 typeset TESTS_PASSED=0 TESTS_FAILED=0
 typeset -i TEST_NO=0
+# print -P (STYLE_GUIDE.md): the colours are prompt escapes, and every message has its own % doubled so it prints literally
 if [[ -t 1 ]]; then
-    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+    typeset GREEN='%F{green}' RED='%F{red}' YELLOW='%F{yellow}' RESET='%f'
 else
     typeset GREEN='' RED='' YELLOW='' RESET=''
 fi
-test_start() { echo -e "${YELLOW}[TEST]${RESET} $1"; }
-test_pass()  { echo -e "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$((TESTS_PASSED + 1)); return 0; }
-test_fail()  { echo -e "${RED}[FAIL]${RESET} $1: $2"; TESTS_FAILED=$((TESTS_FAILED + 1)); return 0; }
+test_start() { print -P -- "${YELLOW}[TEST]${RESET} ${1//\%/%%}"; }
+test_pass()  { print -P -- "${GREEN}[PASS]${RESET} ${1//\%/%%}"; TESTS_PASSED=$((TESTS_PASSED + 1)); return 0; }
+test_fail()  { print -P -- "${RED}[FAIL]${RESET} ${1//\%/%%}: ${2//\%/%%}"; TESTS_FAILED=$((TESTS_FAILED + 1)); return 0; }
 check() {
     typeset desc="$1" cond="$2" detail="${3:-}"
     TEST_NO+=1
@@ -49,10 +50,24 @@ typeset WF_HITS
 WF_HITS="$(grep -r -n -i -E "${K}|Code Co""verage|${W}-report|needs\.${W}|COVER""AGE_RESULT" "${REPO}/.github" 2>/dev/null | cut -c1-120 | head -5)"
 check "no workflow or CI script mentions kcov, a coverage job, a coverage report or a coverage result" "[[ -z \"\${WF_HITS}\" ]]" "found: ${WF_HITS}"
 
-# The Makefile: no coverage target
+# A measuring job under any name: a job key (or a step or artifact key) that contains the word, with no kcov and no label that
+# the scan above knows ("measuring job under different identifiers", review of the pull request for #874)
+typeset WF_KEYS
+WF_KEYS="$(grep -r -n -i "${W}" "${REPO}/.github/workflows" 2>/dev/null | cut -c1-120 | head -5)"
+check "the word coverage appears nowhere in the workflows (no job, step, artifact or result under any key; a legitimate use changes this pin in its own review)" "[[ -z \"\${WF_KEYS}\" ]]" "found: ${WF_KEYS}"
+
+# The Makefile: no coverage target, no kcov; make clean removes the obsolete output of the retired job
 typeset MK_HITS
-MK_HITS="$(grep -n -i -E "${K}|${W}" "${REPO}/Makefile" 2>/dev/null | cut -c1-100 | head -5)"
+MK_HITS="$(grep -n -i -E "^[A-Za-z0-9_.-]*${W}[A-Za-z0-9_.-]*:|${K}" "${REPO}/Makefile" 2>/dev/null | cut -c1-100 | head -5)"
 check "the Makefile has no coverage target and does not mention kcov" "[[ -z \"\${MK_HITS}\" ]]" "found: ${MK_HITS}"
+typeset MKD
+MKD="$(mktemp -d "${TMPDIR:-/tmp}/coverage-retired.XXXXXX")"
+cp "${REPO}/Makefile" "${MKD}/Makefile"
+mkdir -p "${MKD}/${W}/merged" "${MKD}/tests/.test-tmp"
+print -r -- stale > "${MKD}/${W}/merged/index.html"
+( cd "${MKD}" && make clean >/dev/null 2>&1 ); typeset MK_RC=$?
+check "make clean removes the obsolete output directory of the retired job (a checkout with old output stays clean)" "[[ \${MK_RC} == 0 && ! -e '${MKD}/${W}' ]]" "rc=${MK_RC} left: $(ls "${MKD}" | tr '\n' ' ')"
+rm -r -- "${MKD}"
 
 # The test library: no kcov probe
 typeset LIB_HITS

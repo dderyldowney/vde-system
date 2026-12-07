@@ -244,5 +244,7 @@ install-deps:
 clean:
 	@echo "Cleaning test artifacts..."
 	@rm -rf tests/.test-tmp
+	@# the output directory of the retired coverage job (issue #874): a checkout that still has old output is cleaned too
+	@rm -rf coverage
 	@rm -f tests/*.log
 	@echo "✓ Clean complete"
