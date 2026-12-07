@@ -19,6 +19,19 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   #849, #853          Sourcery check "skipped" (the review-budget notice): not reviewed.
 # `gh` keeps its login under the real home (the keyring), which the scrubbed suite cannot see, so the live cases need
 # GH_TOKEN in the environment (CI sets it). Without it they are SKIPPED LOUDLY as UNVERIFIED, never silently passed.
+# IF THIS SUITE GOES RED, check the format first. The expected verdicts above are what GitHub reported on 2026-12-07; a
+# RED is one of three things, to be told apart in this order before anything is changed:
+#   1. ACCESS: "cannot run and VDE_REQUIRE_LIVE_GH is set" or "could not read GitHub" = no token, no network or a missing
+#      permission. The service was not judged: fix the environment, leave the tool and the test alone.
+#   2. GITHUB CHANGED how it reports: a field, a check name, an app slug, or the wording the tool matches ("review budget").
+#      Dump the raw rows with the three commands in docs/development/testing.md (subsection "A test that reads a live
+#      service goes RED: check the format first (binding)") and compare them with the recorded facts: check runs
+#      "Sourcery review" (app sourcery-ai) and "CodeQL" (app github-advanced-security), fields name, status, conclusion,
+#      started_at, completed_at, app.slug; comments by sourcery-ai[bot] with updated_at; a budget notice on #849 and #853.
+#      If a fact no longer holds, change the tool and these facts TOGETHER, show the dump before and after in the pull
+#      request, and say plainly that GitHub changed.
+#   3. THE TOOL is wrong: only when the raw data still matches the recorded facts. Reproduce it with a test first.
+# Never weaken an expected verdict, add a skip or a quarantine entry to make it green. Verifying the format is always allowed.
 #   exit 0 every sentinel reviewed the head; 1 some sentinel did not (skipped, absent, failed or unverified);
 #   2 usage error; 3 a sentinel is still pending; 4 GitHub could not be read.
 
@@ -170,6 +183,30 @@ if (( LIVE )); then
 else
     test_skip "T15 no leftovers" "${LIVE_WHY}"
 fi
+
+# Documentation for the next agent (offline, always runs): a RED of this suite may mean GitHub changed how it reports
+# checks, so the format is verified FIRST. The guidance must exist where an agent looks: the Testing Policy, the rules
+# file every agent is told to read, the tool's header and this suite's own header.
+check_has() {  # check_has <file> <fragment>...: every fragment appears in the file
+    typeset file="$1" frag; shift
+    [[ -r "${file}" ]] || { print -r -- "cannot read ${file}"; return 1; }
+    for frag in "$@"; do
+        [[ "$(<"${file}")" == *"${frag}"* ]] || { print -r -- "${file:t} lacks '${frag}'"; return 1; }
+    done
+    return 0
+}
+test_start "T20 the check-the-format-first guidance exists in the policy, the rules, the tool and this suite"
+typeset DOCBAD=""
+DOCBAD+="$(check_has "${ROOT}/docs/development/testing.md" \
+    'A test that reads a live service goes RED: check the format first (binding)' \
+    'commits/SHA/check-runs' 'issues/N/comments' 'review budget' 'tests/unit/pr-reviewers.test.zsh')"
+# the rules file: the bullet's own lead line (anchored, so text elsewhere in the bullet cannot stand in for it)
+[[ -n "$(grep -E '^- \*\*A test that reads a live service goes RED: check the format first\.\*\*' "${ROOT}/.gemini/RULES/testing.md")" ]] \
+    || DOCBAD+="RULES/testing.md lacks the bullet 'A test that reads a live service goes RED: check the format first.'"
+DOCBAD+="$(check_has "${TOOL}" 'IF tests/unit/pr-reviewers.test.zsh GOES RED' 'check the format first')"
+# matched as header LINES (start of line), so this check's own source text cannot satisfy it
+[[ -n "$(grep -E '^# IF THIS SUITE GOES RED' "${0:A}")" && -n "$(grep -E '^# .*check the format first' "${0:A}")" ]] || DOCBAD+="suite header lacks the RED guidance"
+if [[ -z "${DOCBAD}" ]]; then test_pass "T20"; else test_fail "T20" "${DOCBAD}"; fi
 
 print -r -- ""
 print -r -- "pr-reviewers: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed, ${TESTS_SKIPPED} skipped (UNVERIFIED)"

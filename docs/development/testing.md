@@ -105,6 +105,28 @@ Why: the coverage job passed on every run while its report held 0 lines in 0 fil
 
 Status: binding rule. No measuring job exists today, so there is no empty-output check to build yet; the first measuring job added carries its own empty-output check and a test that shows it failing on an empty report.
 
+### A test that reads a live service goes RED: check the format first (binding)
+
+A suite that proves a tool against a live service (today `tests/unit/pr-reviewers.test.zsh`, which runs `bin/vde-pr-reviewers.zsh` with the real `gh` on real merged pull requests) can go RED for three different reasons. Tell them apart in this order BEFORE any code or expected value is changed:
+
+1. **Access.** Output such as "live case cannot run and VDE_REQUIRE_LIVE_GH is set" or "could not read GitHub" means no token, no network or a missing permission: the service was not judged. Fix the environment. Do not touch the tool or the test.
+2. **The service changed how it reports.** If GitHub or a bot renamed a field, a check, an app slug, or changed the wording a tool matches, the tool misjudges although its logic did not change. Dump the raw data the tool reads and compare it with the facts recorded in the suite header (read on 2026-12-07). With OWNER/NAME, a pull request number N and the head sha SHA from the first command:
+
+   ```
+   gh api repos/OWNER/NAME/pulls/N --jq .head.sha
+   gh api repos/OWNER/NAME/commits/SHA/check-runs --paginate --jq '.check_runs[] | [.name, .status, (.conclusion // "-"), (.started_at // "-"), (.completed_at // "-"), (.app.slug // "-")] | @tsv'
+   gh api repos/OWNER/NAME/issues/N/comments --paginate --jq '.[] | [.user.login, .updated_at, (.body | test("review budget") | tostring)] | @tsv'
+   ```
+
+   Recorded facts: the check runs are named `Sourcery review` and `CodeQL`, owned by the apps `sourcery-ai` and `github-advanced-security`; each row carries a name, status, conclusion, start and end time and an app slug; Sourcery's comments are written by `sourcery-ai[bot]` and its budget notice contains the words "review budget" (a budget-skipped pull request is #849 or #853). If a recorded fact no longer holds, change the tool and the recorded facts together in one pull request, show the dump before and after, and say plainly that GitHub changed.
+3. **The tool is wrong.** Only when the raw data still matches the recorded facts is the tool the suspect. Then the usual rule applies: reproduce it with a test first, then fix it.
+
+Never weaken an expected verdict, add a skip or add a quarantine entry to turn the suite green. Verifying the format first costs a minute and is always allowed.
+
+Why: the expected verdicts are what GitHub reported on 2026-12-07 for merged pull requests, whose heads never change. A RED on them is therefore access, a changed report format, or a defect in the tool, and the first two are the cheapest to rule out. CI runs the suite in its own step with the job token and `VDE_REQUIRE_LIVE_GH=1`, so a change in how GitHub reports fails loudly there instead of passing unseen.
+
+Status: binding rule, pinned by T20 of `tests/unit/pr-reviewers.test.zsh`.
+
 ### Test-first evidence (binding)
 
 This is standard test-driven development (Kent Beck, *Test-Driven Development: By Example*). The tests are written first and run on the current code, and that run must fail (RED). The implementation is then reworked until the same tests pass (GREEN). A test is never weakened or faked to reach GREEN.

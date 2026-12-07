@@ -21,6 +21,11 @@ typeset _ZSH_PURE=${(%):-%x}
 #     run of the expected app exists the verdict says which app owned the same-named run.
 # Sentinels judged: Sourcery (check "Sourcery review", app sourcery-ai) and CodeQL (check "CodeQL", app
 # github-advanced-security).
+# IF tests/unit/pr-reviewers.test.zsh GOES RED, check the format first: GitHub, or a bot, may have changed how checks
+# are reported (a field, a check name, an app slug, the "review budget" wording this tool matches), which would make this
+# tool misjudge with its logic unchanged. Tell access from a changed format from a tool defect, in that order; the raw-data
+# commands are in docs/development/testing.md, subsection "A test that reads a live service goes RED: check the format
+# first (binding)". Only if the raw data still matches the facts recorded in the suite header is this tool the suspect.
 # UNVERIFIED, stated so it is not read as fact: (1) when a check ran more than once on a head, the latest start wins;
 # none of the 59 merged heads read on 2026-12-07 re-ran a sentinel check, so no real data exercises that line;
 # (2) the "pending" verdict (exit 3) needs an open pull request whose check is still running, which a merged one never is.
