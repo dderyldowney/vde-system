@@ -93,10 +93,12 @@ typeset -a HANDOFF_FRAGS=(
     'gh release create <tag> --target main'
     'Starting the next session'
     'Read .gemini/STATE/handoff.md and start #823'
+    'zsh coverage is not measured and nothing is planned for it'
+    'the coverage job was retired in #875'
 )
 typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870')
-typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865')
+typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' 'retired in #875')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -186,6 +188,12 @@ typeset -a STALE_MARKERS=(
     'One pull request is open: #859 (Signet #857, Mandate E wording), awaiting alignment'
     'Mandate E wording (#859, issue #857): merged'
     'Workflow event-type typos (#869, issue #868): merged'
+    # Issue #876: the coverage job was retired in #875 (kcov does not support zsh); no state file says coverage is planned or leaves
+    # the retired job undescribed.
+    'What is still planned (coverage format, SARIF output'
+    'the coverage ratchet)'
+    'PR #743). This state refresh'
+    'is DONE in PR #743; next is'
 )
 
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
