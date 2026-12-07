@@ -124,6 +124,13 @@ jobs:
     name: Sovereign Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Read-only. checks, pull-requests and issues are read by the review-sentinel report suite (the step below); the
+    # token reaches that one suite only.
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+      issues: read
 
     steps:
       - name: Checkout repository
@@ -148,6 +155,17 @@ jobs:
         run: |
           chmod +x tests/run-sovereign-tests.zsh
           ./tests/run-sovereign-tests.zsh
+
+      # The review-sentinel report (issue #854) is proven against real merged pull requests, so its suite needs GitHub.
+      # Under the runner above it has no token and skips; here it gets the job token (read-only) and VDE_REQUIRE_LIVE_GH
+      # turns a missing token or a change in how GitHub reports checks into a failure, never a silent skip. Only this
+      # suite gets the token; tests/unit/pr-reviewers.test.zsh (T18, T19) pins that.
+      - name: Review sentinel report (live GitHub)
+        shell: zsh {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VDE_REQUIRE_LIVE_GH: '1'
+        run: zsh tests/unit/pr-reviewers.test.zsh
 
       # Runs even when the tests failed (if: always()) so a failing run still shows its summary. The summary script exits 2 on a
       # results file it cannot read or that is not a Sovereign file: that turns this step red on purpose, because a run whose

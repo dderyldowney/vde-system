@@ -34,7 +34,14 @@ fi
 test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
 test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
 test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
-test_skip()  { print -P "${YELLOW}[SKIP]${RESET} UNVERIFIED: $1 ($2)"; TESTS_SKIPPED=$(( TESTS_SKIPPED + 1 )); }
+# A live case that cannot run is SKIPPED LOUDLY, unless VDE_REQUIRE_LIVE_GH is set (CI): then it is a failure.
+test_skip() {
+    if [[ -n "${VDE_REQUIRE_LIVE_GH:-}" ]]; then
+        test_fail "$1" "live case cannot run and VDE_REQUIRE_LIVE_GH is set: $2"
+        return
+    fi
+    print -P "${YELLOW}[SKIP]${RESET} UNVERIFIED: $1 ($2)"; TESTS_SKIPPED=$(( TESTS_SKIPPED + 1 ))
+}
 
 # run the tool on the given arguments; sets OUT (stdout and stderr) and RC
 typeset OUT="" RC=0
@@ -111,6 +118,45 @@ if (( LIVE )); then
 else
     test_skip "T16 wrong-app check run" "${LIVE_WHY}"
 fi
+
+# The live cases are only worth something where they RUN. With VDE_REQUIRE_LIVE_GH=1 (set by the CI step for this suite)
+# a live case that cannot reach GitHub FAILS instead of skipping, so a missing token cannot pass silently and a change
+# in how GitHub reports checks cannot go unnoticed. This case runs the suite itself in a clean environment (no token,
+# scratch HOME, the switch on) and demands a failure. VDE_PRR_INNER stops the inner run from recursing.
+if [[ -z "${VDE_PRR_INNER:-}" ]]; then
+    test_start "T17 with VDE_REQUIRE_LIVE_GH=1 and no token the live cases fail instead of skipping"
+    typeset INNER_HOME="$(mktemp -d "${TMPDIR:-/tmp}/vde-prrev-inner-XXXXXX")"
+    OUT="$(env -u GH_TOKEN -u GITHUB_TOKEN HOME="${INNER_HOME}" VDE_REQUIRE_LIVE_GH=1 VDE_PRR_INNER=1 zsh "${0:A}" 2>&1)"; RC=$?
+    rm -rf -- "${INNER_HOME}"
+    # the failure must come from a LIVE case itself (T7), with the reason, not from some unrelated case
+    if (( RC == 1 )) && [[ "${OUT}" == *"[FAIL] T7 #877"* && "${OUT}" == *"VDE_REQUIRE_LIVE_GH is set"* ]]; then test_pass "T17"
+    else test_fail "T17" "exit ${RC}, wanted 1 with '[FAIL] T7 #877' and 'VDE_REQUIRE_LIVE_GH is set'; tail: ${OUT[-300,-1]}"; fi
+fi
+
+# CI wiring: the one step that runs this suite gets the job token and the require-live switch; the general runner step
+# does not get the token (least privilege: only this suite reads GitHub).
+typeset -r CI_WORKFLOW="${ROOT}/.github/workflows/vde-ci.yml"
+# step_text <substring of the run line>: the text of the workflow step whose lines contain it ("- name:" line to the next)
+step_text() {
+    typeset -a lines=("${(@f)$(<"${CI_WORKFLOW}")}")
+    typeset -i hit=0 start=0 end=${#lines} i
+    for (( i = 1; i <= ${#lines}; i++ )); do
+        # a comment that names the suite is not the step that runs it
+        [[ "${lines[i]}" == *"$1"* && ! "${lines[i]}" =~ '^[[:space:]]*#' ]] && { hit=i; break; }
+    done
+    (( hit )) || return 1
+    for (( i = hit; i >= 1; i-- )); do [[ "${lines[i]}" =~ '^[[:space:]]*- name:' ]] && { start=i; break; }; done
+    for (( i = hit + 1; i <= ${#lines}; i++ )); do [[ "${lines[i]}" =~ '^[[:space:]]*- name:' ]] && { end=$(( i - 1 )); break; }; done
+    print -r -- "${(F)lines[start,end]}"
+}
+test_start "T18 the CI step that runs this suite sets GH_TOKEN (the job token) and VDE_REQUIRE_LIVE_GH"
+typeset STEP="$(step_text 'tests/unit/pr-reviewers.test.zsh')"
+if [[ -n "${STEP}" && "${STEP}" == *'GH_TOKEN: ${{ github.token }}'* && "${STEP}" == *"VDE_REQUIRE_LIVE_GH: '1'"* ]]; then test_pass "T18"
+else test_fail "T18" "no step of ${CI_WORKFLOW:t} runs this suite with GH_TOKEN and VDE_REQUIRE_LIVE_GH; step text: ${STEP:-<none>}"; fi
+test_start "T19 the general runner step does not receive GH_TOKEN (the token stays with this one suite)"
+typeset RSTEP="$(step_text './tests/run-sovereign-tests.zsh')"
+if [[ -n "${RSTEP}" && "${RSTEP}" != *GH_TOKEN* ]]; then test_pass "T19"
+else test_fail "T19" "runner step missing or it receives GH_TOKEN: ${RSTEP:-<none>}"; fi
 
 # Clean as you go: the tool's own temporary file is removed on the success path and on the error path.
 if (( LIVE )); then
