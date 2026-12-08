@@ -41,6 +41,8 @@ print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] && exit 0; trap "" TERM; while :; do :; done' > "${FIX}/tests/stubborn.test.zsh"
 # a suite that passes only while calc.zsh still ends with its newline byte (the copy must be restored byte for byte)
 print -r -- '[[ "$(tail -c1 calc.zsh | od -An -tx1)" == " 0a" ]] || { print -r -- "[FAIL] calc.zsh lost its final newline"; exit 1; }' > "${FIX}/tests/eof.test.zsh"
+# a suite that passes unmutated and, once the code is mutated, makes the file read-only (so the harness cannot restore it)
+print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || chmod 444 calc.zsh; exit 0' > "${FIX}/tests/lock.test.zsh"
 # a suite that leaves a marker in its HOME and fails when it finds one: it passes only when each run has a fresh HOME
 cat > "${FIX}/tests/stateful.test.zsh" <<'STF'
 [[ -e "${HOME}/marker" ]] && { print -r -- "[FAIL] state left behind by an earlier run"; exit 1; }
@@ -180,7 +182,7 @@ else test_fail "T15d" "exit ${RC}; json: ${JSONERR:-ok}; record: ${RECTXT:-<none
 rm -f -- "${REC}"
 # the record stays valid JSON whatever the suite printed: control characters in the first FAIL line are replaced
 mkcat ctl.mut "C1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/ctl.test.zsh"
-test_start "T15f a FAIL line with control characters and a backslash still gives valid JSON records"
+test_start "T15f a failure line holding control characters and a backslash still gives valid JSON records"
 run --record "${REC}" --root "${FIX}" "${FIX}/ctl.mut"
 RECTXT="$(<"${REC}" 2>/dev/null)"
 if (( RC == 0 )) && JSONERR="$(jsonl_ok "${REC}")" && [[ "${RECTXT}" == *'"killed_by":"[FAIL] bad'*'chars'* ]]; then test_pass "T15f"
@@ -277,8 +279,12 @@ if (( EUID != 0 )); then
     mkdir -p "${WFIX}/tests"
     cp "${FIX}/calc.zsh" "${WFIX}/calc.zsh"; cp "${FIX}/tests/strong.test.zsh" "${WFIX}/tests/strong.test.zsh"
     chmod 444 "${WFIX}/calc.zsh"
-    expect "T28 a mutation that cannot be written gives no verdict (exit 4), never SURVIVED or KILLED" 4 "could not" -- --root "${WFIX}" "${FIX}/killed.mut"
+    expect "T28 a mutation that cannot be written gives no verdict (exit 4), never SURVIVED or KILLED" 4 "could not write the mutant M1" -- --root "${WFIX}" "${FIX}/killed.mut"
     chmod 644 "${WFIX}/calc.zsh"; rm -rf -- "${WFIX}"
+    # the restore after a run is checked on its own: this suite locks the file only once it is mutated, so the mutant is
+    # written fine and the restore is the write that fails
+    mkcat lock.mut "K1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/lock.test.zsh"
+    expect "T28b a restore that cannot be written gives no verdict (exit 4) and names the restore" 4 "could not restore calc.zsh" -- --root "${FIX}" "${FIX}/lock.mut"
 else
     print -r -- "[SKIP] T28 unwritable mutation: UNVERIFIED when run as root (a read-only file is still writable)"
 fi
