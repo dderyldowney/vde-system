@@ -39,6 +39,10 @@ print -r -- 'zsh calc.zsh 2 3 >/dev/null; exit 0' > "${FIX}/tests/weak.test.zsh"
 print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
 # a suite that passes unmutated and, once mutated, ignores TERM and spins (only a forced kill ends it)
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] && exit 0; trap "" TERM; while :; do :; done' > "${FIX}/tests/stubborn.test.zsh"
+# a suite whose FAIL line carries control characters and a backslash (a JSON string cannot hold them raw)
+cat > "${FIX}/tests/ctl.test.zsh" <<'CTL'
+[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- $'[FAIL] bad\x01ctl\x1fchars\r and a \\ backslash'; exit 1; }
+CTL
 typeset TAB=$'\t'
 mkcat() {  # mkcat <name> <line>...: write a catalogue file in the fixture
     typeset name="$1"; shift
@@ -141,13 +145,72 @@ test_start "T15d --record appends one JSON line per mutant and one summary line 
 typeset REC="${FIX}/rec.jsonl"
 run --record "${REC}" --root "${FIX}" "${FIX}/mixed.mut"
 typeset RECTXT="$(<"${REC}" 2>/dev/null)"
-if (( RC == 1 )) && (( $(print -r -- "${RECTXT}" | wc -l) == 3 )) \
+jsonl_ok() {  # every line of the file parses as JSON (python3 stands in for a parser; the Scavenger's Ban forbids jq)
+    python3 -I -c 'import json, sys
+for line in open(sys.argv[1]):
+    json.loads(line)' "$1" 2>&1
+}
+if (( RC == 1 )) && (( $(print -r -- "${RECTXT}" | wc -l) == 3 )) && JSONERR="$(jsonl_ok "${REC}")" \
     && [[ "${RECTXT}" == *'"id":"M1","verdict":"KILLED"'* && "${RECTXT}" == *'"id":"M2","verdict":"SURVIVED"'* \
        && "${RECTXT}" == *'"seconds":'* && "${RECTXT}" == *'"suite":"tests/strong.test.zsh"'* && "${RECTXT}" == *'"utc":"20'* \
        && "${RECTXT}" == *'"killed_by":"[FAIL] sum is wrong"'* \
        && "${RECTXT}" == *'"type":"summary","killed":1,"tried":2,"survived":1,"stale":0'* ]]; then test_pass "T15d"
-else test_fail "T15d" "exit ${RC}; record: ${RECTXT:-<none>}"; fi
+else test_fail "T15d" "exit ${RC}; json: ${JSONERR:-ok}; record: ${RECTXT:-<none>}"; fi
 rm -f -- "${REC}"
+# the record stays valid JSON whatever the suite printed: control characters in the first FAIL line are replaced
+mkcat ctl.mut "C1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/ctl.test.zsh"
+test_start "T15f a FAIL line with control characters and a backslash still gives valid JSON records"
+run --record "${REC}" --root "${FIX}" "${FIX}/ctl.mut"
+RECTXT="$(<"${REC}" 2>/dev/null)"
+if (( RC == 0 )) && JSONERR="$(jsonl_ok "${REC}")" && [[ "${RECTXT}" == *'"killed_by":"[FAIL] bad'*'chars'* ]]; then test_pass "T15f"
+else test_fail "T15f" "exit ${RC}; json: ${JSONERR:-ok}; record: ${RECTXT:-<none>}"; fi
+rm -f -- "${REC}"
+# a comma-decimal locale must not change the durations: a comma inside the record is invalid JSON. Where de_DE.UTF-8 is not
+# installed a scratch copy is built with localedef (no root needed); with neither the case says UNVERIFIED and does not pass.
+typeset LOCDIR="$(mktemp -d "${TMPDIR:-/tmp}/vde-mut-loc-XXXXXX")" LOCENV=()
+if locale -a 2>/dev/null | grep -qi '^de_DE\.utf-\{0,1\}8$'; then LOCENV=(LC_ALL=de_DE.UTF-8)
+elif [[ -r /usr/share/i18n/locales/de_DE ]] && localedef -i de_DE -c -f UTF-8 "${LOCDIR}/de_DE.UTF-8" >/dev/null 2>&1; then LOCENV=(LOCPATH="${LOCDIR}" LC_ALL=de_DE.UTF-8)
+fi
+if (( ${#LOCENV} )); then
+    test_start "T15g under a comma-decimal locale the durations keep a dot and the records stay valid JSON"
+    EXTRA_ENV=("${LOCENV[@]}")
+    run --record "${REC}" --root "${FIX}" "${FIX}/killed.mut"
+    EXTRA_ENV=()
+    RECTXT="$(<"${REC}" 2>/dev/null)"
+    if (( RC == 0 )) && [[ "${OUT}" != *[0-9],[0-9]s* ]] && JSONERR="$(jsonl_ok "${REC}")"; then test_pass "T15g"
+    else test_fail "T15g" "exit ${RC}; json: ${JSONERR:-ok}; output: ${OUT}"; fi
+    rm -f -- "${REC}"
+else
+    print -r -- "[SKIP] T15g comma-decimal locale: UNVERIFIED on this machine (no de_DE.UTF-8 installed and no locale source to build one)"
+fi
+rm -rf -- "${LOCDIR}"
+# the record file must be writable, and a write that fails mid-run is an error (exit 5), never a silent gap in the data
+expect "T15h a record file that cannot be created is a usage error before anything runs" 2 "record" -- --record "${FIX}/no-such-dir/rec.jsonl" --root "${FIX}" "${FIX}/killed.mut"
+if [[ -w /dev/full ]]; then
+    expect "T15i a record write that fails mid-run exits 5 and says so" 5 "record" "could not be written" -- --record /dev/full --root "${FIX}" "${FIX}/killed.mut"
+else
+    print -r -- "[SKIP] T15i record write failure: UNVERIFIED on this machine (/dev/full is not writable)"
+fi
+# the run record names the tree that was actually tested: HEAD alone does not say so when the work tree is dirty
+typeset SFIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-mut-snap-XXXXXX")"
+mkdir -p "${SFIX}/tests"
+print -r -- 'print -r -- $(( $1 + $2 ))' > "${SFIX}/calc.zsh"
+print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- "[FAIL] sum"; exit 1; }' > "${SFIX}/tests/strong.test.zsh"
+git -C "${SFIX}" init -q && git -C "${SFIX}" add -A \
+    && git -C "${SFIX}" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m fixture
+print -rl -- "N1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/strong.test.zsh" > "${FIX}/snap.mut"
+test_start "T15j the record carries a snapshot digest of the tested tree: the root's tree when clean, another when the work tree is dirty"
+typeset SNAP_CLEAN SNAP_DIRTY HEAD_TREE="$(git -C "${SFIX}" rev-parse 'HEAD^{tree}')"
+run --record "${REC}" --root "${SFIX}" "${FIX}/snap.mut"
+SNAP_CLEAN="${${$(tail -n 1 "${REC}")#*\"snapshot\":\"}%%\"*}"
+rm -f -- "${REC}"
+print -r -- '# dirty' >> "${SFIX}/calc.zsh"
+run --record "${REC}" --root "${SFIX}" "${FIX}/snap.mut"
+SNAP_DIRTY="${${$(tail -n 1 "${REC}")#*\"snapshot\":\"}%%\"*}"
+rm -f -- "${REC}"
+if [[ "${SNAP_CLEAN}" == "${HEAD_TREE}" && -n "${SNAP_DIRTY}" && "${SNAP_DIRTY}" != "${SNAP_CLEAN}" ]]; then test_pass "T15j"
+else test_fail "T15j" "clean snapshot '${SNAP_CLEAN}' (the root's tree is ${HEAD_TREE}); dirty snapshot '${SNAP_DIRTY}'"; fi
+rm -rf -- "${SFIX}"
 
 # --- the harness never touches the tree it judges, and leaves nothing --------------------------------------------
 test_start "T16 the judged tree is byte-identical after every run above"

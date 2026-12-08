@@ -22,8 +22,10 @@ typeset _ZSH_PURE=${(%):-%x}
 #   STALE     FIND is absent or occurs more than once: the catalogue no longer matches the code (an error, never a kill)
 # --check only validates the catalogues and judges STALE; it runs no suite (offline and fast, for the unit gate).
 # Every verdict line carries the seconds the suite took on that mutant, and the summary the seconds of the whole run.
-# --record FILE appends one JSON line per mutant (id, verdict, seconds, suite, file, utc, tree = the git HEAD of the root)
-# and one summary line, so the mutation score and its timing can be kept per run and tracked over time.
+# --record FILE appends one JSON line per mutant (id, verdict, seconds, suite, file, utc, tree = the git HEAD of the root,
+# snapshot = the git tree of the copy that was actually tested, so a dirty root is told apart from its HEAD) and one summary
+# line, so the mutation score and its timing can be kept per run and tracked over time. The file must be writable before
+# anything runs (else exit 2); a write that fails during the run is reported once and the run exits 5.
 # A suite that already FAILS unmutated gives no verdict (exit 4), so a broken suite is never counted as killing anything.
 # The root is copied by `git ls-files` (tracked and untracked-not-ignored files) when it is a git work tree, else whole.
 #
@@ -31,15 +33,28 @@ typeset _ZSH_PURE=${(%):-%x}
 #   exit 1  a mutant survived or is stale
 #   exit 2  usage error
 #   exit 3  malformed catalogue (the message names the file and line)
+#   exit 5  the --record file could not be written during the run (the verdicts above it still stand)
 #   exit 4  a suite fails on the unmutated tree
 # Not yet done (stated, not hidden): this tool is not in the pre-push gate; only the CI job runs it on the catalogues.
 #===============================================================================
 
 zmodload zsh/datetime
 typeset -r SELF_ROOT="${0:A:h:h}"
+# vde_test_fmt1 prints a number with a dot in any locale (a comma would make a record invalid JSON)
+source "${SELF_ROOT}/lib/vde-test-env"
 typeset SCRATCH="" RECORD_FILE=""
-# append one JSON line to the --record file (if one was given)
-record_line() { [[ -n "${RECORD_FILE}" ]] && print -r -- "$1" >> "${RECORD_FILE}"; return 0; }
+typeset -i RECORD_BAD=0
+# append one JSON line to the --record file (if one was given); a failed append is remembered and reported once, and the run
+# then exits 5, so a gap in the tracked data is never silent
+record_line() {
+    [[ -n "${RECORD_FILE}" ]] || return 0
+    print -r -- "$1" >> "${RECORD_FILE}" 2>/dev/null && return 0
+    if (( ! RECORD_BAD )); then
+        RECORD_BAD=1
+        print -r -- "the record file ${RECORD_FILE} could not be written; the data of this run is incomplete" >&2
+    fi
+    return 0
+}
 cleanup() { [[ -n "${SCRATCH}" && -d "${SCRATCH}" ]] && rm -rf -- "${SCRATCH}"; }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT TERM
@@ -88,6 +103,9 @@ main() {
     done
     if (( ${#cats} == 0 )); then usage; return 2; fi
     if [[ ! -d "${root}" ]]; then usage; return 2; fi
+    if [[ -n "${RECORD_FILE}" ]] && ! ( : >> "${RECORD_FILE}" ) 2>/dev/null; then
+        print -r -- "usage: cannot write the record file ${RECORD_FILE}" >&2; return 2
+    fi
     root="${root:A}"
     local cat
     for cat in "${cats[@]}"; do
@@ -163,7 +181,7 @@ main() {
 
     # ---- the scratch copy, and the unmutated baseline of every suite
     SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-mutate-XXXXXX")" || { print -r -- "usage: no temporary directory" >&2; return 2; }
-    local copy="${SCRATCH}/tree"
+    local copy="${SCRATCH}/tree" snapshot=""
     mkdir -p "${copy}"
     if git -C "${root}" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [[ "$(git -C "${root}" rev-parse --show-toplevel)" == "${root}" ]]; then
         git -C "${root}" ls-files -z --cached --others --exclude-standard | (cd "${root}" && tar --null -T - -cf -) | tar -xf - -C "${copy}"
@@ -173,6 +191,10 @@ main() {
         origin_url="$(git -C "${root}" remote get-url origin 2>/dev/null)"
         git -C "${copy}" init -q 2>/dev/null
         [[ -n "${origin_url}" ]] && git -C "${copy}" remote add origin "${origin_url}" 2>/dev/null
+        # HEAD alone does not say what was tested when the root's work tree is dirty: the snapshot is the git tree of the copy
+        # as it is BEFORE any suite runs, taken through a private index so the copy's own index stays untouched (files the
+        # root's .gitignore hides are added too)
+        snapshot="$(export GIT_INDEX_FILE="${SCRATCH}/snapshot.idx"; git -C "${copy}" add -A -f >/dev/null 2>&1 && git -C "${copy}" write-tree 2>/dev/null)"
     else
         (cd "${root}" && tar -cf - .) | tar -xf - -C "${copy}"
     fi
@@ -193,7 +215,7 @@ main() {
         local l=""
         l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"
         l="${l//$'\e'\[[0-9;]#m/}"
-        l="${l//\\/}"; l="${l//\"/\'}"; l="${l//$'\t'/ }"
+        l="${l//\\/}"; l="${l//\"/\'}"; l="${l//[[:cntrl:]]/ }"
         print -r -- "${l[1,160]}"
     }
     for (( i = 1; i <= ${#ids}; i++ )); do
@@ -217,7 +239,7 @@ main() {
     for (( i = 1; i <= ${#ids}; i++ )); do
         if [[ -n "${stale_why[${ids[i]}]-}" ]]; then
             print -r -- "STALE ${ids[i]} (${srcs[i]}): ${stale_why[${ids[i]}]}"; stale=$(( stale + 1 ))
-            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"STALE\",\"seconds\":0,\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
+            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"STALE\",\"seconds\":0,\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
             continue
         fi
         tried=$(( tried + 1 ))
@@ -227,22 +249,23 @@ main() {
         print -rn -- "${mutated}" > "${copy}/${files[i]}"
         run_suite "${suites[i]}"; rc=$?
         print -rn -- "${orig}" > "${copy}/${files[i]}"
-        secs="$(printf '%.1f' $(( EPOCHREALTIME - t0 )))"
+        secs="$(vde_test_fmt1 $(( EPOCHREALTIME - t0 )))"
         if (( rc == 0 )); then
             print -r -- "SURVIVED ${ids[i]} (${srcs[i]}, ${secs}s): ${files[i]} changed, ${suites[i]} still passed"
             survived=$(( survived + 1 ))
-            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"SURVIVED\",\"seconds\":${secs},\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
+            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"SURVIVED\",\"seconds\":${secs},\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
         else
             how="exit ${rc}"; (( rc == 124 || rc == 137 )) && how="timed out after ${timeout_s}s"
             by="$(first_fail)"; [[ -n "${by}" ]] || by="(no FAIL line in the output)"
             print -r -- "KILLED ${ids[i]} (${srcs[i]}, ${secs}s): ${suites[i]} failed (${how}); first failure: ${by}"
             killed=$(( killed + 1 ))
-            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"KILLED\",\"seconds\":${secs},\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"killed_by\":\"${by}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
+            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"KILLED\",\"seconds\":${secs},\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"killed_by\":\"${by}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
         fi
     done
-    secs="$(printf '%.1f' $(( EPOCHREALTIME - run_t0 )))"
+    secs="$(vde_test_fmt1 $(( EPOCHREALTIME - run_t0 )))"
     print -r -- "mutants: ${killed} killed of ${tried} tried, ${survived} survived, ${stale} stale in ${secs}s"
-    record_line "{\"type\":\"summary\",\"killed\":${killed},\"tried\":${tried},\"survived\":${survived},\"stale\":${stale},\"seconds\":${secs},\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
+    record_line "{\"type\":\"summary\",\"killed\":${killed},\"tried\":${tried},\"survived\":${survived},\"stale\":${stale},\"seconds\":${secs},\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
+    (( RECORD_BAD )) && return 5
     (( survived == 0 && stale == 0 )) && return 0
     return 1
 }
