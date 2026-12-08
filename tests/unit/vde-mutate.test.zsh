@@ -39,6 +39,11 @@ print -r -- 'zsh calc.zsh 2 3 >/dev/null; exit 0' > "${FIX}/tests/weak.test.zsh"
 print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
 # a suite that passes unmutated and, once mutated, ignores TERM and spins (only a forced kill ends it)
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] && exit 0; trap "" TERM; while :; do :; done' > "${FIX}/tests/stubborn.test.zsh"
+# a suite that takes about 1.5 seconds each time it runs (unmutated and mutated alike) and checks the answer
+cat > "${FIX}/tests/sleepy.test.zsh" <<'SLP'
+zmodload zsh/zselect; zselect -t 150
+[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- "[FAIL] sum is wrong"; exit 1; }
+SLP
 # a suite whose FAIL line carries control characters and a backslash (a JSON string cannot hold them raw)
 cat > "${FIX}/tests/ctl.test.zsh" <<'CTL'
 [[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- $'[FAIL] bad\x01ctl\x1fchars\r and a \\ backslash'; exit 1; }
@@ -100,6 +105,14 @@ mkcat hang.mut "M5${TAB}calc.zsh${TAB}print -r -- \$(( \$1 + \$2 ))${TAB}while t
 expect "T12 a mutant that makes the suite hang is KILLED by the deadline and says so" 0 "KILLED M5" "timed out" -- --root "${FIX}" "${FIX}/hang.mut"
 # the reported seconds are MEASURED: a run held to a 5 second deadline reports at least 5 (a tool that printed 0.0 would not)
 expect "T12b the seconds are measured: the 5 second deadline shows as 5.x seconds on the verdict" 0 "hang.mut:1, 5." -- --root "${FIX}" "${FIX}/hang.mut"
+# the summary measures the WHOLE run: setup and the baseline run of every suite count, not only the mutant runs. The sleepy suite
+# takes about 1.5 s unmutated and 1.5 s mutated, so a whole run is at least 3 s; a timer started after the baseline reads 1.5 s.
+mkcat sleepy.mut "SL1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/sleepy.test.zsh"
+test_start "T12e the summary seconds include the baseline run (at least 2.9 for two 1.5 second suite runs)"
+run --root "${FIX}" "${FIX}/sleepy.mut"
+typeset SUMSECS="${${OUT##*in }%s}"
+if (( RC == 0 )) && [[ "${SUMSECS}" == <->.<-> ]] && (( SUMSECS >= 2.9 )); then test_pass "T12e"
+else test_fail "T12e" "exit ${RC}; summary seconds '${SUMSECS}'; output: ${OUT}"; fi
 # the deadline: a zero or junk VDE_MUTATE_TIMEOUT must not reach GNU timeout as 0 (0 means NO deadline), and the deadline must
 # end with a forced kill, so a suite that ignores TERM cannot hang the run (Sourcery, PR #882)
 typeset TOLOG="${FIX}/timeout.log"

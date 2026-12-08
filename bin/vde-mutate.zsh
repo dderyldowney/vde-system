@@ -181,6 +181,10 @@ main() {
 
     # ---- the scratch copy, and the unmutated baseline of every suite
     SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-mutate-XXXXXX")" || { print -r -- "usage: no temporary directory" >&2; return 2; }
+    # durations come from a monotonic clock (vde_test_now): $EPOCHREALTIME follows the wall clock, and the run is timed from
+    # here so the copy and every baseline count
+    local run_t0
+    run_t0="$(vde_test_now)"
     local copy="${SCRATCH}/tree" snapshot=""
     mkdir -p "${copy}"
     if git -C "${root}" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [[ "$(git -C "${root}" rev-parse --show-toplevel)" == "${root}" ]]; then
@@ -233,7 +237,7 @@ main() {
     done
 
     # ---- judge each mutant on the copy, restoring the file after every one
-    local orig mutated how by t0 secs run_t0=${EPOCHREALTIME} utc tree
+    local orig mutated how by t0 secs utc tree
     utc="$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' "${EPOCHSECONDS}")"
     tree="$(git -C "${root}" rev-parse HEAD 2>/dev/null)"; tree="${tree:-none}"
     for (( i = 1; i <= ${#ids}; i++ )); do
@@ -245,11 +249,11 @@ main() {
         tried=$(( tried + 1 ))
         orig="$(slurp "${copy}/${files[i]}")"
         mutated="${orig/"${finds[i]}"/"${repls[i]}"}"
-        t0=${EPOCHREALTIME}
+        t0="$(vde_test_now)"
         print -rn -- "${mutated}" > "${copy}/${files[i]}"
         run_suite "${suites[i]}"; rc=$?
         print -rn -- "${orig}" > "${copy}/${files[i]}"
-        secs="$(vde_test_fmt1 $(( EPOCHREALTIME - t0 )))"
+        secs="$(vde_test_fmt1 $(( $(vde_test_now) - t0 )))"
         if (( rc == 0 )); then
             print -r -- "SURVIVED ${ids[i]} (${srcs[i]}, ${secs}s): ${files[i]} changed, ${suites[i]} still passed"
             survived=$(( survived + 1 ))
@@ -262,7 +266,7 @@ main() {
             record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"KILLED\",\"seconds\":${secs},\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"killed_by\":\"${by}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
         fi
     done
-    secs="$(vde_test_fmt1 $(( EPOCHREALTIME - run_t0 )))"
+    secs="$(vde_test_fmt1 $(( $(vde_test_now) - run_t0 )))"
     print -r -- "mutants: ${killed} killed of ${tried} tried, ${survived} survived, ${stale} stale in ${secs}s"
     record_line "{\"type\":\"summary\",\"killed\":${killed},\"tried\":${tried},\"survived\":${survived},\"stale\":${stale},\"seconds\":${secs},\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
     (( RECORD_BAD )) && return 5
