@@ -335,6 +335,26 @@ typeset STEP="${(F)CI_LINES[STEP_START,STEP_END]}"
 if (( HIT )) && [[ "${STEP}" == *'GH_TOKEN: ${{ github.token }}'* && "${STEP}" == *"VDE_REQUIRE_LIVE_GH: '1'"* ]]; then test_pass "T19"
 else test_fail "T19" "no workflow step has the run line 'zsh bin/vde-mutate.zsh tests/mutations/*.mut' with GH_TOKEN and VDE_REQUIRE_LIVE_GH; step text: ${STEP:-<none>}"; fi
 
+# The mutation run is long (each harness mutant runs a whole unit suite: 34 mutants took more than 11 minutes in CI and
+# pushed the Sovereign Tests job past its 20 minute limit), so it has a job of its own with room, and the summary job both
+# waits for it and treats a cancelled job as a failure (a cancelled job used to leave the summary green).
+test_start "T19b the mutation step has its own job (30 minute limit), and the CI Summary needs it and fails on a cancelled job"
+typeset JOB_ID="" JOB_TEXT="" SUM_TEXT=""
+typeset -i JS=0 JE=${#CI_LINES} SS=0 SE=${#CI_LINES}
+if (( HIT )); then
+    for (( I = HIT; I >= 1; I-- )); do [[ "${CI_LINES[I]}" =~ '^  ([a-z][a-z0-9-]*):[[:space:]]*$' ]] && { JOB_ID="${match[1]}"; JS=I; break; }; done
+    for (( I = HIT + 1; I <= ${#CI_LINES}; I++ )); do [[ "${CI_LINES[I]}" =~ '^  [a-z][a-z0-9-]*:[[:space:]]*$' ]] && { JE=$(( I - 1 )); break; }; done
+    (( JS )) && JOB_TEXT="${(F)CI_LINES[JS,JE]}"
+fi
+for (( I = 1; I <= ${#CI_LINES}; I++ )); do
+    if [[ "${CI_LINES[I]}" == '  summary:' ]]; then SS=I; fi
+done
+(( SS )) && SUM_TEXT="${(F)CI_LINES[SS,SE]}"
+typeset SUM_NEEDS="$(print -r -- "${SUM_TEXT}" | grep -E '^    needs:')"
+if [[ -n "${JOB_ID}" && "${JOB_ID}" != sovereign-tests && "${JOB_TEXT}" == *$'\n    timeout-minutes: 30\n'* \
+      && "${SUM_NEEDS}" == *"${JOB_ID}"* && "${SUM_TEXT}" == *'"$MUTATION_RESULT" == "cancelled"'* ]]; then test_pass "T19b"
+else test_fail "T19b" "job '${JOB_ID:-<none>}' (must not be sovereign-tests), 30 minute limit present: $([[ "${JOB_TEXT}" == *$'\n    timeout-minutes: 30\n'* ]] && print yes || print no); summary needs: '${SUM_NEEDS}'; summary fails on a cancelled mutation job: $([[ "${SUM_TEXT}" == *'"$MUTATION_RESULT" == "cancelled"'* ]] && print yes || print no)"; fi
+
 # Documentation (offline, always runs): the rule, the catalogue format and how to read a result must exist where an agent
 # looks: the Testing Policy (single source of truth), the rules file every agent reads, and the scripts reference.
 test_start "T22 the mutation rule is documented: the policy subsection, the rules bullet and the scripts row"

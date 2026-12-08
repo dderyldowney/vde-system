@@ -26,3 +26,5 @@ VM-COPY-RACE-UNCHECKED	bin/vde-mutate.zsh	if (( $(count_in "${orig}" "${finds[i]
 VM-RESTORE-STRIPS-NEWLINE	bin/vde-mutate.zsh	REPLY="${REPLY%x}"	REPLY="${REPLY%x}"; REPLY="${REPLY%$'\n'}"	tests/unit/vde-mutate.test.zsh
 VM-WRITE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not write the mutant ${ids[i]} into the copy of ${files[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
 VM-RESTORE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not restore ${files[i]} in the copy after ${ids[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
+VM-MUTATION-JOB-NOT-AWAITED	.github/workflows/vde-ci.yml	needs: [lint, sovereign-tests, mutation-checks, image-build]	needs: [lint, sovereign-tests, image-build]	tests/unit/vde-mutate.test.zsh
+VM-CANCELLED-MUTATION-IGNORED	.github/workflows/vde-ci.yml	[[ "$MUTATION_RESULT" == "failure" || "$MUTATION_RESULT" == "cancelled" ]]	[[ "$MUTATION_RESULT" == "failure" ]]	tests/unit/vde-mutate.test.zsh
