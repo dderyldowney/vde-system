@@ -1,0 +1,182 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Unit Tests: bin/vde-mutate.zsh (issue #879, first target list #781). The harness applies small named defects
+# (mutants) to a scratch COPY of a tree, runs the suite named for each mutant, and fails when a mutant survives (the
+# suite still passes, so the guard it names does not guard). These cases run the REAL harness on a small fixture tree
+# whose behaviour is known by construction, and `--check` on the REAL catalogue in tests/mutations/.
+#   exit 0 every mutant killed; 1 a mutant survived or is stale; 2 usage error; 3 malformed catalogue; 4 a suite fails
+#   unmutated (no verdict is possible).
+
+typeset -r ROOT="${0:A:h:h:h}"
+typeset -r TOOL="${ROOT}/bin/vde-mutate.zsh"
+typeset TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+
+# --- the fixture: a tree whose answers are known ------------------------------------------------------------------
+typeset FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-mut-fix-XXXXXX")"
+trap 'rm -rf -- "${FIX}"' EXIT
+mkdir -p "${FIX}/tests"
+print -r -- 'print -r -- $(( $1 + $2 ))' > "${FIX}/calc.zsh"
+# a suite that can fail: it checks the answer
+print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- "[FAIL] sum is wrong"; exit 1; }' > "${FIX}/tests/strong.test.zsh"
+# a suite that passes only under an isolated HOME: the harness must not hand it the caller's real home
+print -r -- '[[ -n "${VDE_FIX_CALLER_HOME-}" && "${HOME}" != "${VDE_FIX_CALLER_HOME}" && -d "${HOME}" && "${TMPDIR:-}" != "${VDE_FIX_CALLER_TMP}" ]] || { print -r -- "[FAIL] not isolated"; exit 1; }; [[ "$(zsh calc.zsh 2 3)" == 5 ]] || exit 1' > "${FIX}/tests/isolated.test.zsh"
+# a suite that cannot fail: it runs the code and checks nothing
+print -r -- 'zsh calc.zsh 2 3 >/dev/null; exit 0' > "${FIX}/tests/weak.test.zsh"
+# a suite that already fails unmutated
+print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
+typeset TAB=$'\t'
+mkcat() {  # mkcat <name> <line>...: write a catalogue file in the fixture
+    typeset name="$1"; shift
+    print -rl -- "$@" > "${FIX}/${name}"
+}
+# run the tool; sets OUT (stdout and stderr) and RC
+typeset OUT="" RC=0
+run() { OUT="$(env VDE_MUTATE_TIMEOUT=5 VDE_FIX_CALLER_HOME="${HOME}" VDE_FIX_CALLER_TMP="${TMPDIR:-}" zsh "${TOOL}" "$@" 2>&1)"; RC=$?; }
+# expect <id> <rc> <fragment>... -- <tool args...>
+expect() {
+    typeset id="$1" want="$2" frag; shift 2
+    typeset -a frags=()
+    while [[ "$1" != "--" ]]; do frags+=("$1"); shift; done
+    shift
+    test_start "${id}"
+    run "$@"
+    if (( RC != want )); then test_fail "${id}" "exit ${RC}, wanted ${want}; output: ${OUT}"; return; fi
+    for frag in "${frags[@]}"; do
+        [[ "${OUT}" == *"${frag}"* ]] || { test_fail "${id}" "output lacks '${frag}': ${OUT}"; return; }
+    done
+    test_pass "${id}"
+}
+typeset BEFORE="$(cd "${FIX}" && cat calc.zsh tests/*.zsh | cksum)"
+
+# --- usage and catalogue errors -----------------------------------------------------------------------------------
+expect "T1 no argument is a usage error" 2 "usage" --
+expect "T2 an unknown option is a usage error" 2 "usage" -- --nope x
+expect "T3 a missing catalogue file is a usage error" 2 "usage" -- --root "${FIX}" "${FIX}/absent.mut"
+mkcat bad-fields.mut "M1${TAB}calc.zsh${TAB}+"
+expect "T4 a line with the wrong number of fields is a malformed catalogue (names the line)" 3 "bad-fields.mut" "line 1" -- --root "${FIX}" "${FIX}/bad-fields.mut"
+mkcat bad-suite.mut "M1${TAB}calc.zsh${TAB}+${TAB}-${TAB}../outside.test.zsh"
+expect "T5 a suite path that leaves the tree is a malformed catalogue" 3 "line 1" -- --root "${FIX}" "${FIX}/bad-suite.mut"
+mkcat dup-id.mut "M1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/strong.test.zsh" "M1${TAB}calc.zsh${TAB}+${TAB}*${TAB}tests/strong.test.zsh"
+expect "T6 a repeated mutant id is a malformed catalogue" 3 "M1" "line 2" -- --root "${FIX}" "${FIX}/dup-id.mut"
+
+# --- verdicts -----------------------------------------------------------------------------------------------------
+mkcat killed.mut "# a comment and a blank line are ignored" "" "M1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/strong.test.zsh"
+expect "T7 a mutant the suite notices is KILLED: exit 0 and the count says so" 0 "KILLED M1" "1 killed of 1 tried" -- --root "${FIX}" "${FIX}/killed.mut"
+# kill evidence: the first line the suite printed with FAIL in it names WHY it died, so a kill by an artifact shows
+expect "T7b a kill names the first failing line of the suite" 0 "KILLED M1" "first failure: [FAIL] sum is wrong" -- --root "${FIX}" "${FIX}/killed.mut"
+mkcat nofail.mut "M8${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/isolated.test.zsh"
+expect "T7c the suites run under a scratch HOME and TMPDIR, never the caller's (a suite that needs that passes unmutated)" 0 "KILLED M8" -- --root "${FIX}" "${FIX}/nofail.mut"
+mkcat survivor.mut "M2${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/weak.test.zsh"
+expect "T8 a mutant the suite does not notice SURVIVES: exit 1 and it is named" 1 "SURVIVED M2" "1 survived" "0 killed of 1 tried" -- --root "${FIX}" "${FIX}/survivor.mut"
+mkcat stale.mut "M3${TAB}calc.zsh${TAB}no such text${TAB}x${TAB}tests/strong.test.zsh"
+expect "T9 a mutant whose text is not in the file is STALE (an error, never a kill)" 1 "STALE M3" "not found" "1 stale" -- --root "${FIX}" "${FIX}/stale.mut"
+mkcat ambiguous.mut "M4${TAB}calc.zsh${TAB}-${TAB}+${TAB}tests/strong.test.zsh"
+expect "T10 a mutant whose text occurs more than once is STALE (ambiguous)" 1 "STALE M4" "3 times" -- --root "${FIX}" "${FIX}/ambiguous.mut"
+mkcat mixed.mut "M1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/strong.test.zsh" "M2${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/weak.test.zsh"
+expect "T11 one survivor among kills still fails and counts both" 1 "KILLED M1" "SURVIVED M2" "1 killed of 2 tried" -- --root "${FIX}" "${FIX}/mixed.mut"
+mkcat hang.mut "M5${TAB}calc.zsh${TAB}print -r -- \$(( \$1 + \$2 ))${TAB}while true; do :; done${TAB}tests/strong.test.zsh"
+expect "T12 a mutant that makes the suite hang is KILLED by the deadline and says so" 0 "KILLED M5" "timed out" -- --root "${FIX}" "${FIX}/hang.mut"
+# the reported seconds are MEASURED: a run held to a 5 second deadline reports at least 5 (a tool that printed 0.0 would not)
+expect "T12b the seconds are measured: the 5 second deadline shows as 5.x seconds on the verdict" 0 "hang.mut:1, 5." -- --root "${FIX}" "${FIX}/hang.mut"
+mkcat broken.mut "M6${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/broken.test.zsh"
+expect "T13 a suite that fails unmutated gives no verdict (exit 4), never a false kill" 4 "tests/broken.test.zsh" "unmutated" -- --root "${FIX}" "${FIX}/broken.mut"
+expect "T14 --check reports a stale mutant without running any suite" 1 "STALE M3" -- --check --root "${FIX}" "${FIX}/stale.mut"
+expect "T15 --check on a sound catalogue exits 0 without running a suite" 0 "M1" -- --check --root "${FIX}" "${FIX}/killed.mut"
+# the scratch copy is restored after every mutant: an EQUIVALENT mutant (it changes the text, not the answer) after a killed
+# one must SURVIVE; if the first mutant stayed in the copy, the second would be judged on the broken code and "die"
+mkcat restore.mut "M1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/strong.test.zsh" "M7${TAB}calc.zsh${TAB}\$1 + \$2${TAB}\$1 + \$2 + 0${TAB}tests/strong.test.zsh"
+expect "T15b the copy is restored between mutants (an equivalent mutant after a kill SURVIVES)" 1 "KILLED M1" "SURVIVED M7" "1 killed of 2 tried" -- --root "${FIX}" "${FIX}/restore.mut"
+# the copy of a git work tree carries the root's origin remote (a suite may derive the repository from it)
+typeset GFIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-mut-git-XXXXXX")"
+mkdir -p "${GFIX}/tests"
+print -r -- 'print -r -- $(( $1 + $2 ))' > "${GFIX}/calc.zsh"
+print -r -- '[[ "$(git remote get-url origin 2>/dev/null)" == https://github.com/example/fixture.git ]] || exit 1; [[ "$(zsh calc.zsh 2 3)" == 5 ]] || exit 1' > "${GFIX}/tests/origin.test.zsh"
+git -C "${GFIX}" init -q && git -C "${GFIX}" remote add origin https://github.com/example/fixture.git
+print -rl -- "G1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/origin.test.zsh" > "${GFIX}/g.mut"
+expect "T15e a git root's origin remote is present in the scratch copy (the suite passes unmutated, the mutant is killed)" 0 "KILLED G1" -- --root "${GFIX}" "${GFIX}/g.mut"
+rm -rf -- "${GFIX}"
+# timing: every verdict says how long the suite took on it, and the summary says the whole run
+expect "T15c every verdict and the summary carry a duration in seconds" 0 "KILLED M1 (killed.mut:3, " "s):" "mutants: 1 killed of 1 tried" "in " -- --root "${FIX}" "${FIX}/killed.mut"
+test_start "T15d --record appends one JSON line per mutant and one summary line (id, verdict, seconds, suite, time, tree)"
+typeset REC="${FIX}/rec.jsonl"
+run --record "${REC}" --root "${FIX}" "${FIX}/mixed.mut"
+typeset RECTXT="$(<"${REC}" 2>/dev/null)"
+if (( RC == 1 )) && (( $(print -r -- "${RECTXT}" | wc -l) == 3 )) \
+    && [[ "${RECTXT}" == *'"id":"M1","verdict":"KILLED"'* && "${RECTXT}" == *'"id":"M2","verdict":"SURVIVED"'* \
+       && "${RECTXT}" == *'"seconds":'* && "${RECTXT}" == *'"suite":"tests/strong.test.zsh"'* && "${RECTXT}" == *'"utc":"20'* \
+       && "${RECTXT}" == *'"killed_by":"[FAIL] sum is wrong"'* \
+       && "${RECTXT}" == *'"type":"summary","killed":1,"tried":2,"survived":1,"stale":0'* ]]; then test_pass "T15d"
+else test_fail "T15d" "exit ${RC}; record: ${RECTXT:-<none>}"; fi
+rm -f -- "${REC}"
+
+# --- the harness never touches the tree it judges, and leaves nothing --------------------------------------------
+test_start "T16 the judged tree is byte-identical after every run above"
+typeset AFTER="$(cd "${FIX}" && cat calc.zsh tests/*.zsh | cksum)"
+if [[ "${AFTER}" == "${BEFORE}" ]]; then test_pass "T16"; else test_fail "T16" "the fixture changed: ${BEFORE} -> ${AFTER}"; fi
+test_start "T17 the harness leaves nothing in its TMPDIR (a kill run and an error run)"
+typeset LEAK="$(mktemp -d "${TMPDIR:-/tmp}/vde-mut-leak-XXXXXX")"
+TMPDIR="${LEAK}" VDE_MUTATE_TIMEOUT=5 zsh "${TOOL}" --root "${FIX}" "${FIX}/killed.mut" >/dev/null 2>&1
+TMPDIR="${LEAK}" VDE_MUTATE_TIMEOUT=5 zsh "${TOOL}" --root "${FIX}" "${FIX}/broken.mut" >/dev/null 2>&1
+typeset -a LEFT=("${LEAK}"/*(N) "${LEAK}"/.[^.]*(N))
+if (( ${#LEFT} == 0 )); then test_pass "T17"; else test_fail "T17" "left behind: ${(j: :)LEFT:t}"; fi
+rm -rf -- "${LEAK}"
+
+# --- the real catalogue and the CI wiring (offline) ---------------------------------------------------------------
+# vde-mutate.mut (the harness's mutants of ITSELF) is left out on purpose: inside a mutated copy its own entry is stale by
+# construction, so judging it here would make every harness mutant "die" of that artifact instead of a real test. The CI
+# step judges it on the real tree, where a stale entry is an error.
+test_start "T18 every real catalogue in tests/mutations/ applies cleanly to the real tree (no stale mutant)"
+typeset -a CATS=("${ROOT}"/tests/mutations/*.mut(N))
+CATS=("${(@)CATS:#*/vde-mutate.mut}")
+if (( ${#CATS} == 0 )); then test_fail "T18" "no catalogue found in tests/mutations/"
+else
+    run --check "${CATS[@]}"
+    if (( RC == 0 )); then test_pass "T18"; else test_fail "T18" "exit ${RC}: ${OUT}"; fi
+fi
+test_start "T19 the CI job runs the harness on the catalogues with the live token and the require-live switch"
+typeset -r CI_WORKFLOW="${ROOT}/.github/workflows/vde-ci.yml"
+typeset -a CI_LINES=("${(@f)$(<"${CI_WORKFLOW}")}")
+typeset -i HIT=0 STEP_START=0 STEP_END=${#CI_LINES} I
+for (( I = 1; I <= ${#CI_LINES}; I++ )); do
+    [[ "${CI_LINES[I]}" =~ '^[[:space:]]*run:[[:space:]]+zsh bin/vde-mutate\.zsh tests/mutations/\*\.mut[[:space:]]*$' ]] && { HIT=I; break; }
+done
+if (( HIT )); then
+    for (( I = HIT; I >= 1; I-- )); do [[ "${CI_LINES[I]}" =~ '^[[:space:]]*- name:' ]] && { STEP_START=I; break; }; done
+    for (( I = HIT + 1; I <= ${#CI_LINES}; I++ )); do [[ "${CI_LINES[I]}" =~ '^[[:space:]]*- name:' ]] && { STEP_END=$(( I - 1 )); break; }; done
+fi
+typeset STEP="${(F)CI_LINES[STEP_START,STEP_END]}"
+if (( HIT )) && [[ "${STEP}" == *'GH_TOKEN: ${{ github.token }}'* && "${STEP}" == *"VDE_REQUIRE_LIVE_GH: '1'"* ]]; then test_pass "T19"
+else test_fail "T19" "no workflow step has the run line 'zsh bin/vde-mutate.zsh tests/mutations/*.mut' with GH_TOKEN and VDE_REQUIRE_LIVE_GH; step text: ${STEP:-<none>}"; fi
+
+# Documentation (offline, always runs): the rule, the catalogue format and how to read a result must exist where an agent
+# looks: the Testing Policy (single source of truth), the rules file every agent reads, and the scripts reference.
+test_start "T22 the mutation rule is documented: the policy subsection, the rules bullet and the scripts row"
+typeset DOCBAD22=""
+typeset POLICY="${ROOT}/docs/development/testing.md"
+for frag in '### Mutation checks (binding)' 'tests/mutations/' 'bin/vde-mutate.zsh' 'SURVIVED' 'STALE' '--record' 'first failure' \
+            'equivalent mutant' 'kill that names the wrong test'; do
+    [[ "$(<"${POLICY}")" == *"${frag}"* ]] || DOCBAD22+="testing.md lacks '${frag}'; "
+done
+[[ -n "$(grep -E '^- \*\*A guard is proven by a mutation, and the harness runs it\.\*\*' "${ROOT}/.gemini/RULES/testing.md")" ]] \
+    || DOCBAD22+="RULES/testing.md lacks the bullet 'A guard is proven by a mutation, and the harness runs it.'; "
+[[ -n "$(grep -E '^\| `vde-mutate\.zsh` \|' "${ROOT}/docs/reference/scripts.md")" ]] || DOCBAD22+="scripts.md has no vde-mutate.zsh row; "
+[[ -z "$(grep -E 'Mutation checks for the gate and the tooling \| Not yet in the tooling' "${POLICY}")" ]] || DOCBAD22+="testing.md still says mutation checks are not yet in the tooling; "
+if [[ -z "${DOCBAD22}" ]]; then test_pass "T22"; else test_fail "T22" "${DOCBAD22}"; fi
+
+print -r -- ""
+print -r -- "vde-mutate: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
+(( TESTS_FAILED == 0 )) || exit 1
+exit 0

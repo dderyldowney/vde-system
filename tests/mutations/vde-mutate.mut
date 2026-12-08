@@ -1,0 +1,17 @@
+# Mutants for bin/vde-mutate.zsh itself (issue #879), judged by its own suite: the harness is held to its own rule.
+# @forge (Governance Sentinel)
+VM-EXIT-IGNORES-STALE	bin/vde-mutate.zsh	(( survived == 0 && stale == 0 )) && return 0	(( survived == 0 )) && return 0	tests/unit/vde-mutate.test.zsh
+VM-STALE-NOT-FOUND-MISSED	bin/vde-mutate.zsh	if (( n == 0 )); then stale_why	if (( n < 0 )); then stale_why	tests/unit/vde-mutate.test.zsh
+VM-STALE-AMBIGUOUS-MISSED	bin/vde-mutate.zsh	elif (( n > 1 )); then	elif (( n > 3 )); then	tests/unit/vde-mutate.test.zsh
+VM-BASELINE-IGNORED	bin/vde-mutate.zsh	if (( rc != 0 )); then	if (( rc < 0 )); then	tests/unit/vde-mutate.test.zsh
+VM-SURVIVOR-COUNTED-KILLED	bin/vde-mutate.zsh	if (( rc == 0 )); then	if (( rc >= 0 )); then	tests/unit/vde-mutate.test.zsh
+VM-FILE-NOT-RESTORED	bin/vde-mutate.zsh	        print -rn -- "${orig}" > "${copy}/${files[i]}"	        : "${orig}"	tests/unit/vde-mutate.test.zsh
+VM-DEADLINE-REMOVED	bin/vde-mutate.zsh	timeout "${timeout_s}" zsh "$1"	zsh "$1"	tests/unit/vde-mutate.test.zsh
+VM-ROOT-EDITED-IN-PLACE	bin/vde-mutate.zsh	print -rn -- "${mutated}" > "${copy}/${files[i]}"	print -rn -- "${mutated}" > "${root}/${files[i]}"	tests/unit/vde-mutate.test.zsh
+VM-HOME-NOT-ISOLATED	bin/vde-mutate.zsh	env HOME="${SCRATCH}/home" TMPDIR="${SCRATCH}/tmp" timeout	env timeout	tests/unit/vde-mutate.test.zsh
+VM-KILL-EVIDENCE-DROPPED	bin/vde-mutate.zsh	l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"	l=""	tests/unit/vde-mutate.test.zsh
+VM-ORIGIN-NOT-KEPT	bin/vde-mutate.zsh	git -C "${copy}" remote add origin "${origin_url}" 2>/dev/null	:	tests/unit/vde-mutate.test.zsh
+VM-RECORD-DROPPED	bin/vde-mutate.zsh	record_line() { [[ -n "${RECORD_FILE}" ]] && print -r -- "$1" >> "${RECORD_FILE}"; return 0; }	record_line() { return 0; }	tests/unit/vde-mutate.test.zsh
+VM-TIMING-ALWAYS-ZERO	bin/vde-mutate.zsh	secs="$(printf '%.1f' $(( EPOCHREALTIME - t0 )))"	secs="0.0"	tests/unit/vde-mutate.test.zsh
+VM-DOC-HEADING-RENAMED	docs/development/testing.md	### Mutation checks (binding)	### Mutation notes	tests/unit/vde-mutate.test.zsh
+VM-RULES-BULLET-RENAMED	.gemini/RULES/testing.md	- **A guard is proven by a mutation, and the harness runs it.**	- **Other.**	tests/unit/vde-mutate.test.zsh

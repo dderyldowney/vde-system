@@ -1,0 +1,246 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+#===============================================================================
+# vde-mutate.zsh - Mutation checks: prove a suite notices a defect (issue #879, first target list #781)
+#
+#   vde-mutate.zsh [--check] [--record FILE] [--root DIR] CATALOGUE...
+#
+# A catalogue is a text file of mutants, one per line, five TAB-separated fields:
+#   ID  FILE  FIND  REPLACE  SUITE
+# FILE and SUITE are paths relative to the root; FIND must occur EXACTLY once in FILE; the mutant replaces that one
+# occurrence with REPLACE (literal text, no regular expression; single line, so no tab or newline inside a field). Blank
+# lines and lines starting with # are ignored. SUITE is a zsh test suite that must pass on the unmutated tree.
+#
+# For each mutant the tool works on a scratch COPY of the root (the root itself is never edited), runs SUITE on the
+# mutated copy under a deadline (VDE_MUTATE_TIMEOUT seconds, default 300; a suite that hangs is killed and counts as
+# a kill), and judges it:
+#   KILLED    the suite failed: it notices this defect
+#   SURVIVED  the suite still passed: the guard it names does not guard (a defect in the test, to fix)
+#   STALE     FIND is absent or occurs more than once: the catalogue no longer matches the code (an error, never a kill)
+# --check only validates the catalogues and judges STALE; it runs no suite (offline and fast, for the unit gate).
+# Every verdict line carries the seconds the suite took on that mutant, and the summary the seconds of the whole run.
+# --record FILE appends one JSON line per mutant (id, verdict, seconds, suite, file, utc, tree = the git HEAD of the root)
+# and one summary line, so the mutation score and its timing can be kept per run and tracked over time.
+# A suite that already FAILS unmutated gives no verdict (exit 4), so a broken suite is never counted as killing anything.
+# The root is copied by `git ls-files` (tracked and untracked-not-ignored files) when it is a git work tree, else whole.
+#
+#   exit 0  every mutant killed (or, with --check, every mutant applies)
+#   exit 1  a mutant survived or is stale
+#   exit 2  usage error
+#   exit 3  malformed catalogue (the message names the file and line)
+#   exit 4  a suite fails on the unmutated tree
+# Not yet done (stated, not hidden): this tool is not in the pre-push gate; only the CI job runs it on the catalogues.
+#===============================================================================
+
+zmodload zsh/datetime
+typeset -r SELF_ROOT="${0:A:h:h}"
+typeset SCRATCH="" RECORD_FILE=""
+# append one JSON line to the --record file (if one was given)
+record_line() { [[ -n "${RECORD_FILE}" ]] && print -r -- "$1" >> "${RECORD_FILE}"; return 0; }
+cleanup() { [[ -n "${SCRATCH}" && -d "${SCRATCH}" ]] && rm -rf -- "${SCRATCH}"; }
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT TERM
+
+usage() {
+    print -r -- "usage: vde-mutate.zsh [--check] [--record FILE] [--root DIR] CATALOGUE..." >&2
+}
+
+# count occurrences of a literal text in a string
+count_in() {
+    local text="$1" find="$2" rest n=0
+    rest="${text}"
+    while [[ "${rest}" == *"${find}"* ]]; do
+        n=$(( n + 1 ))
+        rest="${rest#*"${find}"}"
+    done
+    print -r -- "${n}"
+}
+
+# read a whole file keeping trailing newlines exactly
+slurp() {
+    local out
+    out="$(<"$1"; print -rn x)"
+    print -rn -- "${out%x}"
+}
+
+main() {
+    emulate -L zsh
+    setopt localoptions
+
+    local check=0 root="${SELF_ROOT}" arg
+    local -a cats=()
+    while (( $# )); do
+        arg="$1"; shift
+        case "${arg}" in
+            --check) check=1 ;;
+            --record)
+                if (( ! $# )); then usage; return 2; fi
+                RECORD_FILE="$1"; shift ;;
+            --root)
+                if (( ! $# )); then usage; return 2; fi
+                root="$1"; shift ;;
+            -*) usage; return 2 ;;
+            *)  cats+=("${arg}") ;;
+        esac
+    done
+    if (( ${#cats} == 0 )); then usage; return 2; fi
+    if [[ ! -d "${root}" ]]; then usage; return 2; fi
+    root="${root:A}"
+    local cat
+    for cat in "${cats[@]}"; do
+        if [[ ! -r "${cat}" || -d "${cat}" ]]; then print -r -- "usage: cannot read catalogue ${cat}" >&2; return 2; fi
+    done
+
+    # ---- parse every catalogue first: a malformed one stops before anything runs
+    local -a ids=() files=() finds=() repls=() suites=() srcs=()
+    local line f_id f_file f_find f_repl f_suite lineno p seen_ids=" "
+    local -a fields
+    for cat in "${cats[@]}"; do
+        lineno=0
+        while IFS= read -r line || [[ -n "${line}" ]]; do
+            lineno=$(( lineno + 1 ))
+            [[ -z "${line}" || "${line}" == \#* ]] && continue
+            fields=("${(@ps:\t:)line}")
+            if (( ${#fields} != 5 )); then
+                print -r -- "malformed catalogue ${cat:t}: line ${lineno}: want 5 tab-separated fields (ID FILE FIND REPLACE SUITE), found ${#fields}" >&2
+                return 3
+            fi
+            f_id="${fields[1]}" f_file="${fields[2]}" f_find="${fields[3]}" f_repl="${fields[4]}" f_suite="${fields[5]}"
+            if [[ ! "${f_id}" =~ '^[A-Za-z0-9._-]+$' ]]; then
+                print -r -- "malformed catalogue ${cat:t}: line ${lineno}: the id '${f_id}' is not letters, digits, . _ -" >&2; return 3
+            fi
+            if [[ "${seen_ids}" == *" ${f_id} "* ]]; then
+                print -r -- "malformed catalogue ${cat:t}: line ${lineno}: the id ${f_id} is repeated" >&2; return 3
+            fi
+            seen_ids+="${f_id} "
+            for p in "${f_file}" "${f_suite}"; do
+                if [[ ! "${p}" =~ '^[A-Za-z0-9._/-]+$' || "${p}" == /* || "${p}" == *..* ]]; then
+                    print -r -- "malformed catalogue ${cat:t}: line ${lineno}: the path '${p}' must be relative, inside the tree, letters digits . _ - /" >&2
+                    return 3
+                fi
+            done
+            if [[ -z "${f_find}" ]]; then
+                print -r -- "malformed catalogue ${cat:t}: line ${lineno}: FIND is empty" >&2; return 3
+            fi
+            if [[ "${f_find}" == "${f_repl}" ]]; then
+                print -r -- "malformed catalogue ${cat:t}: line ${lineno}: FIND and REPLACE are the same, the mutant changes nothing" >&2; return 3
+            fi
+            ids+=("${f_id}"); files+=("${f_file}"); finds+=("${f_find}"); repls+=("${f_repl}"); suites+=("${f_suite}"); srcs+=("${cat:t}:${lineno}")
+        done < "${cat}"
+    done
+    if (( ${#ids} == 0 )); then print -r -- "mutants: 0 killed of 0 tried (the catalogue is empty)"; return 0; fi
+
+    # ---- STALE judgement needs only the files; --check stops after it
+    local i n text killed=0 survived=0 stale=0 tried=0
+    local -a stale_ids=()
+    local -A stale_why
+    for (( i = 1; i <= ${#ids}; i++ )); do
+        if [[ ! -r "${root}/${files[i]}" ]]; then
+            stale_why[${ids[i]}]="file ${files[i]} not found"
+            continue
+        fi
+        text="$(slurp "${root}/${files[i]}")"
+        n="$(count_in "${text}" "${finds[i]}")"
+        if (( n == 0 )); then stale_why[${ids[i]}]="text not found in ${files[i]}"
+        elif (( n > 1 )); then stale_why[${ids[i]}]="text occurs ${n} times in ${files[i]}, must be exactly once"
+        fi
+    done
+    if (( check )); then
+        for (( i = 1; i <= ${#ids}; i++ )); do
+            if [[ -n "${stale_why[${ids[i]}]-}" ]]; then
+                print -r -- "STALE ${ids[i]} (${srcs[i]}): ${stale_why[${ids[i]}]}"; stale=$(( stale + 1 ))
+            else
+                print -r -- "ok ${ids[i]} (${srcs[i]}): applies once to ${files[i]}"
+            fi
+        done
+        print -r -- "mutants checked: ${#ids}, ${stale} stale"
+        (( stale == 0 )) && return 0
+        return 1
+    fi
+
+    # ---- the scratch copy, and the unmutated baseline of every suite
+    SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-mutate-XXXXXX")" || { print -r -- "usage: no temporary directory" >&2; return 2; }
+    local copy="${SCRATCH}/tree"
+    mkdir -p "${copy}"
+    if git -C "${root}" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [[ "$(git -C "${root}" rev-parse --show-toplevel)" == "${root}" ]]; then
+        git -C "${root}" ls-files -z --cached --others --exclude-standard | (cd "${root}" && tar --null -T - -cf -) | tar -xf - -C "${copy}"
+        # the copy is its own empty git work tree that keeps the root's origin remote: a suite may derive the repository
+        # from it (the live suite does). It has no history; a suite that needs commits is not judged here.
+        local origin_url
+        origin_url="$(git -C "${root}" remote get-url origin 2>/dev/null)"
+        git -C "${copy}" init -q 2>/dev/null
+        [[ -n "${origin_url}" ]] && git -C "${copy}" remote add origin "${origin_url}" 2>/dev/null
+    else
+        (cd "${root}" && tar -cf - .) | tar -xf - -C "${copy}"
+    fi
+
+    local timeout_s="${VDE_MUTATE_TIMEOUT:-300}" rc suite seen_suites=" "
+    [[ "${timeout_s}" =~ '^[0-9]+$' ]] || timeout_s=300
+    mkdir -p "${SCRATCH}/home" "${SCRATCH}/tmp"
+    # run a suite in the copy under a scratch HOME and TMPDIR (as the Sovereign runner does, never the caller's), under the
+    # deadline; its output goes to a file so a kill can name the first failing line
+    run_suite() {
+        (cd "${copy}" && env HOME="${SCRATCH}/home" TMPDIR="${SCRATCH}/tmp" timeout "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
+    }
+    # first line of the last run's output that says FAIL, without colour codes, trimmed and safe inside a JSON string
+    first_fail() {
+        local l=""
+        l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"
+        l="${l//$'\e'\[[0-9;]#m/}"
+        l="${l//\\/}"; l="${l//\"/\'}"; l="${l//$'\t'/ }"
+        print -r -- "${l[1,160]}"
+    }
+    for (( i = 1; i <= ${#ids}; i++ )); do
+        suite="${suites[i]}"
+        [[ "${seen_suites}" == *" ${suite} "* ]] && continue
+        seen_suites+="${suite} "
+        if [[ ! -r "${copy}/${suite}" ]]; then
+            print -r -- "no verdict: ${suite} (named by ${ids[i]}) does not exist in the tree" >&2; return 4
+        fi
+        run_suite "${suite}"; rc=$?
+        if (( rc != 0 )); then
+            print -r -- "no verdict: ${suite} fails on the unmutated tree (exit ${rc}); fix or drop it before judging mutants" >&2
+            return 4
+        fi
+    done
+
+    # ---- judge each mutant on the copy, restoring the file after every one
+    local orig mutated how by t0 secs run_t0=${EPOCHREALTIME} utc tree
+    utc="$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' "${EPOCHSECONDS}")"
+    tree="$(git -C "${root}" rev-parse HEAD 2>/dev/null)"; tree="${tree:-none}"
+    for (( i = 1; i <= ${#ids}; i++ )); do
+        if [[ -n "${stale_why[${ids[i]}]-}" ]]; then
+            print -r -- "STALE ${ids[i]} (${srcs[i]}): ${stale_why[${ids[i]}]}"; stale=$(( stale + 1 ))
+            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"STALE\",\"seconds\":0,\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
+            continue
+        fi
+        tried=$(( tried + 1 ))
+        orig="$(slurp "${copy}/${files[i]}")"
+        mutated="${orig/"${finds[i]}"/"${repls[i]}"}"
+        t0=${EPOCHREALTIME}
+        print -rn -- "${mutated}" > "${copy}/${files[i]}"
+        run_suite "${suites[i]}"; rc=$?
+        print -rn -- "${orig}" > "${copy}/${files[i]}"
+        secs="$(printf '%.1f' $(( EPOCHREALTIME - t0 )))"
+        if (( rc == 0 )); then
+            print -r -- "SURVIVED ${ids[i]} (${srcs[i]}, ${secs}s): ${files[i]} changed, ${suites[i]} still passed"
+            survived=$(( survived + 1 ))
+            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"SURVIVED\",\"seconds\":${secs},\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
+        else
+            how="exit ${rc}"; (( rc == 124 )) && how="timed out after ${timeout_s}s"
+            by="$(first_fail)"; [[ -n "${by}" ]] || by="(no FAIL line in the output)"
+            print -r -- "KILLED ${ids[i]} (${srcs[i]}, ${secs}s): ${suites[i]} failed (${how}); first failure: ${by}"
+            killed=$(( killed + 1 ))
+            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"KILLED\",\"seconds\":${secs},\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"killed_by\":\"${by}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
+        fi
+    done
+    secs="$(printf '%.1f' $(( EPOCHREALTIME - run_t0 )))"
+    print -r -- "mutants: ${killed} killed of ${tried} tried, ${survived} survived, ${stale} stale in ${secs}s"
+    record_line "{\"type\":\"summary\",\"killed\":${killed},\"tried\":${tried},\"survived\":${survived},\"stale\":${stale},\"seconds\":${secs},\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
+    (( survived == 0 && stale == 0 )) && return 0
+    return 1
+}
+
+main "$@"

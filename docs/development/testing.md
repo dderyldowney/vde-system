@@ -90,7 +90,22 @@ What stands in for coverage, and what it does not give: every new or changed tes
 
 Every test must be able to fail. A new or changed test is shown failing before the change (RED) and passing after it (GREEN), with the literal output in the pull request, using the evidence section of the pull request template. The pull request evidence check (`bin/vde-check-pr-evidence.zsh`) requires the words RED and GREEN and at least one fenced block of literal output; reviewers still judge the quality of the evidence.
 
-A rule that guards behaviour is shown to bite: a violating fixture or a mutation makes it fail. Code that carries the gate or the test tooling also carries a mutation proof (automated by #781).
+A rule that guards behaviour is shown to bite: a violating fixture or a mutation makes it fail. Code that carries the gate or the test tooling also carries a mutation proof (run by `bin/vde-mutate.zsh`, see the next subsection).
+
+### Mutation checks (binding)
+
+A test that has only ever passed proves nothing, and "I broke it by hand and it failed" is not a record. `bin/vde-mutate.zsh` makes the proof repeatable: it applies one small named defect (a mutant) to a scratch copy of the tree, runs the suite named for it, and demands that the suite FAIL.
+
+- **The catalogue.** Mutants live in `tests/mutations/*.mut`, one per line, five tab-separated fields: `ID`, `FILE`, `FIND`, `REPLACE`, `SUITE`. `FIND` must occur exactly once in `FILE`. `SUITE` must pass on the unmutated tree, else the run stops with no verdict (exit 4): a broken suite is never counted as killing anything. A catalogue that does not parse is exit 3, and `--check` (offline, runs no suite) is the cheap stale test used by the unit gate.
+- **The verdicts.** `KILLED`: the suite failed, and the line names its first failure (`first failure: ...`). `SURVIVED`: the suite still passed, so the guard it names does not guard; this is a defect in the test, fixed in the same pull request, never ignored. `STALE`: `FIND` is absent or ambiguous, so the catalogue no longer matches the code; an error, never a kill.
+- **Read the kill, not only the count.** A kill that names the wrong test is not evidence. Read the `first failure` line: it must be the test that guards that behaviour. (A harness mutant once "died" only because its own catalogue entry went stale inside the mutated copy; the first-failure line is what showed it.)
+- **An equivalent mutant** changes the text but not the behaviour, so no test can kill it. Do not keep one in a catalogue: drop it, or replace it with a mutant that changes behaviour. A marked "accepted survivor" with a recorded reason is Planned (#879).
+- **Isolation.** The harness never edits the tree it judges: it works on a copy (a git work tree keeps the root's `origin` remote, and has no history), under a scratch `HOME` and `TMPDIR`, under a deadline (`VDE_MUTATE_TIMEOUT`, seconds, a hang is a kill), and removes the copy on every exit path.
+- **Timing and records.** Every verdict carries the seconds the suite took, the summary the seconds of the whole run. `--record FILE` appends one JSON line per mutant (`id`, `verdict`, `seconds`, `suite`, `file`, `killed_by`, `utc`, `tree`) and one summary line, so a mutation score and its cost can be kept per run and tracked.
+- **Who runs it.** The CI step "Mutation checks" runs every catalogue, with the job token and `VDE_REQUIRE_LIVE_GH=1` for the live suites (a skipped live suite would pass and let a mutant survive). A new or changed guard adds its mutants to a catalogue in the same pull request, with the literal run in the evidence.
+- **The harness is held to its own rule**: `tests/mutations/vde-mutate.mut` holds mutants of the harness, judged by its own unit suite.
+
+Status: the engine, the catalogue for the sentinel report and the catalogue for the harness are implemented (#879). Planned (#879, #781): the catalogue for the gate and the test tooling, systematic mutant generation, accepted survivors, every suite declaring its mutants (a shrink-only baseline), the pre-push step and a no-drop ratchet, and the mutation section of the test report.
 
 Fake tests are forbidden. The rule and its examples are in `.gemini/RULES/fake_tests.md`; this policy does not restate them.
 
@@ -190,7 +205,8 @@ Tools that change the system (they install packages, or delete or change files o
 | Audit findings as SARIF 2.1.0 | Not yet in the tooling | Planned (#784) |
 | Timing budget enforcement | Not yet in the tooling | Planned (#779) |
 | Pinned test environment | Not yet in the tooling | Planned (#780) |
-| Mutation checks for the gate and the tooling | Not yet in the tooling | Planned (#781) |
+| Mutation checks (engine, sentinel and harness catalogues) | `bin/vde-mutate.zsh`, `tests/mutations/` | Implemented |
+| Mutation checks for the gate and the tooling (the catalogue) | Not yet in the tooling | Planned (#781) |
 | Style (4-space indentation) conformance | Not yet in the tooling | Planned (#777) |
 | Reviewer checklist (Testing Policy step in the reviewer skill) | `.gemini/SKILLS/reviewer.md` | Implemented |
 | Test-first evidence in commits and pull requests (rule wording in every document agents load) | `docs/development/testing.md`, `.gemini/instructions.md`, `AGENTS.md`, `.gemini/RULES/testing.md`, `.gemini/RULES/testing-preamble.md`, the reviewer, coder and tester skills, and `tests/unit/test-first-commit-order.test.zsh` | Implemented |

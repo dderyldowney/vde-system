@@ -168,6 +168,19 @@ jobs:
           VDE_REQUIRE_LIVE_GH: '1'
         run: zsh tests/live/pr-reviewers-live.test.zsh
 
+      # Mutation checks (issue #879): bin/vde-mutate.zsh applies each catalogued defect to a scratch copy of the tree and
+      # demands that the named suite FAILS; a mutant the suite does not notice fails this step and is named. The catalogue
+      # for the sentinel report is judged by its live suite, so this step gets the same token and the same require-live
+      # switch (a skipped live suite would pass and let a mutant survive). tests/unit/vde-mutate.test.zsh (T18, T19) pins
+      # that every catalogue applies cleanly and that this step exists.
+      - name: Mutation checks
+        shell: zsh {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VDE_REQUIRE_LIVE_GH: '1'
+          VDE_MUTATE_TIMEOUT: '120'
+        run: zsh bin/vde-mutate.zsh tests/mutations/*.mut
+
       # Runs even when the tests failed (if: always()) so a failing run still shows its summary. The summary script exits 2 on a
       # results file it cannot read or that is not a Sovereign file: that turns this step red on purpose, because a run whose
       # results cannot be summarised should not look clean. The results file path is set on both steps, and the wiring is pinned by tests/unit/test-summary.test.zsh (S8).
