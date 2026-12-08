@@ -37,6 +37,8 @@ print -r -- '[[ -n "${VDE_FIX_CALLER_HOME-}" && "${HOME}" != "${VDE_FIX_CALLER_H
 print -r -- 'zsh calc.zsh 2 3 >/dev/null; exit 0' > "${FIX}/tests/weak.test.zsh"
 # a suite that already fails unmutated
 print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
+# a suite that passes unmutated and, once mutated, ignores TERM and spins (only a forced kill ends it)
+print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] && exit 0; trap "" TERM; while :; do :; done' > "${FIX}/tests/stubborn.test.zsh"
 typeset TAB=$'\t'
 mkcat() {  # mkcat <name> <line>...: write a catalogue file in the fixture
     typeset name="$1"; shift
@@ -44,7 +46,10 @@ mkcat() {  # mkcat <name> <line>...: write a catalogue file in the fixture
 }
 # run the tool; sets OUT (stdout and stderr) and RC
 typeset OUT="" RC=0
-run() { OUT="$(env VDE_MUTATE_TIMEOUT=5 VDE_FIX_CALLER_HOME="${HOME}" VDE_FIX_CALLER_TMP="${TMPDIR:-}" zsh "${TOOL}" "$@" 2>&1)"; RC=$?; }
+# EXTRA_ENV (NAME=value words) is applied last, so a case can override the defaults; the outer 90 second bound keeps a hung
+# harness from hanging this suite (it would show as exit 124, a failure).
+typeset -a EXTRA_ENV=()
+run() { OUT="$(env VDE_MUTATE_TIMEOUT=5 VDE_FIX_CALLER_HOME="${HOME}" VDE_FIX_CALLER_TMP="${TMPDIR:-}" "${EXTRA_ENV[@]}" timeout -k 5 90 zsh "${TOOL}" "$@" 2>&1)"; RC=$?; }
 # expect <id> <rc> <fragment>... -- <tool args...>
 expect() {
     typeset id="$1" want="$2" frag; shift 2
@@ -91,6 +96,28 @@ mkcat hang.mut "M5${TAB}calc.zsh${TAB}print -r -- \$(( \$1 + \$2 ))${TAB}while t
 expect "T12 a mutant that makes the suite hang is KILLED by the deadline and says so" 0 "KILLED M5" "timed out" -- --root "${FIX}" "${FIX}/hang.mut"
 # the reported seconds are MEASURED: a run held to a 5 second deadline reports at least 5 (a tool that printed 0.0 would not)
 expect "T12b the seconds are measured: the 5 second deadline shows as 5.x seconds on the verdict" 0 "hang.mut:1, 5." -- --root "${FIX}" "${FIX}/hang.mut"
+# the deadline: a zero or junk VDE_MUTATE_TIMEOUT must not reach GNU timeout as 0 (0 means NO deadline), and the deadline must
+# end with a forced kill, so a suite that ignores TERM cannot hang the run (Sourcery, PR #882)
+typeset TOLOG="${FIX}/timeout.log"
+mkdir -p "${FIX}/shim"
+print -r -- '#!/usr/bin/env zsh' > "${FIX}/shim/timeout"
+print -r -- 'print -r -- "$*" >> "${VDE_FIX_TIMEOUT_LOG}"; exec "${VDE_FIX_REAL_TIMEOUT}" "$@"' >> "${FIX}/shim/timeout"
+chmod +x "${FIX}/shim/timeout"
+for tval in 0 abc; do
+    test_start "T12c VDE_MUTATE_TIMEOUT=${tval} reaches timeout as a positive deadline with a kill-after"
+    : > "${TOLOG}"
+    EXTRA_ENV=(VDE_MUTATE_TIMEOUT="${tval}" VDE_FIX_TIMEOUT_LOG="${TOLOG}" VDE_FIX_REAL_TIMEOUT="$(command -v timeout)" PATH="${FIX}/shim:${PATH}")
+    run --root "${FIX}" "${FIX}/killed.mut"
+    EXTRA_ENV=()
+    typeset TOCALLS="$(grep ' zsh tests/strong.test.zsh' "${TOLOG}")"
+    if (( RC == 0 )) && [[ -n "${TOCALLS}" && -z "$(print -r -- "${TOCALLS}" | grep -Ev '^-k [1-9][0-9]* [1-9][0-9]* zsh ')" ]]; then test_pass "T12c ${tval}"
+    else test_fail "T12c ${tval}" "exit ${RC}; the timeout calls were: ${TOCALLS:-<none>}"; fi
+done
+# (tests/stubborn.test.zsh ignores TERM once mutated: only the forced kill ends it)
+mkcat stubborn.mut "S1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/stubborn.test.zsh"
+EXTRA_ENV=(VDE_MUTATE_TIMEOUT=2 VDE_MUTATE_KILL_AFTER=2)
+expect "T12d a mutant whose suite ignores TERM is still KILLED (forced kill after the kill-after)" 0 "KILLED S1" "timed out" -- --root "${FIX}" "${FIX}/stubborn.mut"
+EXTRA_ENV=()
 mkcat broken.mut "M6${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/broken.test.zsh"
 expect "T13 a suite that fails unmutated gives no verdict (exit 4), never a false kill" 4 "tests/broken.test.zsh" "unmutated" -- --root "${FIX}" "${FIX}/broken.mut"
 expect "T14 --check reports a stale mutant without running any suite" 1 "STALE M3" -- --check --root "${FIX}" "${FIX}/stale.mut"

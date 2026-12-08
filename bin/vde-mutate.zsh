@@ -15,7 +15,8 @@ typeset _ZSH_PURE=${(%):-%x}
 #
 # For each mutant the tool works on a scratch COPY of the root (the root itself is never edited), runs SUITE on the
 # mutated copy under a deadline (VDE_MUTATE_TIMEOUT seconds, default 300; a suite that hangs is killed and counts as
-# a kill), and judges it:
+# a kill; the deadline is a positive whole number, and VDE_MUTATE_KILL_AFTER seconds, default 10, after it a suite that
+# ignores TERM is killed outright), and judges it:
 #   KILLED    the suite failed: it notices this defect
 #   SURVIVED  the suite still passed: the guard it names does not guard (a defect in the test, to fix)
 #   STALE     FIND is absent or occurs more than once: the catalogue no longer matches the code (an error, never a kill)
@@ -176,13 +177,16 @@ main() {
         (cd "${root}" && tar -cf - .) | tar -xf - -C "${copy}"
     fi
 
-    local timeout_s="${VDE_MUTATE_TIMEOUT:-300}" rc suite seen_suites=" "
-    [[ "${timeout_s}" =~ '^[0-9]+$' ]] || timeout_s=300
+    # a deadline is a positive whole number of seconds: 0 would reach GNU timeout as "no deadline" and junk is replaced by the
+    # default; the kill-after is the grace before a forced KILL, so a suite that ignores TERM cannot hang the run
+    local timeout_s="${VDE_MUTATE_TIMEOUT:-300}" kill_s="${VDE_MUTATE_KILL_AFTER:-10}" rc suite seen_suites=" "
+    [[ "${timeout_s}" =~ '^[1-9][0-9]*$' ]] || timeout_s=300
+    [[ "${kill_s}" =~ '^[1-9][0-9]*$' ]] || kill_s=10
     mkdir -p "${SCRATCH}/home" "${SCRATCH}/tmp"
     # run a suite in the copy under a scratch HOME and TMPDIR (as the Sovereign runner does, never the caller's), under the
     # deadline; its output goes to a file so a kill can name the first failing line
     run_suite() {
-        (cd "${copy}" && env HOME="${SCRATCH}/home" TMPDIR="${SCRATCH}/tmp" timeout "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
+        (cd "${copy}" && env HOME="${SCRATCH}/home" TMPDIR="${SCRATCH}/tmp" timeout -k "${kill_s}" "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
     }
     # first line of the last run's output that says FAIL, without colour codes, trimmed and safe inside a JSON string
     first_fail() {
@@ -229,7 +233,7 @@ main() {
             survived=$(( survived + 1 ))
             record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"SURVIVED\",\"seconds\":${secs},\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\"}"
         else
-            how="exit ${rc}"; (( rc == 124 )) && how="timed out after ${timeout_s}s"
+            how="exit ${rc}"; (( rc == 124 || rc == 137 )) && how="timed out after ${timeout_s}s"
             by="$(first_fail)"; [[ -n "${by}" ]] || by="(no FAIL line in the output)"
             print -r -- "KILLED ${ids[i]} (${srcs[i]}, ${secs}s): ${suites[i]} failed (${how}); first failure: ${by}"
             killed=$(( killed + 1 ))
