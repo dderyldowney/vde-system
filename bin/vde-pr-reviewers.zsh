@@ -21,7 +21,7 @@ typeset _ZSH_PURE=${(%):-%x}
 #     run of the expected app exists the verdict says which app owned the same-named run.
 # Sentinels judged: Sourcery (check "Sourcery review", app sourcery-ai) and CodeQL (check "CodeQL", app
 # github-advanced-security).
-# IF tests/unit/pr-reviewers.test.zsh GOES RED, check the format first: GitHub, or a bot, may have changed how checks
+# IF tests/live/pr-reviewers-live.test.zsh GOES RED, check the format first: GitHub, or a bot, may have changed how checks
 # are reported (a field, a check name, an app slug, the "review budget" wording this tool matches), which would make this
 # tool misjudge with its logic unchanged. Tell access from a changed format from a tool defect, in that order; the raw-data
 # commands are in docs/development/testing.md, subsection "A test that reads a live service goes RED: check the format
@@ -29,6 +29,13 @@ typeset _ZSH_PURE=${(%):-%x}
 # UNVERIFIED, stated so it is not read as fact: (1) when a check ran more than once on a head, the latest start wins;
 # none of the 59 merged heads read on 2026-12-07 re-ran a sentinel check, so no real data exercises that line;
 # (2) the "pending" verdict (exit 3) needs an open pull request whose check is still running, which a merged one never is.
+# Known limits, each raised by Sourcery's review of #878 and NOT fixed, so they are stated and not hidden: (3) two runs of
+# one check with the SAME start second: the later row in the API's order wins; (4) a re-run with no start time (none of
+# the 18 runs read on #877's head lacked one) would lose to an older run with a time; (5) comment activity is matched by
+# the bot's login and the time window only, because GitHub gives no link from a comment to a check run, so another run
+# of the same bot updating a comment in that window would count; (6) the three reads have no time limit: a stalled
+# GitHub response blocks the report (parked, a stand-in gh would be needed to prove a deadline); (7) the report names the
+# head it read first; if the pull request is pushed to while it runs, the report is for that older head, which it prints.
 # VDE_PR_REVIEWERS_SOURCERY_LOGIN overrides the bot login whose comment activity is read (default sourcery-ai[bot]);
 # VDE_PR_REVIEWERS_SOURCERY_APP overrides the app slug that must own Sourcery's check run (default sourcery-ai). Both
 # exist so a test can show, on real data, that the identity is judged.
