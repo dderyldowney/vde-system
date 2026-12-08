@@ -28,6 +28,7 @@ This policy uses the vocabulary of ISO/IEC/IEEE 29119 (software testing) and of 
 | Small | No containers, no network, no fixed sleeps. Must be safe to run in parallel. | The unit suites `tests/unit/*.test.zsh`, run by `tests/run-sovereign-tests.zsh` in the continuous integration job. | `tests/unit/vde-actions.test.zsh`, `tests/unit/test-runner-coverage.test.zsh` | `UNIT_SUITE_BUDGET_SECONDS` per suite |
 | Medium | May start Spokes, never more than `MAX_RUNNING_SPOKES` at once (Rule K in `.gemini/instructions.md`). Runs serially. | Not in the continuous integration unit job, so not in the Sovereign suite runner's unit run. | `tests/integration/spoke-smoke-matrix.test.zsh` | No separate budget in the policy numbers |
 | Large | The full lifecycle of a Spoke, end to end. Runs serially. | The pre-push full certification of the pushed tip. | The Proof of Life contract, `tests/features/core-infrastructure/proof-of-life-the-contract.feature` | Counts toward `FULL_TIER_BUDGET_SECONDS` |
+| Live | Reads a real external service (today GitHub, with the real `gh`) and needs a credential. Never part of a unit run, never in the pre-push gate. A missing credential FAILS it in CI (`VDE_REQUIRE_LIVE_GH=1`), and a loud skip locally. | `tests/live/*.test.zsh`, outside `tests/unit` so the runner never discovers them; run by a dedicated continuous integration step that alone receives the token. | `tests/live/pr-reviewers-live.test.zsh` | No separate budget in the policy numbers |
 
 Two small-tier suites are a known exception to the no-container rule: `vde-agent-sock.test.zsh` and `spine-git-env-isolation.test.zsh` each create one container. Moving them to the medium tier is Planned (#778).
 
@@ -37,7 +38,7 @@ Two small-tier suites are a known exception to the no-container rule: `vde-agent
 - Do not assert an exact second or a sub-second timing edge. Assert with a margin.
 - Output must not change under `LC_ALL`. Helpers pin their own formatting.
 - Small tests use their own scratch `HOME` and scratch directories. `lib/vde-test-env` provides a scratch Projects base and a scratch directory, not a scratch `HOME`. The pre-push gate runs the suites under a scratch `HOME`, and a test that touches `HOME` must set its own scratch home, never the caller's. Medium tests use a scratch Projects base for their workspaces, with one documented read exception: they may READ the caller's SSH key directory (`VDE_SSH_DIR`, default under `HOME`), as the Spoke smoke matrix shows. Spokes started by a medium test keep their own data and log directories; this exception to the no-leftover rule is tracked separately. The large Proof of Life runs with the caller's `HOME` because the real tooling it exercises needs it; the gate records this in [github-lifecycle.md](github-lifecycle.md) section 6. These are the only deliberate exceptions, and any other test that needs the caller's `HOME` or writes outside scratch must say why in the pull request.
-- Small tests use no network. Medium and large tests use only the local container runtime and what the project itself starts.
+- Small tests use no network. Medium and large tests use only the local container runtime and what the project itself starts. A test that needs a real external service is neither: it is a Live test (see the test sizes table), kept outside `tests/unit`.
 - No test depends on or changes shared mutable host state.
 - A test leaves no process, container or file behind.
 - Randomness, when a test needs it, uses a fixed seed.
@@ -104,6 +105,28 @@ A job or tool that reports a measurement (coverage, a count, a size, a score, a 
 Why: the coverage job passed on every run while its report held 0 lines in 0 files (issue #874). kcov does not support zsh, nothing noticed, and the job was made faster and wrapped in suites that tested the tool, not the claim. A warning on the way ("could not extract coverage percentage", an empty figure) was recorded as unexplained and not followed.
 
 Status: binding rule. No measuring job exists today, so there is no empty-output check to build yet; the first measuring job added carries its own empty-output check and a test that shows it failing on an empty report.
+
+### A test that reads a live service goes RED: check the format first (binding)
+
+A suite that proves a tool against a live service (today `tests/live/pr-reviewers-live.test.zsh`, size "Live" in the test sizes table, which runs `bin/vde-pr-reviewers.zsh` with the real `gh` on real merged pull requests) can go RED for three different reasons. Tell them apart in this order BEFORE any code or expected value is changed:
+
+1. **Access.** Output such as "live case cannot run and VDE_REQUIRE_LIVE_GH is set" or "could not read GitHub" means no token, no network or a missing permission: the service was not judged. Fix the environment. Do not touch the tool or the test.
+2. **The service changed how it reports.** If GitHub or a bot renamed a field, a check, an app slug, or changed the wording a tool matches, the tool misjudges although its logic did not change. Dump the raw data the tool reads and compare it with the facts recorded in the suite header (read on 2026-12-07). With OWNER/NAME, a pull request number N and the head sha SHA from the first command:
+
+   ```
+   gh api repos/OWNER/NAME/pulls/N --jq .head.sha
+   gh api repos/OWNER/NAME/commits/SHA/check-runs --paginate --jq '.check_runs[] | [.name, .status, (.conclusion // "-"), (.started_at // "-"), (.completed_at // "-"), (.app.slug // "-")] | @tsv'
+   gh api repos/OWNER/NAME/issues/N/comments --paginate --jq '.[] | [.user.login, .updated_at, (.body | test("review budget") | tostring)] | @tsv'
+   ```
+
+   Recorded facts: the check runs are named `Sourcery review` and `CodeQL`, owned by the apps `sourcery-ai` and `github-advanced-security`; each row carries a name, status, conclusion, start and end time and an app slug; Sourcery's comments are written by `sourcery-ai[bot]` and its budget notice contains the words "review budget" (a budget-skipped pull request is #849 or #853). If a recorded fact no longer holds, change the tool and the recorded facts together in one pull request, show the dump before and after, and say plainly that GitHub changed.
+3. **The tool is wrong.** Only when the raw data still matches the recorded facts is the tool the suspect. Then the usual rule applies: reproduce it with a test first, then fix it.
+
+Never weaken an expected verdict, add a skip or add a quarantine entry to turn the suite green. Verifying the format first costs a minute and is always allowed.
+
+Why: the expected verdicts are what GitHub reported on 2026-12-07 for merged pull requests, whose heads never change. A RED on them is therefore access, a changed report format, or a defect in the tool, and the first two are the cheapest to rule out. CI runs the suite in its own step with the job token and `VDE_REQUIRE_LIVE_GH=1`, so a change in how GitHub reports fails loudly there instead of passing unseen.
+
+Status: binding rule, pinned by T20 and T21 of the offline `tests/unit/pr-reviewers.test.zsh`.
 
 ### Test-first evidence (binding)
 
