@@ -39,6 +39,14 @@ print -r -- 'zsh calc.zsh 2 3 >/dev/null; exit 0' > "${FIX}/tests/weak.test.zsh"
 print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
 # a suite that passes unmutated and, once mutated, ignores TERM and spins (only a forced kill ends it)
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] && exit 0; trap "" TERM; while :; do :; done' > "${FIX}/tests/stubborn.test.zsh"
+# a suite that passes only while calc.zsh still ends with its newline byte (the copy must be restored byte for byte)
+print -r -- '[[ "$(tail -c1 calc.zsh | od -An -tx1)" == " 0a" ]] || { print -r -- "[FAIL] calc.zsh lost its final newline"; exit 1; }' > "${FIX}/tests/eof.test.zsh"
+# a suite that leaves a marker in its HOME and fails when it finds one: it passes only when each run has a fresh HOME
+cat > "${FIX}/tests/stateful.test.zsh" <<'STF'
+[[ -e "${HOME}/marker" ]] && { print -r -- "[FAIL] state left behind by an earlier run"; exit 1; }
+: > "${HOME}/marker"
+exit 0
+STF
 # a suite that takes about 1.5 seconds each time it runs (unmutated and mutated alike) and checks the answer
 cat > "${FIX}/tests/sleepy.test.zsh" <<'SLP'
 zmodload zsh/zselect; zselect -t 150
@@ -224,6 +232,63 @@ rm -f -- "${REC}"
 if [[ "${SNAP_CLEAN}" == "${HEAD_TREE}" && -n "${SNAP_DIRTY}" && "${SNAP_DIRTY}" != "${SNAP_CLEAN}" ]]; then test_pass "T15j"
 else test_fail "T15j" "clean snapshot '${SNAP_CLEAN}' (the root's tree is ${HEAD_TREE}); dirty snapshot '${SNAP_DIRTY}'"; fi
 rm -rf -- "${SFIX}"
+
+# --- the tree and the scratch area (Sourcery, PR #882) ---------------------------------------------------------------------
+# an empty catalogue proves nothing, so it must not let a CI step pass
+mkcat empty.mut "# only a comment" ""
+expect "T24 a catalogue with no mutant is malformed (exit 3, names the file)" 3 "empty.mut" "no mutant" -- --root "${FIX}" "${FIX}/empty.mut"
+# the scratch copy must never be created inside the tree it copies (it would copy itself, and write into the judged tree)
+mkdir -p "${FIX}/inner"
+EXTRA_ENV=(TMPDIR="${FIX}/inner")
+expect "T25 a TMPDIR inside the selected root is refused (exit 2) before anything is created" 2 "scratch" -- --root "${FIX}" "${FIX}/killed.mut"
+EXTRA_ENV=()
+test_start "T25b the refusal created nothing inside the root"
+typeset -a INNER=("${FIX}/inner"/*(N) "${FIX}/inner"/.[^.]*(N))
+if (( ${#INNER} == 0 )); then test_pass "T25b"; else test_fail "T25b" "left in the root: ${(j: :)INNER:t}"; fi
+rmdir "${FIX}/inner"
+# a catalogue path that reaches outside the tree through a symlink is STALE: a write to the copy would follow the link
+typeset LFIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-mut-lnk-XXXXXX")"
+mkdir -p "${LFIX}/root/tests" "${LFIX}/outside"
+cp "${FIX}/calc.zsh" "${LFIX}/root/calc.zsh"; cp "${FIX}/calc.zsh" "${LFIX}/outside/target.zsh"
+cp "${FIX}/tests/strong.test.zsh" "${LFIX}/root/tests/strong.test.zsh"
+ln -s "${LFIX}/outside" "${LFIX}/root/lnk"
+print -rl -- "L1${TAB}lnk/target.zsh${TAB}+${TAB}-${TAB}tests/strong.test.zsh" > "${LFIX}/l.mut"
+typeset LSUM="$(cksum < "${LFIX}/outside/target.zsh")"
+expect "T26 a mutant file that resolves outside the tree through a symlink is STALE" 1 "STALE L1" "outside" -- --root "${LFIX}/root" "${LFIX}/l.mut"
+test_start "T26b the file behind the symlink is unchanged"
+if [[ "$(cksum < "${LFIX}/outside/target.zsh")" == "${LSUM}" ]]; then test_pass "T26b"; else test_fail "T26b" "the file outside the tree changed"; fi
+rm -rf -- "${LFIX}"
+# a target file that changes between the stale check and the copy is judged on what the COPY holds: the mutant no longer applies
+typeset RFIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-mut-race-XXXXXX")"
+mkdir -p "${RFIX}/tests" "${FIX}/tarshim"
+cp "${FIX}/calc.zsh" "${RFIX}/calc.zsh"; cp "${FIX}/tests/weak.test.zsh" "${RFIX}/tests/weak.test.zsh"
+print -r -- '#!/usr/bin/env zsh' > "${FIX}/tarshim/tar"
+print -r -- '[[ "$*" == *-cf* ]] && print -r -- '"'"'print -r -- $(( $1 * $2 ))'"'"' > "${VDE_FIX_RACE_FILE}"' >> "${FIX}/tarshim/tar"
+print -r -- 'exec "${VDE_FIX_REAL_TAR}" "$@"' >> "${FIX}/tarshim/tar"
+chmod +x "${FIX}/tarshim/tar"
+mkcat race.mut "R1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/weak.test.zsh"
+EXTRA_ENV=(VDE_FIX_RACE_FILE="${RFIX}/calc.zsh" VDE_FIX_REAL_TAR="$(command -v tar)" PATH="${FIX}/tarshim:${PATH}")
+expect "T27 a file changed between the stale check and the copy is STALE, never a SURVIVED verdict on another mutant" 1 "STALE R1" "0 survived" -- --root "${RFIX}" "${FIX}/race.mut"
+EXTRA_ENV=()
+rm -rf -- "${RFIX}"
+# a write into the copy that fails gives no verdict (a read-only file stands in for a full disk)
+if (( EUID != 0 )); then
+    typeset WFIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-mut-ro-XXXXXX")"
+    mkdir -p "${WFIX}/tests"
+    cp "${FIX}/calc.zsh" "${WFIX}/calc.zsh"; cp "${FIX}/tests/strong.test.zsh" "${WFIX}/tests/strong.test.zsh"
+    chmod 444 "${WFIX}/calc.zsh"
+    expect "T28 a mutation that cannot be written gives no verdict (exit 4), never SURVIVED or KILLED" 4 "could not" -- --root "${WFIX}" "${FIX}/killed.mut"
+    chmod 644 "${WFIX}/calc.zsh"; rm -rf -- "${WFIX}"
+else
+    print -r -- "[SKIP] T28 unwritable mutation: UNVERIFIED when run as root (a read-only file is still writable)"
+fi
+# each suite run gets a fresh HOME and TMPDIR: state left by one run must not decide the next verdict
+mkcat state.mut "ST1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/stateful.test.zsh"
+expect "T29 state a suite left in HOME does not reach the next run (the stateful suite passes unmutated and SURVIVES)" 1 "SURVIVED ST1" -- --root "${FIX}" "${FIX}/state.mut"
+
+# the copy is restored byte for byte, the final newline included, and a mutant is applied to the file as it was
+mkcat eof.mut "E1${TAB}calc.zsh${TAB}\$1 + \$2${TAB}\$1 + \$2 + 0${TAB}tests/eof.test.zsh"
+expect "T30 the mutated and restored copy keeps its final newline (an equivalent mutant SURVIVES the eof suite)" 1 "SURVIVED E1" -- --root "${FIX}" "${FIX}/eof.mut"
 
 # --- the harness never touches the tree it judges, and leaves nothing --------------------------------------------
 test_start "T16 the judged tree is byte-identical after every run above"

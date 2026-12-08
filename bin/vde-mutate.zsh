@@ -19,7 +19,10 @@ typeset _ZSH_PURE=${(%):-%x}
 # ignores TERM is killed outright), and judges it:
 #   KILLED    the suite failed: it notices this defect
 #   SURVIVED  the suite still passed: the guard it names does not guard (a defect in the test, to fix)
-#   STALE     FIND is absent or occurs more than once: the catalogue no longer matches the code (an error, never a kill)
+#   STALE     FIND is absent or occurs more than once, or FILE resolves outside the tree through a symlink, or the file
+#             changed between the check and the copy: the catalogue no longer matches the code (an error, never a kill)
+# A catalogue with no mutant is malformed (exit 3). TMPDIR must not be inside the root (exit 2). A mutant that cannot be
+# written into the copy gives no verdict (exit 4). Every suite run gets a fresh HOME and TMPDIR.
 # --check only validates the catalogues and judges STALE; it runs no suite (offline and fast, for the unit gate).
 # Every verdict line carries the seconds the suite took on that mutant, and the summary the seconds of the whole run.
 # --record FILE appends one JSON line per mutant (id, verdict, seconds, suite, file, utc, tree = the git HEAD of the root,
@@ -74,11 +77,11 @@ count_in() {
     print -r -- "${n}"
 }
 
-# read a whole file keeping trailing newlines exactly
+# read a whole file into REPLY keeping trailing newlines exactly (never captured with $(...), which strips them: the copy is
+# restored from this text, so a lost final newline would change the file under every later mutant)
 slurp() {
-    local out
-    out="$(<"$1"; print -rn x)"
-    print -rn -- "${out%x}"
+    REPLY="$(<"$1"; print -rn x)"
+    REPLY="${REPLY%x}"
 }
 
 main() {
@@ -116,8 +119,9 @@ main() {
     local -a ids=() files=() finds=() repls=() suites=() srcs=()
     local line f_id f_file f_find f_repl f_suite lineno p seen_ids=" "
     local -a fields
+    local -i cat_n
     for cat in "${cats[@]}"; do
-        lineno=0
+        lineno=0 cat_n=0
         while IFS= read -r line || [[ -n "${line}" ]]; do
             lineno=$(( lineno + 1 ))
             [[ -z "${line}" || "${line}" == \#* ]] && continue
@@ -147,12 +151,16 @@ main() {
                 print -r -- "malformed catalogue ${cat:t}: line ${lineno}: FIND and REPLACE are the same, the mutant changes nothing" >&2; return 3
             fi
             ids+=("${f_id}"); files+=("${f_file}"); finds+=("${f_find}"); repls+=("${f_repl}"); suites+=("${f_suite}"); srcs+=("${cat:t}:${lineno}")
+            cat_n+=1
         done < "${cat}"
+        # a catalogue that holds no mutant proves nothing: an emptied file must not let a CI step pass
+        if (( cat_n == 0 )); then
+            print -r -- "malformed catalogue ${cat:t}: no mutant (only comments and blank lines)" >&2; return 3
+        fi
     done
-    if (( ${#ids} == 0 )); then print -r -- "mutants: 0 killed of 0 tried (the catalogue is empty)"; return 0; fi
 
     # ---- STALE judgement needs only the files; --check stops after it
-    local i n text killed=0 survived=0 stale=0 tried=0
+    local i n text resolved killed=0 survived=0 stale=0 tried=0
     local -a stale_ids=()
     local -A stale_why
     for (( i = 1; i <= ${#ids}; i++ )); do
@@ -160,7 +168,13 @@ main() {
             stale_why[${ids[i]}]="file ${files[i]} not found"
             continue
         fi
-        text="$(slurp "${root}/${files[i]}")"
+        # a path that reaches outside the tree through a symlink would let a write into the copy follow the link
+        resolved="${root}/${files[i]}"; resolved="${resolved:A}"
+        if [[ "${resolved}" != "${root}/"* ]]; then
+            stale_why[${ids[i]}]="file ${files[i]} resolves outside the tree through a symlink"
+            continue
+        fi
+        slurp "${root}/${files[i]}"; text="${REPLY}"
         n="$(count_in "${text}" "${finds[i]}")"
         if (( n == 0 )); then stale_why[${ids[i]}]="text not found in ${files[i]}"
         elif (( n > 1 )); then stale_why[${ids[i]}]="text occurs ${n} times in ${files[i]}, must be exactly once"
@@ -180,6 +194,12 @@ main() {
     fi
 
     # ---- the scratch copy, and the unmutated baseline of every suite
+    # the scratch copy must not live inside the tree it copies: it would copy itself and write into the judged tree
+    local tmpbase="${TMPDIR:-/tmp}"
+    tmpbase="${tmpbase:A}"
+    if [[ "${tmpbase}/" == "${root}/"* ]]; then
+        print -r -- "usage: the scratch area ${tmpbase} is inside the selected root ${root}; set TMPDIR outside it" >&2; return 2
+    fi
     SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-mutate-XXXXXX")" || { print -r -- "usage: no temporary directory" >&2; return 2; }
     # durations come from a monotonic clock (vde_test_now): $EPOCHREALTIME follows the wall clock, and the run is timed from
     # here so the copy and every baseline count
@@ -208,11 +228,17 @@ main() {
     local timeout_s="${VDE_MUTATE_TIMEOUT:-300}" kill_s="${VDE_MUTATE_KILL_AFTER:-10}" rc suite seen_suites=" "
     [[ "${timeout_s}" =~ '^[1-9][0-9]*$' ]] || timeout_s=300
     [[ "${kill_s}" =~ '^[1-9][0-9]*$' ]] || kill_s=10
-    mkdir -p "${SCRATCH}/home" "${SCRATCH}/tmp"
-    # run a suite in the copy under a scratch HOME and TMPDIR (as the Sovereign runner does, never the caller's), under the
-    # deadline; its output goes to a file so a kill can name the first failing line
+    # run a suite in the copy under a FRESH scratch HOME and TMPDIR for every run (as the Sovereign runner does, never the
+    # caller's: state one run leaves must not decide the next verdict), under the deadline; its output goes to a file so a
+    # kill can name the first failing line
     run_suite() {
-        (cd "${copy}" && env HOME="${SCRATCH}/home" TMPDIR="${SCRATCH}/tmp" timeout -k "${kill_s}" "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
+        local rd rs
+        rd="$(mktemp -d "${SCRATCH}/run-XXXXXX")" || return 125
+        mkdir -p "${rd}/home" "${rd}/tmp"
+        (cd "${copy}" && env HOME="${rd}/home" TMPDIR="${rd}/tmp" timeout -k "${kill_s}" "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
+        rs=$?
+        rm -rf -- "${rd}"
+        return ${rs}
     }
     # first line of the last run's output that says FAIL, without colour codes, trimmed and safe inside a JSON string
     first_fail() {
@@ -246,13 +272,24 @@ main() {
             record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"STALE\",\"seconds\":0,\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
             continue
         fi
+        slurp "${copy}/${files[i]}"; orig="${REPLY}"
+        # the stale check read the root; a file that changed before the copy was taken is judged on what the COPY holds
+        if (( $(count_in "${orig}" "${finds[i]}") != 1 )); then
+            print -r -- "STALE ${ids[i]} (${srcs[i]}): text is no longer in ${files[i]} exactly once (the file changed after the check)"; stale=$(( stale + 1 ))
+            record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"STALE\",\"seconds\":0,\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
+            continue
+        fi
         tried=$(( tried + 1 ))
-        orig="$(slurp "${copy}/${files[i]}")"
         mutated="${orig/"${finds[i]}"/"${repls[i]}"}"
         t0="$(vde_test_now)"
-        print -rn -- "${mutated}" > "${copy}/${files[i]}"
+        # a write that fails (a full disk, a read-only file) gives no verdict: the suite would judge an unchanged or cut file
+        if ! { print -rn -- "${mutated}" > "${copy}/${files[i]}"; } 2>/dev/null; then
+            print -r -- "no verdict: could not write the mutant ${ids[i]} into the copy of ${files[i]}" >&2; return 4
+        fi
         run_suite "${suites[i]}"; rc=$?
-        print -rn -- "${orig}" > "${copy}/${files[i]}"
+        if ! { print -rn -- "${orig}" > "${copy}/${files[i]}"; } 2>/dev/null; then
+            print -r -- "no verdict: could not restore ${files[i]} in the copy after ${ids[i]}" >&2; return 4
+        fi
         secs="$(vde_test_fmt1 $(( $(vde_test_now) - t0 )))"
         if (( rc == 0 )); then
             print -r -- "SURVIVED ${ids[i]} (${srcs[i]}, ${secs}s): ${files[i]} changed, ${suites[i]} still passed"
