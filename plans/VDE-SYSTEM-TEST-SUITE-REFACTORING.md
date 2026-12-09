@@ -5,13 +5,14 @@
 **Supersedes:** `VDE-TEST-REMEDIATION-WORK-ORDER.md` (Dec 8, written from a shallow GitHub clone; that file is not in this repository). This version is based on the local checkout.
 **This file is temporary.** When the refactoring is complete (every box of section 8 is true and TS-22 is done) the file and every pointer to it are removed in one closing pull request. Agents and humans alike: do not link to it from anything permanent, and do not rely on it after that PR. Anything lasting that it taught goes into `docs/development/testing.md` first (TS-22).
 **Primary source of truth** for the test suite refactoring (owner's ruling, 2026-12-09): when this file and any other plan, handoff or note disagree about the refactoring, this file is corrected or the other is, in the same pull request; nobody works around it.
-**Snapshot:** branch `feat/781-gate-mutants`, last pushed head `1762925a`, PR #883 open against `develop`. `develop` is `1cef9809` (PR #882 merged). First surveyed 2026-12-09; revised the same day after every claim was re-checked (section 1).
+**Location:** `plans/`, where the repository keeps its work orders (`.gemini/instructions.md`, READING LOCATIONS). It was first written at the repository root; Sourcery's review of PR #884 pointed out that the root is for tool-mandated entry points only, and the owner moved it here.
+**Snapshot:** PR #883 (the gate catalogues) open against `develop` at head `92681688`, all CI checks green; `develop` is `1cef9809` (PR #882 merged). First surveyed 2026-12-09; revised the same day after every claim was re-checked (section 1). The board rows in section 6 were last refreshed against PR #883's head `92681688`.
 
 ## How to read this document
 
 **Verification labels.** Every finding carries one of these:
 
-- **[CHECKED]**: read directly from files in the local checkout with grep, ls, wc or sed. Nothing was executed.
+- **[CHECKED]**: read directly from files in the local checkout with grep, ls, wc or sed, or from a read-only query of the repository's own state (`git`, `gh issue view`, `gh pr checks`; the command is named in the text). No test was run and nothing was changed.
 - **[RUN]**: a command or test was executed locally and its output read.
 - **[CI]**: read from the log of a GitHub Actions job on PR #883 (run 48381073149 and its successors). The job and the number are named.
 - **[NOT EXECUTED]**: no test, make target, or CI job was run. Nothing here says what passes today or how long it takes.
@@ -33,6 +34,9 @@
 8. **Update the status board (section 6) in the PR that changes an item's state.** A state is "Done" only when the item's acceptance is met and the CI evidence is read from the job log, not inferred from a green tick.
 9. Before a push, run the suites that police the files you touched, not only the suites you wrote (#830). The pre-push gate runs them, and it refused PR #883's first push for exactly this (lesson L5).
 10. A mutation catalogue is run with the CI environment before it is trusted (lesson L1), and each kill's first failure line is read (lesson L2).
+11. **Claim before you work.** One agent per item. The owner assigns an item or says which one is next; the agent records the claim on the status board (the branch or draft PR that carries it) in its first commit, and no other agent starts that item while the claim stands. Two agents never edit the same board row.
+12. **Refresh the board against its base immediately before a PR that changes it is merged** (and again after a parallel PR merges): every row's state and evidence is re-read from `develop` and the live PRs, not carried over from the day it was written.
+13. **Scope.** The owner's standing instruction is to work only on #879 until it is complete. Other items start only when the owner releases them (section 7 lists the released ones). An item without an issue number waits for the owner's approval to open one.
 
 ## 1. Corrections to the earlier reports and to the first version of this document
 
@@ -43,7 +47,7 @@
 | "43 step modules" (first version of this document) | **Wrong.** [CHECKED] `tests/features/steps/` holds 30 Python modules (33 `.py` files under `tests/features/` including `environment.py` and the package files). |
 | "Snapshot: 1 commit ahead of origin" | Outdated. [CHECKED] `git rev-list --count origin/feat/781-gate-mutants..HEAD` is 0: `1762925a` is pushed. |
 | B2: "I grepped the runner only for the word integration. Confirm before building" | **Now confirmed.** [CHECKED] `jupyterlab-spoke`, `runner-timing-docker`, `spoke-smoke-matrix` and `tech-stack-empirical` are named nowhere in `.github/`, the runner, `githooks/`, `bin/` or the Makefile. They are reached only by the `make test-integration` glob. |
-| C: "#778 and #779 are the issues that track the unenforced rules" | **Incomplete.** [CHECKED] `gh issue view`: #778 and #779 are both **CLOSED**, yet `docs/development/testing.md` still says "Planned (#778)" for the test-size rule check (lines 33 and 194) and "budgets are not yet enforced ... Planned (#779)" (lines 81 and 206). The enforcement was not built. See decision D-1 in section 9. |
+| C: "#778 and #779 are the issues that track the unenforced rules" | **Incomplete, now resolved.** [CHECKED] `gh issue view` showed #778 and #779 **CLOSED**, yet `docs/development/testing.md` still says "Planned (#778)" for the test-size rule check (lines 33 and 194) and "budgets are not yet enforced ... Planned (#779)" (lines 81 and 206). The enforcement was not built. The owner **reopened both on 2026-12-09 and released them** (decision D-1, section 9); each carries a comment with the measured findings and the plan. |
 | "Every one of the 126 mutants targets test tooling, the gate, the runner or docs" | **Confirmed.** [CHECKED] by the FILE column: `bin/vde-mutate.zsh` 26, `githooks/gate-tree.zsh` 20, `lib/vde-gate-commits` 19, `lib/vde-pol-stamp` 18, `tests/run-sovereign-tests.zsh` 17, `githooks/proof-of-life-hook.zsh` 12, `.github/workflows/vde-ci.yml` 5, `bin/vde-pr-reviewers.zsh` 5, `.gemini/RULES/testing.md` 2, `docs/development/testing.md` 2. No product file. |
 
 Findings that were checked and **stand unchanged**: 105 unit suites, 5 integration suites, 34 features, 161 scenarios [CHECKED]; 126 mutants in 5 catalogues (`gate-hook` 32, `gate-runner` 17, `gate-stamp` 37, `pr-reviewers` 8, `vde-mutate` 32) [CHECKED]; `tests/security/` absent and `make test-security` loops over nothing [CHECKED, recipe at Makefile line 63]; the eight dangling script paths in the Makefile (listed in A2) [CHECKED: each path tested with `-e`]; `tests/README.md` 683 lines and `tests/GITHUB_CI_RESTRICTIONS.md` 124 lines, both naming absent scripts, the latter claiming "158/158 scenarios passing" [CHECKED]; `yamllint ... || true` at `vde-ci.yml` line 110 [CHECKED]; `summary` needs `[lint, sovereign-tests, mutation-checks, image-build]` (line 301) and not `security` [CHECKED]; no `# CATEGORY:` header in any unit suite [CHECKED: 0 of 105]; `tests/performance/` holds one file and no baseline logic [CHECKED]; no fuzz or property-based tests [CHECKED]; `tests/compatibility/run_all_shells.zsh` is run only by `make test-compatibility`, not by CI [CHECKED]; benchmarks are not in CI [CHECKED]; `shfmt` is installed in the lint job (lines 84 to 86) and never run [CHECKED]; no `sarif` in any workflow file [CHECKED]; every action is pinned by tag (`actions/checkout@v7`, `github-script@v9`, `action-semantic-pull-request@v6`, `claude-code-action@v1`) [CHECKED]; the 15 largest product files and their line counts [CHECKED: `wc -l`]; `UNIT_SUITE_BUDGET_SECONDS=150` and `FULL_TIER_BUDGET_SECONDS=1500` in `tests/test-policy.conf` [CHECKED].
@@ -53,7 +57,7 @@ Findings that were checked and **stand unchanged**: 105 unit suites, 5 integrati
 [CHECKED] against `docs/development/testing.md` ("Which layer enforces which rule") and the files:
 
 - **Mutation testing engine and catalogues (#781, #879 phases 1 and 2).** `bin/vde-mutate.zsh` plus 5 catalogues in `tests/mutations/` holding **126 mutants** (merged part: PR #882; the gate catalogues: PR #883, open). They run as a matrix job `mutation-checks` with one runner per catalogue file and `fail-fast: false`, and that job is in `summary: needs:`, so it gates, and a cancelled job fails the summary. `tests/unit/vde-mutate.test.zsh` (T19c) fails when a catalogue file in `tests/mutations/` is not named in the matrix. The mutator is mutation-tested by itself.
-- **CI results of the phase 2 catalogues** [CI, PR #883, head `1762925a`]: `gate-stamp` 37 of 37 killed in 13.3 s (leg 1m01s); `pr-reviewers` 8 of 8 (63.7 s, leg 1m24s); `gate-hook` 32 of 32 in 405.6 s (leg 7m11s), no kill by timeout, each kill's first failure names its own guarding case; `gate-runner` 16 of 17 in 685.0 s (leg 12m00s): **`RT-TOTAL-NOT-SUMMED` survived** (finding F-1 below). `vde-mutate` leg (14m02s, the longest): **31 killed of 31 tried, 0 survived, 1 stale** in 756.9 s (`VM-HOME-NOT-ISOLATED`, finding F-4). One kill is by timeout by design: `VM-DEADLINE-REMOVED` removes the deadline, so the only way to kill it is the hang that the case `T12` detects (its first failure is `T12`, exit 124).
+- **CI results of the phase 2 catalogues** [CI, PR #883, head `92681688`, read from each leg's log]: `gate-stamp` 37 of 37 killed in 24.4 s (leg 52 s); `pr-reviewers` 8 of 8 (52.5 s, leg 1m45s); `gate-hook` 32 of 32 in 344.1 s (leg 6m19s); `gate-runner` 17 of 17 in 593.0 s (leg 10m29s); `vde-mutate` 34 of 34 in 812.5 s (leg 13m58s, the longest). 0 survived and 0 stale in every leg. The only kill by timeout is by design: `VM-DEADLINE-REMOVED` removes the deadline, so the only way to kill it is the hang that the case `T12` detects (its first failure is `T12`). The two failures of the first runs (F-1, F-4) are closed (see below), and four Sourcery findings were fixed (see F-5).
 - Flake rerun with FLAKY report, run history (`vde-test-history.jsonl`), repeat-flake threshold and quarantine file, history report (`bin/vde-test-report.zsh`, with DORA-style delivery health), gate step history, JUnit output, CI job summary with per-suite budget status.
 - Suite discovery with a test that proves nothing is skipped (`test-runner-coverage.test.zsh`), parallel unit pool, per-suite scratch cleanup, sandbox (`bin/vde-sandbox`), reaper, isolation-leak detector.
 - Two-tier pre-push gate with stamps. PR evidence check workflow. Test-first commit-order check. Policy numbers pinned to `tests/test-policy.conf`.
@@ -71,7 +75,7 @@ Findings that were checked and **stand unchanged**: 105 unit suites, 5 integrati
 - **L5. The gate runs more suites than the ones you wrote.** The first push of PR #883 was refused: `gate-private-markers` (rule G11: a suite that runs a gate must call `vde_test_env_clear_private_list`) and `paired-update-enforcer` (case 14c: a job name may not be an expression, so the matrix job keeps a static name). Both were found by the gate, not by the author's checks (#830). [RUN]
 - **L6. Matrix legs are told apart by name in the UI, and the name is static.** The job is named `Mutation checks`; GitHub shows its legs as `Mutation checks (<catalogue>)` [CI: `gh pr checks`]. Required-check settings (TS-18) must name the legs that exist.
 - **L7. Count with a fixed-string tool.** `bin/vde-mutate.zsh --check` over 124 mutants took 1:30.13 because `count_in` matched whole files as a zsh pattern; a fixed-string `grep -oF` takes 0.526 s. [RUN]
-- **L8. Measure the wall time of a CI leg, do not estimate it.** The gate catalogues were estimated at about 20 minutes serially; the matrix legs took 1m01s (`gate-stamp`), 1m24s (`pr-reviewers`), 7m11s (`gate-hook`), 12m00s (`gate-runner`) and 14m02s (`vde-mutate`) [CI]. The longest leg has 16 minutes of headroom under the 30 minute limit. A new catalogue gets its own leg (TS-08).
+- **L8. Measure the wall time of a CI leg, do not estimate it.** The gate catalogues were estimated at about 20 minutes serially; the matrix legs took 1m01s (`gate-stamp`), 1m24s (`pr-reviewers`), 7m11s (`gate-hook`), 12m00s (`gate-runner`) and 14m02s (`vde-mutate`) [CI]. The longest leg has 16 minutes of headroom under the 30 minute limit (CI run on `274f680b`: 13m09s; on `92681688`: 13m58s). A new catalogue gets its own leg (TS-08).
 - **L9. After editing a file that a catalogue mutates, run `--check` on every catalogue.** The unit suite checks every catalogue except `vde-mutate.mut` (a harness mutant would make that one look stale inside its own copy, which once produced eight fake kills), so a re-worded line in `bin/vde-mutate.zsh` left `VM-HOME-NOT-ISOLATED` stale and only the CI leg noticed. `zsh bin/vde-mutate.zsh --check tests/mutations/*.mut` takes 0.5 s. [CI and RUN]
 
 ## 4. Open findings
@@ -111,12 +115,12 @@ All [CHECKED] against the "Which layer enforces which rule" table and the files:
 
 | Rule | State | Issue (state) |
 |---|---|---|
-| Unit suite must not start a container, use the network, or sleep | Not enforced. Two known exceptions: `vde-agent-sock.test.zsh`, `spine-git-env-isolation.test.zsh` (testing.md line 33) | #778 (**closed**, work not done) |
-| Time budgets (`UNIT_SUITE_BUDGET_SECONDS=150`, `FULL_TIER_BUDGET_SECONDS=1500`) | Reported in the CI summary but not enforced as a failure (testing.md line 81) | #779 (**closed**, work not done) |
+| Unit suite must not start a container, use the network, or sleep | Not enforced. Two known exceptions: `vde-agent-sock.test.zsh`, `spine-git-env-isolation.test.zsh` (testing.md line 33) | #778 (open again, released 2026-12-09) |
+| Time budgets (`UNIT_SUITE_BUDGET_SECONDS=150`, `FULL_TIER_BUDGET_SECONDS=1500`) | Reported in the CI summary but not enforced as a failure (testing.md line 81) | #779 (open again, released 2026-12-09) |
 | 4-space indentation | `shfmt` is installed in the lint job and never run | #777 (open) |
 | Audit findings as SARIF 2.1.0 | No `sarif` anywhere in `.github/workflows/` | #784 (open) |
 | Pinned test environment | Actions pinned by tag, not commit SHA | #780 (open) |
-| Repeat-flake detection on CI | History file does not persist on a fresh checkout, so only the current run counts (testing.md: "a later step") | #779 (closed); flake tooling: #880 (open) |
+| Repeat-flake detection on CI | History file does not persist on a fresh checkout, so only the current run counts (testing.md: "a later step") | #779 (open again); flake tooling: #880 (open) |
 | shellcheck | Referenced only in Makefile install hints, not run in CI | none |
 | A mutation score may not drop; every suite declares its mutants | Planned (testing.md line 108) | #879 phases 5 and 6 (open) |
 
@@ -136,10 +140,11 @@ All [CHECKED] against the "Which layer enforces which rule" table and the files:
 
 ### F. Found while building phase 2 (new)
 
-**F-1. `RT-TOTAL-NOT-SUMMED` survives in CI.** [CI: `gate-runner` leg, "16 killed of 17 tried, 1 survived", `SURVIVED RT-TOTAL-NOT-SUMMED (gate-runner.mut:6, 37.7s)`] Cause (L3): the only case that checks the Total line's seconds, 5c, skips on a host without `en_DK.utf8`. A fix is committed locally and not yet pushed: case `1e2` in `tests/unit/runner-timing.test.zsh` (Passed: 38, Failed: 0 locally). Status board: TS-21.
-**F-4. A stale self-catalogue mutant reached CI.** [CI: `vde-mutate` leg, `STALE VM-HOME-NOT-ISOLATED (vde-mutate.mut:11): text not found in bin/vde-mutate.zsh`] My own edit to the line the mutant targets (adding `VDE_ROOT_DIR=` to the suite launcher) made its FIND text vanish, and I had checked only the new mutant, not every catalogue (L9). Re-aimed locally: `--check` 126 mutants, 0 stale; the mutant is killed by `T7c` with `VDE_ROOT_DIR` exported. Committed locally, unpushed. Status board: TS-21.
-**F-2. Closed issues whose work is not done.** #778 and #779 (section 1 and C). Decision D-1.
-**F-3. This file was untracked in the repository root.** [CHECKED] `.gemini/instructions.md` says nothing AI-specific is added to the root; this file is a test-suite document, not an agent file, so the root is allowed. The owner approved committing it (2026-12-09) on the condition that it holds no private or security information (scanned: no email, home path, token or key; TS-01 reworded to be generic). It is committed together with the pointers to it in `AGENTS.md`, `.gemini/instructions.md`, `.gemini/RULES/testing.md` and `.gemini/RULES/testing-preamble.md`, on a branch of its own, referencing #879 (no new issue).
+**F-1. `RT-TOTAL-NOT-SUMMED` survives in CI.** [CI: `gate-runner` leg, "16 killed of 17 tried, 1 survived", `SURVIVED RT-TOTAL-NOT-SUMMED (gate-runner.mut:6, 37.7s)`] Cause (L3): the only case that checks the Total line's seconds, 5c, skips on a host without `en_DK.utf8`. Fixed by case `1e2` in `tests/unit/runner-timing.test.zsh` (commit `8fa63d35`). [CI, head `92681688`]: `gate-runner` 17 of 17; `KILLED RT-TOTAL-NOT-SUMMED ... first failure: [FAIL] 1e2 Total suite time of at least 0.9s: line: Total suite time: 0.0s (5 suites)`. Closed.
+**F-4. A stale self-catalogue mutant reached CI.** [CI: `vde-mutate` leg, `STALE VM-HOME-NOT-ISOLATED (vde-mutate.mut:11): text not found in bin/vde-mutate.zsh`] My own edit to the line the mutant targets (adding `VDE_ROOT_DIR=` to the suite launcher) made its FIND text vanish, and I had checked only the new mutant, not every catalogue (L9). Re-aimed (commit `274f680b`). [CI, head `92681688`]: `vde-mutate` 34 of 34, 0 stale; `VM-HOME-NOT-ISOLATED` killed by `T7c`. Closed.
+**F-2. Closed issues whose work was not done.** #778 and #779 (section 1 and C). Reopened and released by the owner on 2026-12-09 (D-1); work is item TS-10.
+**F-5. Four Sourcery findings on PR #883, all verified and fixed** [CI and RUN, head `92681688`]: T19c skipped the self-catalogue (`01d5c252`, proved by the mutant `VM-SELF-CATALOGUE-NOT-IN-MATRIX`, which survived before the fix); a failing `grep` made mutants look stale (`c416af70`, case T32); the policy still said the gate catalogues were Planned and a workflow comment was over 120 characters (`92681688`).
+**F-3. Placement and approval.** This file started untracked in the repository root, which the repository reserves for tool-mandated entry points; it now lives in `plans/` with the other work orders. The owner approved committing it (2026-12-09) on the condition that it holds no private or security information (scanned: no email, home path, token or key; TS-01 reworded to be generic). It is committed together with the pointers to it in `AGENTS.md`, `.gemini/instructions.md`, `.gemini/RULES/testing.md` and `.gemini/RULES/testing-preamble.md`, on a branch of its own (PR #884), referencing #879 (no new issue).
 
 ## 5. Work items
 
@@ -205,7 +210,9 @@ Nothing else is trustworthy until these land.
 - `lib/vde-function-trace` and `lib/vde-trace-bootstrap` and `docs/development/function-tracing.md` exist [CHECKED]. **[UNVERIFIED]** whether they can be reused; the doc describes them as a dry-run command tracer, a different purpose.
 - Must not claim coverage (testing.md "Coverage" says none is claimed). Use a new name and wording.
 
-**TS-10. Enforce test size, determinism and budgets.** (C; #778 and #779 are closed, see D-1)
+**TS-10. Enforce test size, determinism and budgets.** (C; #778 and #779, reopened and released by the owner on 2026-12-09)
+- Measured first (comments on #778 and #779): CI ran `git-fixture-isolation` in 400.4 s and `shibboleth-check` in 212.7 s against the 150 s budget, so budget enforcement needs a justification list (suite, cap, reason, owner, issue, expiry; caps only go down) and the two slow suites made fast.
+- Order: (1) budget enforcement with the list (#779); (2) the test-size and determinism checker with its own mutants (#778); (3) speed up the two slow suites and shrink the list; (4) persist the run history in CI (#779).
 - Detect a unit suite that starts a container, uses the network, or calls `sleep`. Move the two known exceptions to the medium tier or justify them in a list that only shrinks.
 - Make the unit budget (150 s) and full-tier budget (1500 s) fail the run. Budgets only go down (testing.md).
 - Persist run history in CI (cache or artifact) so repeat-flake detection works there (#880).
@@ -256,13 +263,13 @@ Nothing else is trustworthy until these land.
 - RED: a fixture suite that always SKIPs shows up in the report. GREEN: the report names it.
 
 **TS-21. Close F-1 and F-4.** (`RT-TOTAL-NOT-SUMMED`, `VM-HOME-NOT-ISOLATED`)
-- Case `1e2` (F-1) and the re-aimed mutant (F-4) are committed locally, unpushed. Push them with PR #883, then read both legs in CI: `gate-runner` must show 17 of 17 killed with `1e2` as the first failure of `RT-TOTAL-NOT-SUMMED`, and `vde-mutate` must show 0 stale. Locally: `RT-TOTAL-NOT-SUMMED` killed by `1e2` (1 of 1, 74.8 s, `VDE_ROOT_DIR` exported); `VM-HOME-NOT-ISOLATED` killed by `T7c` (1 of 1, 40.8 s).
+- Case `1e2` (F-1) and the re-aimed mutant (F-4). Done: read in CI on head `92681688`: `gate-runner` 17 of 17 with `1e2` as the first failure of `RT-TOTAL-NOT-SUMMED`, and `vde-mutate` 34 of 34 with 0 stale.
 
 ### Closing
 
 **TS-22. Retire this file.** Done last, in its own pull request, only when section 8 holds and the owner says the refactoring is complete.
 - First move anything lasting into the permanent documents: the lessons L1 to L9 that are not yet in `docs/development/testing.md`, the final mutation catalogue list, and the decisions D-1 to D-2.
-- Then delete `VDE-SYSTEM-TEST-SUITE-REFACTORING.md` and remove every pointer to it. Find them with `grep -rn 'VDE-SYSTEM-TEST-SUITE-REFACTORING' .` (at writing: `AGENTS.md`, `.gemini/instructions.md` (the same block, a test keeps the two equal), `.gemini/RULES/testing.md`, `.gemini/RULES/testing-preamble.md` item 11). The grep must print nothing afterwards.
+- Then delete `VDE-SYSTEM-TEST-SUITE-REFACTORING.md` and remove every pointer to it. Find them with `git grep -n 'VDE-SYSTEM-TEST-SUITE-REFACTORING'` (tracked files only, so a reflog or a stale clone cannot match; at writing: `AGENTS.md`, `.gemini/instructions.md` (the same block, a test keeps the two equal), `.gemini/RULES/testing.md`, `.gemini/RULES/testing-preamble.md` item 11). `git grep` must print nothing afterwards.
 - RED: after deleting the file and leaving a pointer, the dangling-reference check of TS-02 fails. GREEN: file and pointers gone, every suite that polices those four files passes.
 - Notice: the pull request names the removal in its title, and the closing commit message tells agents and humans that the file is gone and where its lasting content went.
 
@@ -272,47 +279,41 @@ Nothing else is trustworthy until these land.
 
 ## 6. Status board (agents update this in the PR that changes a state)
 
-States: **Open** (nothing started), **In progress** (a branch or PR exists), **Done** (acceptance met and the CI evidence read from the job log), **Waiting** (needs the owner).
+States: **Open** (released by the owner, nothing started), **In progress** (claimed: a branch or draft PR exists and is named in the row), **Done** (acceptance met and the CI evidence read from the job log), **Waiting** (needs the owner: not released, or no issue yet and approval to open one is pending).
 
 | Item | State | Issue | PR / evidence |
 |---|---|---|---|
 | Phase 1 of #879 (harness, 2 catalogues) | Done | #879 | #882 merged `1cef9809` |
-| Phase 2 of #879 (gate and runner catalogues) | In progress | #781, #879 | #883 open, head `1762925a`; CI legs read: `gate-stamp` 37/37, `pr-reviewers` 8/8, `gate-hook` 32/32, `gate-runner` 16/17 (F-1), `vde-mutate` 31/31 with 1 stale (F-4) |
-| TS-22 (retire this file) | Open | none | last, when section 8 holds |
-| TS-21 (close F-1 and F-4) | In progress | #781 | two fixes committed locally (`8fa63d35`, `274f680b`), push in progress |
-| Adopt this file as the driver | In progress | #879 (related) | branch `docs/test-refactoring-driver`; the file and four pointers; owner approved committing it |
-| TS-01 | Open | none | |
-| TS-02 | Open | #830 (related) | |
-| TS-03 | Open | none | |
-| TS-04 | Open | none | |
-| TS-05 | Open | none | |
-| TS-06 | Open | none | |
-| TS-07 | Open | #881 (related) | |
-| TS-08 | Open | #879 phases 3 to 8 | |
-| TS-09 | Open | #881 | |
-| TS-10 | Waiting | #778, #779 closed | decision D-1 |
-| TS-11 | Open | none | |
-| TS-12 | Open | none | |
-| TS-13 | Open | none | |
-| TS-14 | Open | none | |
-| TS-15 | Open | #777 | |
-| TS-16 | Open | #780, #784 | |
-| TS-17 | Open | none | |
+| Phase 2 of #879 (gate and runner catalogues) | Done, awaiting merge | #781, #879 | PR #883 open, head `92681688`, all checks green; 127 of 127 mutants killed across the five legs (section 2); Sourcery threads answered |
+| TS-21 (close F-1 and F-4) | Done | #781 | in PR #883; read in CI on `92681688` (F-1, F-4) |
+| Adopt this file as the driver | In progress | #879 (related) | PR #884, branch `docs/test-refactoring-driver` |
+| TS-22 (retire this file) | Waiting | none | last, when section 8 holds; an issue needs the owner's approval |
+| TS-01 | Waiting | none | owner approval to open an issue; not released |
+| TS-02 | Waiting | #830 (related) | not released |
+| TS-03 | Waiting | none | owner approval to open an issue; not released |
+| TS-04 | Waiting | none | owner approval to open an issue; not released |
+| TS-05 | Waiting | none | owner approval to open an issue; not released |
+| TS-06 | Waiting | none | owner approval to open an issue; not released |
+| TS-07 | Waiting | #881 (related) | not released |
+| TS-08 | Open | #879 phases 3 to 8 | the next #879 work, when the owner says so |
+| TS-09 | Waiting | #881 | not released |
+| TS-10 | Open (released) | #778, #779 | reopened and released 2026-12-09; starts after PRs #883 and #884 merge |
+| TS-11 | Waiting | none | owner approval to open an issue; not released |
+| TS-12 | Waiting | none | owner approval to open an issue; not released |
+| TS-13 | Waiting | none | owner approval to open an issue; not released |
+| TS-14 | Waiting | none | owner approval to open an issue; not released |
+| TS-15 | Waiting | #777 | not released |
+| TS-16 | Waiting | #780, #784 | not released |
+| TS-17 | Waiting | none | owner approval to open an issue; not released |
 | TS-18 | Waiting | none | needs the owner |
-| TS-19 | Open | none | |
-| TS-20 | Open | none | |
+| TS-19 | Waiting | none | owner approval to open an issue; not released |
+| TS-20 | Waiting | none | owner approval to open an issue; not released |
 
 ## 7. Suggested order
 
-1. Finish phase 2 (PR #883): push the two TS-21 fixes, read all five legs again, Sourcery, then ask for approval naming the head sha. CI Summary is red until then.
-2. Wave 1 in this order: TS-01, TS-02, TS-03, TS-04, TS-05. TS-01 and TS-02 first, because they make the existing targets honest.
-3. TS-07 (the gap matrix) in parallel with Wave 1. It is read-only analysis and unblocks Wave 2 and 3 scoping.
-4. TS-19 and TS-20 early in Wave 2: they protect every later catalogue.
-5. Wave 2, then Wave 3. TS-08 and TS-12 benefit most from the TS-07 matrix.
-6. TS-18 whenever a person has repository admin access.
-7. TS-22 last: this file and its pointers are removed.
-
-The standing instruction from the owner remains: work only on #879 until it is complete. Items outside it start when the owner releases them.
+1. Merge PR #883 and PR #884, each on the owner's written approval naming its head sha. Refresh this board right before #884 merges (rule 12).
+2. **Released by the owner (2026-12-09): TS-10, that is #778 and #779.** Start them after the two merges, in the order given under TS-10.
+3. The standing instruction remains: work only on #879 until it is complete. Everything marked Waiting stays there until the owner releases it. The order the owner is expected to use, when releasing: Wave 1 (TS-01 and TS-02 first, because they make the existing targets honest, then TS-03, TS-04, TS-05), TS-07 (the gap matrix, read-only, unblocks scoping) in parallel with Wave 1, TS-19 and TS-20 early in Wave 2, then Wave 2 and Wave 3 (TS-08 and TS-12 benefit most from TS-07), TS-18 whenever a person has repository admin access, and TS-22 last: this file and its pointers are removed.
 
 ## 8. Definition of done for "full and professional"
 
@@ -337,5 +338,5 @@ The suite meets that bar when all of these hold. Each is checkable.
 1. Should the full BDD set run on every PR or on a schedule? That choice depends on how long the 34 features take, and nobody has measured it.
 2. Which of the four unwired integration suites need real Docker or hardware (`jupyterlab-spoke`, `spoke-smoke-matrix`, `tech-stack-empirical`, `runner-timing-docker`) and so need a separate runner?
 3. Is a macOS or multi-zsh-version matrix a real support commitment or an aspiration? TS-17 depends on that.
-4. **D-1.** #778 and #779 are closed but the test-size rule check and the budget enforcement they planned are not built, and `docs/development/testing.md` still says "Planned" for both. Reopen them, or approve new issues, or approve changing the document to say they were dropped?
-5. **D-2 (decided).** Commit this file and the pointers to it: approved by the owner on 2026-12-09, on the condition that no private or security information is in it.
+4. **D-1 (decided).** #778 and #779 are reopened and released by the owner on 2026-12-09; the work is item TS-10.
+5. **D-2 (decided).** Commit this file and the pointers to it: approved by the owner on 2026-12-09, on the condition that no private or security information is in it. Location: `plans/`, chosen by the owner after Sourcery's review of PR #884.

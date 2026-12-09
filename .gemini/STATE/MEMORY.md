@@ -3,6 +3,8 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
+> **Working on tests, the gate, the runner, the mutation catalogues or the CI test jobs? Read `plans/VDE-SYSTEM-TEST-SUITE-REFACTORING.md` first:** it is the one work order for the test suite refactoring (items, status board, rules, lessons). It is temporary and is removed, with its pointers, when the refactoring is complete.
+
 State snapshot: 2026-12-06
 
 ## SOVEREIGN BASELINE: 1.5.7
