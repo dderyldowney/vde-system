@@ -322,8 +322,9 @@ rm -rf -- "${LEAK}"
 # construction, so judging it here would make every harness mutant "die" of that artifact instead of a real test. The CI
 # step judges it on the real tree, where a stale entry is an error.
 test_start "T18 every real catalogue in tests/mutations/ applies cleanly to the real tree (no stale mutant)"
-typeset -a CATS=("${ROOT}"/tests/mutations/*.mut(N))
-CATS=("${(@)CATS:#*/vde-mutate.mut}")
+typeset -a ALL_CATS=("${ROOT}"/tests/mutations/*.mut(N))
+# T18 leaves the self-catalogue out (a harness mutant makes it look stale inside its own copy); T19c below needs every file
+typeset -a CATS=("${(@)ALL_CATS:#*/vde-mutate.mut}")
 if (( ${#CATS} == 0 )); then test_fail "T18" "no catalogue found in tests/mutations/"
 else
     run --check "${CATS[@]}"
@@ -369,7 +370,7 @@ else test_fail "T19b" "job '${JOB_ID:-<none>}' (must not be sovereign-tests), 30
 test_start "T19c the mutation job's matrix names every catalogue in tests/mutations, and lets the others finish when one fails"
 typeset MATRIX_LINE="$(print -r -- "${JOB_TEXT}" | grep -E '^        catalogue: \[')" CAT_FILE CAT_NAME MISSING=""
 typeset -a MATRIX_NAMES=( ${(s:, :)${${MATRIX_LINE#*\[}%\]*}} )
-for CAT_FILE in "${CATS[@]}"; do
+for CAT_FILE in "${ALL_CATS[@]}"; do
     CAT_NAME="${${CAT_FILE:t}%.mut}"
     (( ${MATRIX_NAMES[(Ie)${CAT_NAME}]} )) || MISSING+=" ${CAT_NAME}"
 done
