@@ -37,3 +37,35 @@ GC-GATE-FAILURE-LOST	lib/vde-gate-commits	|| rc=$?	|| rc=0	tests/unit/gate-commi
 GC-DIRTY-CHECKOUT-PASSES	lib/vde-gate-commits	if [[ "${clean}" != "${tree}" ]]; then	if false; then	tests/unit/gate-commits.test.zsh
 GC-FAILURE-STAMPED	lib/vde-gate-commits	if (( rc != 0 )); then	if false; then	tests/unit/gate-commits.test.zsh
 GC-FAST-STAMPED-AS-FULL	lib/vde-gate-commits	vde_stamp_write "${tree}" "${tier}" "${commit}" \	vde_stamp_write "${tree}" full \	tests/unit/gate-commits.test.zsh
+PH-MANUAL-DIRTY-ALLOWED	githooks/proof-of-life-hook.zsh	vde_pol_clean_tree >/dev/null || {	true || {	tests/unit/pre-push-gate-commits.test.zsh
+PH-TIPS-ALL-FAST	githooks/proof-of-life-hook.zsh	if (( _i == _total )) || (( ${+_tips[${_c}]} )); then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-ONLY-NEWEST-FULL	githooks/proof-of-life-hook.zsh	 || (( ${+_tips[${_c}]} )); then	; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-TIP-NOT-PEELED	githooks/proof-of-life-hook.zsh	git rev-parse --verify --quiet "${_lsha}^{commit}"	git rev-parse --verify --quiet "${_lsha}"	tests/unit/pre-push-gate-commits.test.zsh
+PH-CERTIFY-FAILURE-IGNORED	githooks/proof-of-life-hook.zsh	if ! vde_gate_certify_commit "${VDE_ROOT_DIR}" "${_c}" "${_tier}"; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-REUSE-NOT-COUNTED	githooks/proof-of-life-hook.zsh	if (( ${VDE_GATE_LAST_REUSED:-0} == 1 )); then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-EMPTY-PUSH-CERTIFIED	githooks/proof-of-life-hook.zsh	if (( ${#_commits} == 0 )); then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-INT-EXIT-CODE	githooks/proof-of-life-hook.zsh	_vde_hook_interrupted 130	_vde_hook_interrupted 1	tests/unit/pre-push-gate-commits.test.zsh
+PH-TERM-EXIT-CODE	githooks/proof-of-life-hook.zsh	_vde_hook_interrupted 143	_vde_hook_interrupted 1	tests/unit/pre-push-gate-commits.test.zsh
+PH-INTERRUPT-SILENT	githooks/proof-of-life-hook.zsh	The gate was interrupted. Push blocked.	The gate was stopped.	tests/unit/pre-push-gate-commits.test.zsh
+PH-MANUAL-RUN-UNDETECTED	githooks/proof-of-life-hook.zsh	[[ -z "${_ref_lines//[[:space:]]/}" ]] && _manual=1	false && _manual=1	tests/unit/pre-push-gate-commits.test.zsh
+PH-FULL-NOT-COUNTED	githooks/proof-of-life-hook.zsh	(( _full_count += 1 ))	:	tests/unit/pre-push-gate-commits.test.zsh
+GT-BAD-TIER-ACCEPTED	githooks/gate-tree.zsh	fast|full) ;;	fast|full|*) ;;	tests/unit/pre-push-gate-commits.test.zsh
+GT-OUTSIDE-TREE-RUNS	githooks/gate-tree.zsh	if [[ -z "${VDE_ROOT_DIR}" ]]; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+GT-AUDIT-MISSING-UNNAMED	githooks/gate-tree.zsh	if [[ ! -f "${VDE_ROOT_DIR}/bin/vde-enforce-uap.zsh" ]]; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+GT-AUDIT-BASE-NOT-REFRESHED	githooks/gate-tree.zsh	VDE_SHIB_REFRESH_BASE=1 zsh "${VDE_ROOT_DIR}/bin/vde-enforce-uap.zsh" --quiet || _rc=$?	zsh "${VDE_ROOT_DIR}/bin/vde-enforce-uap.zsh" --quiet || _rc=$?	tests/unit/pre-push-gate-commits.test.zsh
+GT-AUDIT-RESULT-IGNORED	githooks/gate-tree.zsh	--quiet || _rc=$?	--quiet || _rc=0	tests/unit/pre-push-gate-commits.test.zsh
+GT-GOSPEL-ALWAYS-RUN	githooks/gate-tree.zsh	[[ -f "${VDE_ROOT_DIR}/bin/vde-gospel-audit.zsh" ]] || return 0	true || return 0	tests/unit/pre-push-gate-commits.test.zsh
+GT-GOSPEL-RESULT-IGNORED	githooks/gate-tree.zsh	if ! zsh -e "${VDE_ROOT_DIR}/bin/vde-gospel-audit.zsh" --quiet; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+GT-SUITE-RESULT-IGNORED	githooks/gate-tree.zsh	_gate_scrubbed zsh "${VDE_ROOT_DIR}/tests/run-sovereign-tests.zsh" || _rc=$?	_gate_scrubbed zsh "${VDE_ROOT_DIR}/tests/run-sovereign-tests.zsh" || _rc=0	tests/unit/pre-push-gate-commits.test.zsh
+GT-HOME-NOT-SCRUBBED	githooks/gate-tree.zsh	HOME="${_GATE_HOME}"	HOME="${HOME}"	tests/unit/pre-push-gate-commits.test.zsh
+GT-GIT-VARS-NOT-SCRUBBED	githooks/gate-tree.zsh	env "${_VDE_GATE_SCRUB[@]}" HOME=	env HOME=	tests/unit/pre-push-gate-commits.test.zsh
+GT-BEHAVE-RESULT-IGNORED	githooks/gate-tree.zsh	--junit-directory "${_junit_dir}" || _behave_rc=$?	--junit-directory "${_junit_dir}" || _behave_rc=0	tests/unit/pre-push-gate-commits.test.zsh
+GT-FAST-RUNS-FULL-STEPS	githooks/gate-tree.zsh	if [[ "${_TIER}" == full ]]; then	if true; then	tests/unit/pre-push-gate-commits.test.zsh
+GT-UNRUNNABLE-SUITE-RUN	githooks/gate-tree.zsh	(( ${_runnable[(Ie)${_s}]} )) && _to_run+=( "${_s}" )	_to_run+=( "${_s}" )	tests/unit/pre-push-gate-commits.test.zsh
+GT-MERGE-VS-ITSELF	githooks/gate-tree.zsh	--diff-filter=AM HEAD^1 HEAD)"	--diff-filter=AM HEAD HEAD)"	tests/unit/pre-push-gate-commits.test.zsh
+GT-MODIFIED-SUITES-SKIPPED	githooks/gate-tree.zsh	--diff-filter=AM --root HEAD)"	--diff-filter=A --root HEAD)"	tests/unit/pre-push-gate-commits.test.zsh
+GT-ANY-DIR-SUITE	githooks/gate-tree.zsh	[[ "${_f:h}" == tests/unit && "${_f:t}" == *.test.zsh ]]	[[ "${_f:t}" == *.test.zsh ]]	tests/unit/pre-push-gate-commits.test.zsh
+GT-SUITE-FAILURE-CONTINUES	githooks/gate-tree.zsh	_gate_timed "unit suite ${_s}" _gate_run_suite "${_s}" || return $?	_gate_timed "unit suite ${_s}" _gate_run_suite "${_s}" || true	tests/unit/pre-push-gate-commits.test.zsh
+GT-EXIT-CODE-LOST	githooks/gate-tree.zsh	exit ${_gate_rc}	exit 0	tests/unit/pre-push-gate-commits.test.zsh
+GT-STEP-STATUS-LOST	githooks/gate-tree.zsh	"$@" || rc=$?	"$@" || rc=0	tests/unit/pre-push-gate-commits.test.zsh
+GT-HISTORY-RESULT-ALWAYS-PASS	githooks/gate-tree.zsh	(( rc == 0 )) && _result=pass	_result=pass	tests/unit/gate-step-history.test.zsh

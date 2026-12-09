@@ -351,6 +351,7 @@ test_start "orchestrator: an identical second push reruns nothing"
 typeset before_rerun="$(gate_runs)"
 gate_push "refs/heads/main ${C3} refs/heads/main ${C0}"
 (( GATE_RC == 0 )) && [[ "$(gate_runs)" == "${before_rerun}" ]]; verdict "the stamps satisfy every commit" $? "rc ${GATE_RC}, runs [$(gate_runs)]"
+[[ "${GATE_OUT}" == *"3 commit(s) checked (3 reused), tip fully certified"* ]]; verdict "the summary counts the three reused commits" $? "output was [${GATE_OUT[1,400]}]"
 
 test_start "orchestrator: an expired stamp reruns the check"
 typeset stamp_file
@@ -622,8 +623,10 @@ interrupt_case() {
         verdict "${label}: the tip's check is running when the signal lands" 1 "the gate-tree stub never started"
     fi
     kill -"${sig}" "${GATE_PID}" 2>/dev/null
-    wait "${GATE_PID}"; GATE_RC=$?
+    # zsh runs a trap only when its foreground child ends, so the blocked stub is released right after the signal
+    # lands; waiting for the hook first would sit out the stub's whole 60 s bound (measured: about 60 s per case).
     : > "${GSTATE}/release"
+    wait "${GATE_PID}"; GATE_RC=$?
     INT_OUT="$(<"${GBASE}/bg.out")"
     (( GATE_RC == want )); verdict "${label}: exit status ${want}" $? "rc ${GATE_RC}: ${INT_OUT[1,300]}"
     [[ "${INT_OUT}" == *"The gate was interrupted. Push blocked."* ]]; verdict "${label}: the interrupt message is printed" $? "output: ${INT_OUT[1,300]}"
@@ -1145,6 +1148,60 @@ run_gate_in_commit fast
 test_start "gate-tree full: a commit's own lib/vde-test-env (exit 0) cannot pass; the pushing tree's audit runs and refuses"
 run_gate_in_commit full
 (( RC == 1 )) && [[ "${OUT}" == *"Sovereign Audit Failed"* ]]; verdict "exit 1 with the audit failure" $? "rc ${RC}: ${OUT[1,300]}"
+
+# =====================================================================================
+# E. gate-tree guards: the usage line, the tree check, a missing step, the scrubbed environment, which suites count
+#    (each pinned by a mutant in tests/mutations/gate.mut)
+# =====================================================================================
+test_start "gate-tree: a tier other than fast or full is refused with exit 4 and the usage line, and nothing runs"
+gt_reset
+gt_run bogus
+(( GATE_RC == 4 )) && [[ "${GATE_OUT}" == *"usage: gate-tree.zsh fast|full"* ]] && [[ -z "$(gt_steps)" ]]; verdict "exit 4, the usage line, no step ran" $? "rc ${GATE_RC}, steps [$(gt_steps)]: ${GATE_OUT[1,200]}"
+
+test_start "gate-tree: run outside a git tree it exits 4 and says so"
+gt_reset
+GATE_OUT="$(cd "${GT_BASE}/callerhome" && PATH="${GT_STUBS}:${PATH}" HOME="${GT_BASE}/callerhome" zsh "${GT}/githooks/gate-tree.zsh" fast 2>&1)"; GATE_RC=$?
+(( GATE_RC == 4 )) && [[ "${GATE_OUT}" == *"not inside a git tree"* ]]; verdict "exit 4 with the reason" $? "rc ${GATE_RC}: ${GATE_OUT[1,200]}"
+
+test_start "gate-tree: a missing audit script is named as missing (exit 4), not reported as a failed start"
+gt_reset
+mv "${GT}/bin/vde-enforce-uap.zsh" "${GT}/bin/audit.hold"
+gt_run fast
+mv "${GT}/bin/audit.hold" "${GT}/bin/vde-enforce-uap.zsh"
+(( GATE_RC == 4 )) && [[ "${GATE_OUT}" == *"bin/vde-enforce-uap.zsh is missing"* ]]; verdict "exit 4 and the missing script is named" $? "rc ${GATE_RC}: ${GATE_OUT[1,300]}"
+
+test_start "gate-tree: a tree with no Gospel Audit script skips that step and still passes"
+gt_reset
+mv "${GT}/bin/vde-gospel-audit.zsh" "${GT}/bin/gospel.hold"
+gt_run fast
+mv "${GT}/bin/gospel.hold" "${GT}/bin/vde-gospel-audit.zsh"
+(( GATE_RC == 0 )) && [[ "$(gt_steps)" != *gospel* ]]; verdict "rc 0 and the Gospel step did not run" $? "rc ${GATE_RC}, steps [$(gt_steps)]: ${GATE_OUT[1,200]}"
+
+test_start "gate-tree: the audit runs with the shrink-only base refresh switched on"
+gt_reset
+rm -f "${GSTATE}/audit-env.log"
+print -rl -- '#!/usr/bin/env zsh' 'typeset _ZSH_PURE=${(%):-%x}' 'print -r -- "base=${VDE_SHIB_REFRESH_BASE-unset}" >> "'"${GSTATE}"'/audit-env.log"' > "${GT}/bin/vde-enforce-uap.zsh"
+gt_run fast
+put_stub "${GT}/bin/vde-enforce-uap.zsh" "${STEP_STUB}" audit
+[[ -f "${GSTATE}/audit-env.log" && "$(<"${GSTATE}/audit-env.log")" == "base=1" ]]; verdict "VDE_SHIB_REFRESH_BASE=1 reaches the audit" $? "audit saw [$(<"${GSTATE}/audit-env.log" 2>/dev/null)]"
+
+test_start "gate-tree fast: only a suite under tests/unit counts, whatever the file name"
+mkdir -p "${GT}/tests/other"
+print -r -- "# not a unit suite" > "${GT}/tests/other/b.test.zsh"
+git -C "${GT}" add -A && git -C "${GT}" commit -qm "x9 a .test.zsh outside tests/unit"
+gt_reset
+gt_run fast
+gt_steps_is "no unit suite runs for a file outside tests/unit" "audit"$'\n'"gospel"
+
+test_start "gate-tree fast: the suites run under the scratch HOME and without the git variables that select a repository"
+print -rl -- '#!/usr/bin/env zsh' 'typeset _ZSH_PURE=${(%):-%x}' 'print -r -- "home=${HOME} index=${GIT_INDEX_FILE-unset}" >> "'"${GSTATE}"'/probe.log"' > "${GT}/tests/unit/a.test.zsh"
+git -C "${GT}" commit -qam "x10 env probe in a.test.zsh"
+gt_reset
+rm -f "${GSTATE}/probe.log"
+GATE_OUT="$(cd "${GT}" && GIT_INDEX_FILE="${GT}/.git/index" PATH="${GT_STUBS}:${PATH}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh fast 2>&1)"; GATE_RC=$?
+typeset probe_line=""
+[[ -f "${GSTATE}/probe.log" ]] && probe_line="$(<"${GSTATE}/probe.log")"
+[[ "${probe_line}" == home=*" index=unset" && "${probe_line}" != "home=${GT_BASE}/callerhome index="* ]]; verdict "HOME is the gate's scratch HOME and GIT_INDEX_FILE is unset in the suite" $? "the suite saw [${probe_line}] (rc ${GATE_RC})"
 
 gt_reset
 
