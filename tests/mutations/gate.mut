@@ -18,3 +18,22 @@ PS-PRUNE-TIER-BY-NAME	lib/vde-pol-stamp	want=fast	want=full	tests/unit/pol-stamp
 PS-CLEAR-TAKES-OTHER-TREES	lib/vde-pol-stamp	"${dir}/${tree}".*(N)	"${dir}"/*(N)	tests/unit/pol-stamp.test.zsh
 PS-DIRTY-TREE-STAMPABLE	lib/vde-pol-stamp	[[ -z "${st}" ]] || return 1	true	tests/unit/pol-stamp.test.zsh
 PS-HIDDEN-FLAGS-IGNORED	lib/vde-pol-stamp	[[ "${flags}" != *$'\n'[^H]\ * && "${flags}" != [^H]\ * ]] || return 1	true	tests/unit/pol-stamp.test.zsh
+GC-DELETE-LISTED	lib/vde-gate-commits	_vde_gate_is_zero "${lsha}" && continue	false && continue	tests/unit/gate-commits.test.zsh
+GC-UNKNOWN-RSHA-TRUSTED	lib/vde-gate-commits	 || ! git cat-file -e "${rsha}^{commit}" 2>/dev/null; then	; then	tests/unit/gate-commits.test.zsh
+GC-NEW-BRANCH-ANY-REMOTE	lib/vde-gate-commits	--not "--remotes=${remote}"	--not --remotes	tests/unit/gate-commits.test.zsh
+GC-REMOTE-UNCONFIGURED-TRUSTED	lib/vde-gate-commits	 && git config --get "remote.${remote}.url" >/dev/null 2>&1; then	; then	tests/unit/gate-commits.test.zsh
+GC-RANGE-NEWEST-FIRST	lib/vde-gate-commits	git rev-list --topo-order --reverse "${rsha}..	git rev-list --topo-order "${rsha}..	tests/unit/gate-commits.test.zsh
+GC-DUPLICATES-LISTED	lib/vde-gate-commits	(( ${seen[(Ie)${sha}]} == 0 )) || continue	true	tests/unit/gate-commits.test.zsh
+GC-LAST-LINE-DROPPED	lib/vde-gate-commits	 || [[ -n "${lref}" ]]; do	; do	tests/unit/gate-commits.test.zsh
+GC-STEP-NAME-WRONG	lib/vde-gate-commits	1) print -r -- "the Sovereign Audit" ;;	1) print -r -- "the Sovereign suite" ;;	tests/unit/gate-commits.test.zsh
+GC-BAD-TIER-RUNS	lib/vde-gate-commits	[[ "${tier}" == fast || "${tier}" == full ]] || {	true || {	tests/unit/gate-commits.test.zsh
+GC-UNRESOLVED-SILENT	lib/vde-gate-commits	does not resolve	is not resolved	tests/unit/gate-commits.test.zsh
+GC-REUSED-NOT-SET	lib/vde-gate-commits	        VDE_GATE_LAST_REUSED=1	        VDE_GATE_LAST_REUSED=0	tests/unit/gate-commits.test.zsh
+GC-REUSED-NOT-RESET	lib/vde-gate-commits	    VDE_GATE_LAST_REUSED=0	    :	tests/unit/gate-commits.test.zsh
+GC-STAMP-NOT-REUSED	lib/vde-gate-commits	if vde_stamp_valid "${tree}" "${tier}" "${commit}"; then	if false; then	tests/unit/gate-commits.test.zsh
+GC-RUNS-IN-GATE-ROOT	lib/vde-gate-commits	( cd "${wt}" && env	( cd "${gate_root}" && env	tests/unit/gate-commits.test.zsh
+GC-GATE-ENV-NOT-SCRUBBED	lib/vde-gate-commits	env "${_VDE_GATE_SCRUB[@]}" zsh "${gate_root}/githooks/gate-tree.zsh"	zsh "${gate_root}/githooks/gate-tree.zsh"	tests/unit/gate-commits.test.zsh
+GC-GATE-FAILURE-LOST	lib/vde-gate-commits	|| rc=$?	|| rc=0	tests/unit/gate-commits.test.zsh
+GC-DIRTY-CHECKOUT-PASSES	lib/vde-gate-commits	if [[ "${clean}" != "${tree}" ]]; then	if false; then	tests/unit/gate-commits.test.zsh
+GC-FAILURE-STAMPED	lib/vde-gate-commits	if (( rc != 0 )); then	if false; then	tests/unit/gate-commits.test.zsh
+GC-FAST-STAMPED-AS-FULL	lib/vde-gate-commits	vde_stamp_write "${tree}" "${tier}" "${commit}" \	vde_stamp_write "${tree}" full \	tests/unit/gate-commits.test.zsh
