@@ -105,7 +105,7 @@ A test that has only ever passed proves nothing, and "I broke it by hand and it 
 - **Who runs it.** The CI job "Mutation checks" (its own job, one runner per catalogue file in a matrix, each with a 30 minute limit and in parallel with the others, because each harness mutant runs a whole unit suite and the catalogues together would not fit one 30 minute job; `tests/unit/vde-mutate.test.zsh` refuses a catalogue file the matrix does not name) runs every catalogue, with the job token and `VDE_REQUIRE_LIVE_GH=1` for the live suites (a skipped live suite would pass and let a mutant survive). A new or changed guard adds its mutants to a catalogue in the same pull request, with the literal run in the evidence.
 - **The harness is held to its own rule**: `tests/mutations/vde-mutate.mut` holds mutants of the harness, judged by its own unit suite.
 
-Status: the engine, the catalogue for the sentinel report and the catalogue for the harness are implemented (#879). Planned (#879, #781): the catalogue for the gate and the test tooling, systematic mutant generation, accepted survivors, every suite declaring its mutants (a shrink-only baseline), the pre-push step and a no-drop ratchet, and the mutation section of the test report.
+Status: the engine, the catalogue for the sentinel report, the catalogue for the harness and the three gate catalogues (`gate-stamp`, `gate-hook`, `gate-runner`: the stamp store, the commit certification, the hook, `gate-tree.zsh` and the runner timing code) are implemented (#879, #781); the CI job runs one catalogue per runner. Planned (#879): catalogues for the product code, systematic mutant generation, accepted survivors, every suite declaring its mutants (a shrink-only baseline), the pre-push step and a no-drop ratchet, and the mutation section of the test report.
 
 Fake tests are forbidden. The rule and its examples are in `.gemini/RULES/fake_tests.md`; this policy does not restate them.
 
@@ -205,8 +205,7 @@ Tools that change the system (they install packages, or delete or change files o
 | Audit findings as SARIF 2.1.0 | Not yet in the tooling | Planned (#784) |
 | Timing budget enforcement | Not yet in the tooling | Planned (#779) |
 | Pinned test environment | Not yet in the tooling | Planned (#780) |
-| Mutation checks (engine, sentinel and harness catalogues) | `bin/vde-mutate.zsh`, `tests/mutations/` | Implemented |
-| Mutation checks for the gate and the tooling (the catalogue) | Not yet in the tooling | Planned (#781) |
+| Mutation checks (engine, sentinel, harness and gate catalogues) | `bin/vde-mutate.zsh`, `tests/mutations/` | Implemented |
 | Style (4-space indentation) conformance | Not yet in the tooling | Planned (#777) |
 | Reviewer checklist (Testing Policy step in the reviewer skill) | `.gemini/SKILLS/reviewer.md` | Implemented |
 | Test-first evidence in commits and pull requests (rule wording in every document agents load) | `docs/development/testing.md`, `.gemini/instructions.md`, `AGENTS.md`, `.gemini/RULES/testing.md`, `.gemini/RULES/testing-preamble.md`, the reviewer, coder and tester skills, and `tests/unit/test-first-commit-order.test.zsh` | Implemented |

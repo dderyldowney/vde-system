@@ -199,8 +199,8 @@ jobs:
     name: Mutation checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # One runner per catalogue file (the gate catalogues alone take about 20 minutes serially); a catalogue not named here never
-    # runs, which tests/unit/vde-mutate.test.zsh (T19c) refuses.
+    # One runner per catalogue file (the gate catalogues alone take about 20 minutes serially);
+    # a catalogue not named here never runs, which tests/unit/vde-mutate.test.zsh (T19c) refuses.
     strategy:
       fail-fast: false
       matrix:
