@@ -67,14 +67,17 @@ usage() {
 }
 
 # count occurrences of a literal text in a string
+# count_in <file> <text>: how many times the one-line text occurs in the file (non-overlapping, byte for byte). A fixed-string
+# grep, because matching the whole file as a zsh pattern cost 0.7 s per mutant (90 s to check the 124 mutants of the catalogues).
+# Returns 2 (and prints nothing) when grep itself fails (a status above 1): an error is not "the text is not there".
 count_in() {
-    local text="$1" find="$2" rest n=0
-    rest="${text}"
-    while [[ "${rest}" == *"${find}"* ]]; do
-        n=$(( n + 1 ))
-        rest="${rest#*"${find}"}"
-    done
-    print -r -- "${n}"
+    local out rc
+    local -a hits
+    out="$(LC_ALL=C grep -oF -e "$2" -- "$1" 2>/dev/null)"; rc=$?
+    (( rc <= 1 )) || return 2
+    # an explicit array: ${#${(f)out}} of ONE line would be that line's length, not 1
+    hits=( ${(f)out} )
+    print -r -- ${#hits}
 }
 
 # read a whole file into REPLY keeping trailing newlines exactly (never captured with $(...), which strips them: the copy is
@@ -174,8 +177,7 @@ main() {
             stale_why[${ids[i]}]="file ${files[i]} resolves outside the tree through a symlink"
             continue
         fi
-        slurp "${root}/${files[i]}"; text="${REPLY}"
-        n="$(count_in "${text}" "${finds[i]}")"
+        n="$(count_in "${root}/${files[i]}" "${finds[i]}")" || { print -r -- "no verdict: could not count the text of ${ids[i]} in ${files[i]} (the counting tool failed)" >&2; return 4; }
         if (( n == 0 )); then stale_why[${ids[i]}]="text not found in ${files[i]}"
         elif (( n > 1 )); then stale_why[${ids[i]}]="text occurs ${n} times in ${files[i]}, must be exactly once"
         fi
@@ -235,7 +237,8 @@ main() {
         local rd rs
         rd="$(mktemp -d "${SCRATCH}/run-XXXXXX")" || return 125
         mkdir -p "${rd}/home" "${rd}/tmp"
-        (cd "${copy}" && env HOME="${rd}/home" TMPDIR="${rd}/tmp" timeout -k "${kill_s}" "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
+        # VDE_ROOT_DIR names the copy: the unit suites test the tree it names, and CI exports it for the real checkout
+        (cd "${copy}" && env HOME="${rd}/home" TMPDIR="${rd}/tmp" VDE_ROOT_DIR="${copy}" timeout -k "${kill_s}" "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
         rs=$?
         rm -rf -- "${rd}"
         return ${rs}
@@ -274,7 +277,8 @@ main() {
         fi
         slurp "${copy}/${files[i]}"; orig="${REPLY}"
         # the stale check read the root; a file that changed before the copy was taken is judged on what the COPY holds
-        if (( $(count_in "${orig}" "${finds[i]}") != 1 )); then
+        n="$(count_in "${copy}/${files[i]}" "${finds[i]}")" || { print -r -- "no verdict: could not count the text of ${ids[i]} in ${files[i]} (the counting tool failed)" >&2; return 4; }
+        if (( n != 1 )); then
             print -r -- "STALE ${ids[i]} (${srcs[i]}): text is no longer in ${files[i]} exactly once (the file changed after the check)"; stale=$(( stale + 1 ))
             record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"STALE\",\"seconds\":0,\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
             continue

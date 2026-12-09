@@ -41,6 +41,8 @@ print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] && exit 0; trap "" TERM; while :; do :; done' > "${FIX}/tests/stubborn.test.zsh"
 # a suite that passes only while calc.zsh still ends with its newline byte (the copy must be restored byte for byte)
 print -r -- '[[ "$(tail -c1 calc.zsh | od -An -tx1)" == " 0a" ]] || { print -r -- "[FAIL] calc.zsh lost its final newline"; exit 1; }' > "${FIX}/tests/eof.test.zsh"
+# a suite that, like the real unit suites, takes the tree it tests from VDE_ROOT_DIR when that is set (CI sets it for the whole job)
+print -r -- 'typeset R="${VDE_ROOT_DIR:-${PWD}}"; [[ "$(zsh "${R}/calc.zsh" 2 3)" == 5 ]] || { print -r -- "[FAIL] sum is wrong (tree ${R})"; exit 1; }' > "${FIX}/tests/rooted.test.zsh"
 # a suite that passes unmutated and, once the code is mutated, makes the file read-only (so the harness cannot restore it)
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || chmod 444 calc.zsh; exit 0' > "${FIX}/tests/lock.test.zsh"
 # a suite that leaves a marker in its HOME and fails when it finds one: it passes only when each run has a fresh HOME
@@ -296,6 +298,21 @@ expect "T29 state a suite left in HOME does not reach the next run (the stateful
 mkcat eof.mut "E1${TAB}calc.zsh${TAB}\$1 + \$2${TAB}\$1 + \$2 + 0${TAB}tests/eof.test.zsh"
 expect "T30 the mutated and restored copy keeps its final newline (an equivalent mutant SURVIVES the eof suite)" 1 "SURVIVED E1" -- --root "${FIX}" "${FIX}/eof.mut"
 
+# a read or execution error of the counting tool is an error, never "the text is not there": a failing grep once made every mutant STALE
+mkdir -p "${FIX}/grepshim" && print -rl -- '#!/usr/bin/env zsh' 'print -u2 "grep: simulated read error"' 'exit 2' > "${FIX}/grepshim/grep" && chmod +x "${FIX}/grepshim/grep"
+EXTRA_ENV=(PATH="${FIX}/grepshim:${PATH}")
+expect "T32 a grep that fails while counting gives no verdict (exit 4, names the file), never a STALE mutant" 4 "no verdict" "calc.zsh" -- --check --root "${FIX}" "${FIX}/killed.mut"
+EXTRA_ENV=()
+test_start "T32b the failing-grep output does not call the mutant stale"
+[[ "${OUT}" != *STALE* ]] && test_pass "T32b" || test_fail "T32b" "output: ${OUT}"
+
+# CI exports VDE_ROOT_DIR (the real checkout) for the whole job, and the real unit suites test the tree it names: unless the harness
+# points it at the scratch copy, every mutant is invisible to them and SURVIVES (all 37 gate mutants did, in the first CI run).
+mkcat rooted.mut "R1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/rooted.test.zsh"
+EXTRA_ENV=(VDE_ROOT_DIR="${FIX}")
+expect "T31 a VDE_ROOT_DIR exported for the real tree does not hide a mutant from a suite that honours it (KILLED, by the copy's code)" 0 "KILLED R1" -- --root "${FIX}" "${FIX}/rooted.mut"
+EXTRA_ENV=()
+
 # --- the harness never touches the tree it judges, and leaves nothing --------------------------------------------
 test_start "T16 the judged tree is byte-identical after every run above"
 typeset AFTER="$(cd "${FIX}" && cat calc.zsh tests/*.zsh | cksum)"
@@ -313,8 +330,9 @@ rm -rf -- "${LEAK}"
 # construction, so judging it here would make every harness mutant "die" of that artifact instead of a real test. The CI
 # step judges it on the real tree, where a stale entry is an error.
 test_start "T18 every real catalogue in tests/mutations/ applies cleanly to the real tree (no stale mutant)"
-typeset -a CATS=("${ROOT}"/tests/mutations/*.mut(N))
-CATS=("${(@)CATS:#*/vde-mutate.mut}")
+typeset -a ALL_CATS=("${ROOT}"/tests/mutations/*.mut(N))
+# T18 leaves the self-catalogue out (a harness mutant makes it look stale inside its own copy); T19c below needs every file
+typeset -a CATS=("${(@)ALL_CATS:#*/vde-mutate.mut}")
 if (( ${#CATS} == 0 )); then test_fail "T18" "no catalogue found in tests/mutations/"
 else
     run --check "${CATS[@]}"
@@ -325,7 +343,7 @@ typeset -r CI_WORKFLOW="${ROOT}/.github/workflows/vde-ci.yml"
 typeset -a CI_LINES=("${(@f)$(<"${CI_WORKFLOW}")}")
 typeset -i HIT=0 STEP_START=0 STEP_END=${#CI_LINES} I
 for (( I = 1; I <= ${#CI_LINES}; I++ )); do
-    [[ "${CI_LINES[I]}" =~ '^[[:space:]]*run:[[:space:]]+zsh bin/vde-mutate\.zsh tests/mutations/\*\.mut[[:space:]]*$' ]] && { HIT=I; break; }
+    [[ "${CI_LINES[I]}" =~ '^[[:space:]]*run:[[:space:]]+zsh bin/vde-mutate\.zsh "tests/mutations/\$\{\{ matrix\.catalogue \}\}\.mut"[[:space:]]*$' ]] && { HIT=I; break; }
 done
 if (( HIT )); then
     for (( I = HIT; I >= 1; I-- )); do [[ "${CI_LINES[I]}" =~ '^[[:space:]]*- name:' ]] && { STEP_START=I; break; }; done
@@ -333,7 +351,7 @@ if (( HIT )); then
 fi
 typeset STEP="${(F)CI_LINES[STEP_START,STEP_END]}"
 if (( HIT )) && [[ "${STEP}" == *'GH_TOKEN: ${{ github.token }}'* && "${STEP}" == *"VDE_REQUIRE_LIVE_GH: '1'"* ]]; then test_pass "T19"
-else test_fail "T19" "no workflow step has the run line 'zsh bin/vde-mutate.zsh tests/mutations/*.mut' with GH_TOKEN and VDE_REQUIRE_LIVE_GH; step text: ${STEP:-<none>}"; fi
+else test_fail "T19" "no workflow step has the run line 'zsh bin/vde-mutate.zsh "tests/mutations/\${{ matrix.catalogue }}.mut"' with GH_TOKEN and VDE_REQUIRE_LIVE_GH; step text: ${STEP:-<none>}"; fi
 
 # The mutation run is long (each harness mutant runs a whole unit suite: 34 mutants took more than 11 minutes in CI and
 # pushed the Sovereign Tests job past its 20 minute limit), so it has a job of its own with room, and the summary job both
@@ -354,6 +372,18 @@ typeset SUM_NEEDS="$(print -r -- "${SUM_TEXT}" | grep -E '^    needs:')"
 if [[ -n "${JOB_ID}" && "${JOB_ID}" != sovereign-tests && "${JOB_TEXT}" == *$'\n    timeout-minutes: 30\n'* \
       && "${SUM_NEEDS}" == *"${JOB_ID}"* && "${SUM_TEXT}" == *'"$MUTATION_RESULT" == "cancelled"'* ]]; then test_pass "T19b"
 else test_fail "T19b" "job '${JOB_ID:-<none>}' (must not be sovereign-tests), 30 minute limit present: $([[ "${JOB_TEXT}" == *$'\n    timeout-minutes: 30\n'* ]] && print yes || print no); summary needs: '${SUM_NEEDS}'; summary fails on a cancelled mutation job: $([[ "${SUM_TEXT}" == *'"$MUTATION_RESULT" == "cancelled"'* ]] && print yes || print no)"; fi
+
+# The catalogues run as a matrix, one job each (the gate catalogues alone take about 20 minutes serially). A catalogue file
+# the matrix does not name would never run, so the matrix must name every file in tests/mutations/.
+test_start "T19c the mutation job's matrix names every catalogue in tests/mutations, and lets the others finish when one fails"
+typeset MATRIX_LINE="$(print -r -- "${JOB_TEXT}" | grep -E '^        catalogue: \[')" CAT_FILE CAT_NAME MISSING=""
+typeset -a MATRIX_NAMES=( ${(s:, :)${${MATRIX_LINE#*\[}%\]*}} )
+for CAT_FILE in "${ALL_CATS[@]}"; do
+    CAT_NAME="${${CAT_FILE:t}%.mut}"
+    (( ${MATRIX_NAMES[(Ie)${CAT_NAME}]} )) || MISSING+=" ${CAT_NAME}"
+done
+if [[ -n "${MATRIX_LINE}" && -z "${MISSING}" && "${JOB_TEXT}" == *$'\n      fail-fast: false\n'* ]]; then test_pass "T19c"
+else test_fail "T19c" "matrix line: '${MATRIX_LINE:-<none>}'; catalogues the matrix does not name:${MISSING:- none}; fail-fast false: $([[ "${JOB_TEXT}" == *$'\n      fail-fast: false\n'* ]] && print yes || print no)"; fi
 
 # Documentation (offline, always runs): the rule, the catalogue format and how to read a result must exist where an agent
 # looks: the Testing Policy (single source of truth), the rules file every agent reads, and the scripts reference.

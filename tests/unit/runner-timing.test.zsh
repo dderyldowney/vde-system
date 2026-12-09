@@ -287,6 +287,15 @@ else
     test_fail "1e total line 'Total suite time: <seconds>s (<n> suites)' with n = rows" "line: ${TOTAL_LINE:-none}"
 fi
 
+test_start "1e2 the total line sums the rows: at least 0.9s (b.test.zsh takes about a second), in the default locale"
+# Cases 5a-5d check the same thing under a decimal-comma locale, but they are skipped on a host without one (CI has none), so a total
+# that is never summed survived the mutation run in CI (RT-TOTAL-NOT-SUMMED) while the local run killed it.
+if [[ "${TOTAL_LINE}" =~ 'Total suite time: ([0-9]+\.[0-9])s' ]] && (( ${match[1]} >= 0.9 )); then
+    test_pass "1e2 total line: ${TOTAL_LINE}"
+else
+    test_fail "1e2 Total suite time of at least 0.9s" "line: ${TOTAL_LINE:-none}"
+fi
+
 test_start "1f the containers column: b created 2 containers; the audit, a, c and the integration suite 0"
 typeset wrong='' got exp
 for w in "${ALL[@]}"; do
@@ -666,21 +675,42 @@ else
     test_fail "6d cap: 256 creates show 256+ and 255 creates show 255" "256 window: ${got256:-none} 255 window: ${got255:-none}"
 fi
 
-test_start "6e a failing Sovereign Audit: the table prints with only a sovereign-audit row, the timing file gets that row, the runner exits non-zero"
+test_start "6e a failing Sovereign Audit (exit 7): the table prints with only a sovereign-audit row, the timing file gets that row, the runner exits with the audit's own status"
 new_fixture audit-fails || exit 1
 typeset FIX_AF="${SCRATCH}/audit-fails"
-print -l -- '#!/usr/bin/env zsh' 'exit 1' > "${FIX_AF}/bin/vde-enforce-uap.zsh" || exit 1
+print -l -- '#!/usr/bin/env zsh' 'exit 7' > "${FIX_AF}/bin/vde-enforce-uap.zsh" || exit 1
 chmod +x "${FIX_AF}/bin/vde-enforce-uap.zsh"
 run_in "${FIX_AF}" "${FIX_AF}/stubs:${PATH}" VDE_TEST_TIMING_FILE="${FIX_AF}/timing.txt"
 timing_section
 row_names
 typeset af_file=''
 [[ -f "${FIX_AF}/timing.txt" ]] && af_file="$(<"${FIX_AF}/timing.txt")"
-if [[ "${RC}" != 0 && "${OUT}" == *'SUITE TIMING'* && "${OUT}" != *'Running: a.test.zsh'* ]] \
+if [[ "${RC}" == 7 && "${OUT}" == *'SUITE TIMING'* && "${OUT}" != *'Running: a.test.zsh'* ]] \
     && (( ${#ROW_NAMES} == 1 )) && [[ "${ROW_NAMES[1]:-}" == sovereign-audit && "${af_file}" == *sovereign-audit* ]]; then
     test_pass "6e audit failure: rc=${RC}, SUITE TIMING with a sovereign-audit row only, file has the row"
 else
     test_fail "6e failing audit: non-zero rc, SUITE TIMING with only a sovereign-audit row, file has it" "rc=${RC} rows: ${ROW_NAMES[*]} file: ${af_file[1,200]//$'\n'/ | }"
+fi
+
+test_start "6k the table sorts by the number, not the text: a 10.5 s suite is listed above a 9.0 s one"
+# The fixture's copy of lib/vde-test-env gets a clock that reads its time from a file, so the two suites can "take" 9.0 s
+# and 10.5 s at once (a text sort would list "9.0" above "10.5").
+new_fixture sortclock || exit 1
+typeset FIX_SC="${SCRATCH}/sortclock"
+print -r -- 'vde_test_now() { local o=0; [[ -f "${FAKE_CLOCK_FILE}" ]] && o="$(<"${FAKE_CLOCK_FILE}")"; print -r -- "${o}"; }' >> "${FIX_SC}/lib/vde-test-env"
+print -r -- 0 > "${FIX_SC}/clock"
+print -l -- '#!/usr/bin/env zsh' 'print -r -- $(( $(<"${FAKE_CLOCK_FILE}") + 9.0 )) > "${FAKE_CLOCK_FILE}"' 'exit 0' > "${FIX_SC}/tests/unit/a.test.zsh"
+print -l -- '#!/usr/bin/env zsh' 'print -r -- $(( $(<"${FAKE_CLOCK_FILE}") + 10.5 )) > "${FAKE_CLOCK_FILE}"' 'exit 0' > "${FIX_SC}/tests/unit/b.test.zsh"
+chmod +x "${FIX_SC}/tests/unit/"*.test.zsh
+run_in "${FIX_SC}" "${FIX_SC}/stubs:${PATH}" FAKE_CLOCK_FILE="${FIX_SC}/clock"
+timing_section
+row_names
+typeset sc_a="${ROW_NAMES[(i)a.test.zsh]}" sc_b="${ROW_NAMES[(i)b.test.zsh]}" sc_ra sc_rb
+sc_ra="$(row_of a.test.zsh)"; sc_rb="$(row_of b.test.zsh)"
+if (( sc_b < sc_a )) && [[ "${sc_ra}" == *" 9.0s "* && "${sc_rb}" == *" 10.5s "* ]]; then
+    test_pass "6k b.test.zsh (10.5s) is listed above a.test.zsh (9.0s) (the runner exits 1 here, as everywhere in this fixture: c fails)"
+else
+    test_fail "6k numeric sort of the timing table" "rc=${RC} order: ${ROW_NAMES[*]} rows: [${sc_ra}] [${sc_rb}]"
 fi
 
 test_start "6f a VDE_TEST_TIMING_FILE in a directory that does not exist: exit 2 naming the path, and no suite runs"

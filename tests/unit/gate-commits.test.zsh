@@ -1,0 +1,212 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# Hermetic: the gate exports the private word list path and the maintainer may set the require flag; this suite runs a gate-tree stub in fixtures.
+vde_test_env_clear_private_list
+
+# Unit Tests: lib/vde-gate-commits on its own (issue #781, phase 2 of #879).
+#
+# tests/unit/pre-push-gate-commits.test.zsh covers the whole orchestrator, but two of its cases wait for an
+# interrupted gate and take about a minute each, which is too slow to judge a mutant with. This suite runs
+# the two library functions directly, with a stub gate-tree, in a few seconds, so tests/mutations/gate-stamp.mut can
+# break each guard of lib/vde-gate-commits and see a test fail. Nothing real is run: no container, no network,
+# every fixture lives in the scratch area.
+
+if [[ -z "${VDE_ROOT_DIR}" ]]; then
+    export VDE_ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+fi
+
+# Fixture isolation (Signet #656): the GIT_* variables that select a repository would send the fixtures into the
+# ENCLOSING repository; the ones that inject config or hooks are dropped too.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TEMPLATE_DIR
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+unset VDE_POL_STAMP_TTL
+
+typeset TESTS_PASSED=0
+typeset TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; ((TESTS_PASSED++)); return 0; }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; ((TESTS_FAILED++)); return 0; }
+# verdict <label> <status> <detail>: status 0 means the assertion holds.
+verdict() {
+    if (( $2 == 0 )); then test_pass "$1"; else test_fail "$1" "$3"; fi
+    return 0
+}
+
+source "${VDE_ROOT_DIR}/lib/vde-pol-stamp"
+source "${VDE_ROOT_DIR}/lib/vde-gate-commits"
+
+typeset gate_scratch base
+gate_scratch="$(vde_test_env_dir)" || exit 1
+[[ -n "${gate_scratch}" ]] || exit 1
+base="$(mktemp -d "${gate_scratch}/gate-commits.XXXXXX")" || exit 1
+trap 'rm -rf "${base}"' EXIT
+
+typeset ZERO40="0000000000000000000000000000000000000000"
+typeset UNKNOWN40="1111111111111111111111111111111111111111"
+
+# commit_in <dir> <subject> <content>: appends the content to f and commits.
+commit_in() {
+    print -r -- "$3" >> "$1/f"
+    git -C "$1" add f && git -C "$1" commit -qm "$2"
+}
+
+# =====================================================================================
+# A. vde_gate_range_commits
+# =====================================================================================
+typeset rrepo="${base}/range"
+mkdir -p "${rrepo}" && git -C "${rrepo}" init -q && git -C "${rrepo}" config user.email t@t && git -C "${rrepo}" config user.name t
+commit_in "${rrepo}" r0 v0; commit_in "${rrepo}" r1 v1; commit_in "${rrepo}" r2 v2
+typeset R0 R1 R2
+R0="$(git -C "${rrepo}" rev-parse HEAD~2)"; R1="$(git -C "${rrepo}" rev-parse HEAD~1)"; R2="$(git -C "${rrepo}" rev-parse HEAD)"
+git -C "${rrepo}" remote add origin /nonexistent-origin
+typeset OUT="" RC=0
+
+# range_of <remote> <ref lines>: the function's stdout in OUT, its status in RC.
+range_of() {
+    OUT="$(cd "${rrepo}" && print -r -- "$2" | vde_gate_range_commits "$1" 2>&1)"; RC=$?
+}
+
+test_start "range: two new commits over the remote sha are listed oldest first"
+range_of origin "refs/heads/main ${R2} refs/heads/main ${R0}"
+(( RC == 0 )) && [[ "${OUT}" == "${R1}"$'\n'"${R2}" ]]; verdict "two commits, oldest first" $? "got [${OUT}] rc ${RC}"
+
+test_start "range: a delete (local sha all zeros) contributes nothing"
+range_of origin "refs/heads/main ${ZERO40} refs/heads/main ${R2}"
+(( RC == 0 )) && [[ -z "${OUT}" ]]; verdict "a delete lists nothing, rc 0" $? "got [${OUT}] rc ${RC}"
+
+test_start "range: two ref lines that share a commit list it once"
+range_of origin "refs/heads/a ${R2} refs/heads/a ${R0}"$'\n'"refs/heads/b ${R2} refs/heads/b ${R0}"
+(( RC == 0 )) && [[ "${OUT}" == "${R1}"$'\n'"${R2}" ]]; verdict "each commit once, oldest first" $? "got [${OUT}] rc ${RC}"
+
+test_start "range: a last ref line with no newline is still read"
+OUT="$(cd "${rrepo}" && printf '%s' "refs/heads/main ${R2} refs/heads/main ${R0}" | vde_gate_range_commits origin 2>&1)"; RC=$?
+(( RC == 0 )) && [[ "${OUT}" == "${R1}"$'\n'"${R2}" ]]; verdict "the unterminated line is listed" $? "got [${OUT}] rc ${RC}"
+
+# R1 is on origin/main; R2 is on another remote's branch only.
+git -C "${rrepo}" update-ref refs/remotes/origin/main "${R1}"
+git -C "${rrepo}" update-ref refs/remotes/other/side "${R2}"
+
+test_start "range: a new branch lists the commits not on the named remote, even when another remote holds them"
+range_of origin "refs/heads/feat ${R2} refs/heads/feat ${ZERO40}"
+(( RC == 0 )) && [[ "${OUT}" == "${R2}" ]]; verdict "only R2 (R1 is on origin/main; other/side does not count for origin)" $? "got [${OUT}] rc ${RC}"
+
+test_start "range: an unknown remote sha takes the new-branch rule"
+range_of origin "refs/heads/feat ${R2} refs/heads/feat ${UNKNOWN40}"
+(( RC == 0 )) && [[ "${OUT}" == "${R2}" ]]; verdict "only R2 for an unknown remote sha" $? "got [${OUT}] rc ${RC}"
+
+test_start "range: a remote name that is not configured counts every remote-tracking ref"
+range_of nosuch "refs/heads/feat ${R2} refs/heads/feat ${ZERO40}"
+(( RC == 0 )) && [[ -z "${OUT}" ]]; verdict "R1 and R2 are both on some remote, so nothing is listed" $? "got [${OUT}] rc ${RC}"
+
+# =====================================================================================
+# B. vde_gate_step_name
+# =====================================================================================
+test_start "step names: each gate-tree exit status names its step"
+typeset -A want_step=(
+    1 "the Sovereign Audit" 3 "the Sovereign suite" 2 "the Proof of Life" 5 "the Gospel Audit"
+    4 "the gate could not run" 9 "the gate could not run (status 9)"
+)
+typeset st got_step
+for st in ${(k)want_step}; do
+    got_step="$(vde_gate_step_name "${st}")"
+    [[ "${got_step}" == "${want_step[$st]}" ]]; verdict "status ${st} is named" $? "got [${got_step}], expected [${want_step[$st]}]"
+done
+
+# =====================================================================================
+# C. vde_gate_certify_commit with a stub gate-tree
+# =====================================================================================
+typeset GFIX="${base}/fix" GSTATE="${base}/state"
+mkdir -p "${GFIX}/githooks" "${GSTATE}"
+git -C "${GFIX}" init -q && git -C "${GFIX}" config user.email t@t && git -C "${GFIX}" config user.name t
+cat > "${GFIX}/githooks/gate-tree.zsh" <<STUB
+#!/usr/bin/env zsh
+typeset _ZSH_PURE=\${(%):-%x}
+typeset subj
+print -r -- "\$1 \$(git rev-parse HEAD) \${PWD:A} \${GIT_INDEX_FILE-unset}" >> "${GSTATE}/runs.log"
+subj="\$(git log -1 --format=%s HEAD)"
+[[ -f "${GSTATE}/dirty.\${subj}" ]] && print -r -- dirt >> f
+[[ -f "${GSTATE}/fail.\${subj}" ]] && exit "\$(<"${GSTATE}/fail.\${subj}")"
+exit 0
+STUB
+commit_in "${GFIX}" c0 v0; commit_in "${GFIX}" c1 v1; commit_in "${GFIX}" c2 v2; commit_in "${GFIX}" c3 v3; commit_in "${GFIX}" c4 v4
+typeset C1 C2 C3 C4 T1 T2 T3
+C1="$(git -C "${GFIX}" rev-parse HEAD~3)"; C2="$(git -C "${GFIX}" rev-parse HEAD~2)"
+C3="$(git -C "${GFIX}" rev-parse HEAD~1)"; C4="$(git -C "${GFIX}" rev-parse HEAD)"
+T1="$(git -C "${GFIX}" rev-parse "${C1}^{tree}")"; T2="$(git -C "${GFIX}" rev-parse "${C2}^{tree}")"
+T3="$(git -C "${GFIX}" rev-parse "${C3}^{tree}")"
+cd "${GFIX}" || exit 1
+
+typeset CRC=0 COUT="" CERR=""
+# cert <commit> <tier>: runs the function in this shell (so VDE_GATE_LAST_REUSED is visible); streams go to COUT and CERR.
+cert() {
+    vde_gate_certify_commit "${GFIX}" "$1" "$2" > "${GSTATE}/o" 2> "${GSTATE}/e"; CRC=$?
+    COUT="$(<"${GSTATE}/o")"; CERR="$(<"${GSTATE}/e")"
+}
+runs_count() { [[ -f "${GSTATE}/runs.log" ]] && grep -c . "${GSTATE}/runs.log" || print 0; }
+wt_count() { git -C "${GFIX}" worktree list --porcelain | grep -c '^worktree '; }
+
+test_start "certify: a tier other than fast or full is refused and runs nothing"
+cert "${C1}" medium
+(( CRC == 1 )) && [[ "${CERR}" == *"tier must be fast or full"* ]] && [[ "$(runs_count)" == 0 ]]; verdict "a bad tier returns 1, says so, and the gate does not run" $? "rc ${CRC}, err [${CERR}], runs $(runs_count)"
+
+test_start "certify: a commit that does not resolve is refused"
+cert "${UNKNOWN40}" fast
+(( CRC == 1 )) && [[ "${CERR}" == *"does not resolve"* ]] && [[ "$(runs_count)" == 0 ]]; verdict "an unknown commit returns 1 with the reason" $? "rc ${CRC}, err [${CERR}], runs $(runs_count)"
+
+test_start "certify: an earlier commit is checked in its own detached worktree, and a fast stamp is written for it"
+cert "${C1}" fast
+typeset run_line run_sha run_pwd
+run_line="$(head -n 1 "${GSTATE}/runs.log" 2>/dev/null)"
+run_sha="${${(z)run_line}[2]}"; run_pwd="${${(z)run_line}[3]}"
+(( CRC == 0 )) && [[ "${COUT}" == "  commit ${C1[1,7]} passed the fast check" ]]; verdict "the commit passes and the success line names it and the tier" $? "rc ${CRC}, out [${COUT}], err [${CERR}]"
+[[ "${run_line}" == fast\ * ]]; verdict "the stub ran at the fast tier" $? "run line [${run_line}]"
+[[ "${run_sha}" == "${C1}" ]]; verdict "the stub saw the commit being certified, not the repository's HEAD" $? "stub HEAD ${run_sha}, expected ${C1}"
+[[ -n "${run_pwd}" && "${run_pwd}" != "${GFIX:A}" ]]; verdict "the stub ran in a throwaway directory, not in the gate root" $? "stub cwd ${run_pwd}, gate root ${GFIX:A}"
+(( VDE_GATE_LAST_REUSED == 0 )); verdict "a fresh run does not set the reused flag" $? "VDE_GATE_LAST_REUSED=${VDE_GATE_LAST_REUSED}"
+vde_stamp_valid "${T1}" fast "${C1}"; verdict "a fast stamp exists for the tree and commit" $? "no fast stamp"
+vde_stamp_valid "${T1}" full; (( $? != 0 )); verdict "a fast certification does not stamp the tree as full" $? "a full request was satisfied"
+[[ "$(wt_count)" == 1 ]]; verdict "no throwaway worktree is left registered" $? "worktrees: $(git -C "${GFIX}" worktree list)"
+typeset -a wt_left=( "${base}"/*/gate-wt.*(N) "${gate_scratch}"/gate-wt.*(N) )
+(( ${#wt_left} == 0 )); verdict "no gate-wt directory is left in the scratch area" $? "left: ${wt_left[*]}"
+
+test_start "certify: a second certification of the same commit reuses the stamp and runs nothing"
+cert "${C1}" fast
+(( CRC == 0 )) && [[ "${COUT}" == "already certified (tree ${T1[1,7]}, fast stamp)" ]] && [[ "$(runs_count)" == 1 ]]; verdict "the stamp is reused (out [${COUT}])" $? "rc ${CRC}, out [${COUT}], runs $(runs_count)"
+(( VDE_GATE_LAST_REUSED == 1 )); verdict "the reused flag is 1 on the reuse path" $? "VDE_GATE_LAST_REUSED=${VDE_GATE_LAST_REUSED}"
+
+test_start "certify: the reused flag is reset on the next call, even one that is refused"
+cert "${C1}" medium
+(( VDE_GATE_LAST_REUSED == 0 )); verdict "a refused call leaves the flag at 0" $? "VDE_GATE_LAST_REUSED=${VDE_GATE_LAST_REUSED}"
+
+test_start "certify: a failing gate blocks the commit, names the step, and writes no stamp"
+print -r -- 3 > "${GSTATE}/fail.c2"
+cert "${C2}" full
+(( CRC == 1 )) && [[ "${CERR}" == *"Commit ${C2[1,7]} \"c2\" failed the full check: the Sovereign suite. Push blocked."* ]]; verdict "rc 1 and the failure line names commit, subject, tier and step" $? "rc ${CRC}, err [${CERR}]"
+vde_stamp_valid "${T2}" full; (( $? != 0 )); verdict "no stamp was written for the failed tree" $? "a stamp exists"
+[[ "$(wt_count)" == 1 ]]; verdict "the failed run's worktree is removed" $? "worktrees: $(git -C "${GFIX}" worktree list)"
+
+test_start "certify: a gate that leaves its checkout dirty is a failure"
+: > "${GSTATE}/dirty.c3"
+cert "${C3}" fast
+(( CRC == 1 )) && [[ "${CERR}" == *"failed the fast check: left its tree dirty. Push blocked."* ]]; verdict "rc 1 and the dirty step is named" $? "rc ${CRC}, err [${CERR}]"
+vde_stamp_valid "${T3}" fast "${C3}"; (( $? != 0 )); verdict "no stamp for the dirtied tree" $? "a stamp exists"
+rm -f -- "${GSTATE}/dirty.c3"
+
+test_start "certify: the gate runs without the git variables that select a repository"
+export GIT_INDEX_FILE="${GFIX}/.git/index"
+cert "${C4}" fast
+unset GIT_INDEX_FILE
+typeset last_line="$(tail -n 1 "${GSTATE}/runs.log")"
+(( CRC == 0 )) && [[ "${last_line}" == *" unset" ]]; verdict "GIT_INDEX_FILE was not passed to the gate" $? "rc ${CRC}, last run [${last_line}]"
+
+echo "Passed: ${TESTS_PASSED} Failed: ${TESTS_FAILED}"
+(( TESTS_FAILED == 0 ))

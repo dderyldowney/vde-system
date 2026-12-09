@@ -199,6 +199,12 @@ jobs:
     name: Mutation checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # One runner per catalogue file (the gate catalogues alone take about 20 minutes serially);
+    # a catalogue not named here never runs, which tests/unit/vde-mutate.test.zsh (T19c) refuses.
+    strategy:
+      fail-fast: false
+      matrix:
+        catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner]
     permissions:
       contents: read
       checks: read
@@ -227,7 +233,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VDE_REQUIRE_LIVE_GH: '1'
           VDE_MUTATE_TIMEOUT: '120'
-        run: zsh bin/vde-mutate.zsh tests/mutations/*.mut
+        run: zsh bin/vde-mutate.zsh "tests/mutations/${{ matrix.catalogue }}.mut"
 
   # =============================================================================
   # Job 3: Sovereign Image Build (Hub-and-Spoke Lifecycle)
