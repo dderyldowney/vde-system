@@ -8,7 +8,7 @@
 
 ### **II. Signet Link (Mission Tracking)**
 - [ ] **Unbreakable Link**: Closes # (Must use 'Closes #N' to auto-close the Signet)
-- [ ] **Project item**: the item is in the owner's private Project with its Goal; Waiting on = You at the halt, Done at the merge
+- [ ] **Project item**: the item is in the owner's private Project with its Goal, the pull request is added to it (`wo place pr N GOAL`); Waiting on = You at the halt, Done at the merge
 
 ### **III. The Trial of the Gauntlet (Test Plan)**
 **Mandatory Evidence of the Heartbeat**:
