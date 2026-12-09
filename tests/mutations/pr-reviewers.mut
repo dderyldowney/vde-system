@@ -1,0 +1,13 @@
+# Mutants for bin/vde-pr-reviewers.zsh and the pins around it (issue #879). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+# The LIVE suite needs GH_TOKEN and VDE_REQUIRE_LIVE_GH=1 (a skipped live suite would pass and make a mutant survive).
+# Not catalogued on purpose: the pending verdict (exit 3), the latest-start-wins line and the same-second tie: no real data
+# exercises them, so no suite can kill a mutant there (stated in the tool header as UNVERIFIED, not hidden).
+PRR-APP-IDENTITY-INVERTED	bin/vde-pr-reviewers.zsh	if [[ "${c[6]}" != "${app}" ]]; then	if [[ "${c[6]}" == "${app}" ]]; then	tests/live/pr-reviewers-live.test.zsh
+PRR-COMMENT-WINDOW-START	bin/vde-pr-reviewers.zsh	${u:-0} >= ${s:-0}	${u:-0} < ${s:-0}	tests/live/pr-reviewers-live.test.zsh
+PRR-BUDGET-VERDICT-FLIPPED	bin/vde-pr-reviewers.zsh	NOT reviewed (skipped; budget notice found)	reviewed (skipped; budget notice found)	tests/live/pr-reviewers-live.test.zsh
+PRR-HEAD-SHA-LENGTH	bin/vde-pr-reviewers.zsh	'^[0-9a-f]{40}$'	'^[0-9a-f]{4}$'	tests/live/pr-reviewers-live.test.zsh
+PRR-PR-NUMBER-CHECK	bin/vde-pr-reviewers.zsh	'^[0-9]{1,9}$'	'^[a-z]{1,9}$'	tests/unit/pr-reviewers.test.zsh
+PRR-CI-RUN-LINE-ECHO	.github/workflows/vde-ci.yml	run: zsh tests/live/pr-reviewers-live.test.zsh	run: echo tests/live/pr-reviewers-live.test.zsh	tests/unit/pr-reviewers.test.zsh
+PRR-RULES-BULLET-REMOVED	.gemini/RULES/testing.md	- **A test that reads a live service goes RED: check the format first.**	- **Something else.**	tests/unit/pr-reviewers.test.zsh
+PRR-LIVE-SIZE-ROW-RENAMED	docs/development/testing.md	| Live | Reads a real	| Net | Reads a real	tests/unit/pr-reviewers.test.zsh

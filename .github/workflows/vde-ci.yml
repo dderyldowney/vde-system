@@ -168,6 +168,8 @@ jobs:
           VDE_REQUIRE_LIVE_GH: '1'
         run: zsh tests/live/pr-reviewers-live.test.zsh
 
+      # (The mutation checks run in their own job below: they outgrew this job's 20 minute limit.)
+
       # Runs even when the tests failed (if: always()) so a failing run still shows its summary. The summary script exits 2 on a
       # results file it cannot read or that is not a Sovereign file: that turns this step red on purpose, because a run whose
       # results cannot be summarised should not look clean. The results file path is set on both steps, and the wiring is pinned by tests/unit/test-summary.test.zsh (S8).
@@ -182,6 +184,50 @@ jobs:
           else
             print -r -- "No results file was written: the runner stopped before it could." >> "${GITHUB_STEP_SUMMARY}"
           fi
+
+  # =============================================================================
+  # Job 2b: Mutation checks (issue #879)
+  # =============================================================================
+  # bin/vde-mutate.zsh applies each catalogued defect to a scratch copy of the tree and demands that the named suite
+  # FAILS; a mutant the suite does not notice fails this job and is named. Each harness mutant runs a whole unit suite, so
+  # the run is long (34 mutants took more than 11 minutes) and has a job of its own, in parallel with the others, with a
+  # 30 minute limit. The catalogue for the sentinel report is judged by its live suite, so the step gets the same
+  # read-only token and the same require-live switch (a skipped live suite would pass and let a mutant survive).
+  # tests/unit/vde-mutate.test.zsh (T18, T19, T19b) pins that every catalogue applies cleanly, that the step exists, and
+  # that it keeps its own job, which the CI Summary waits for.
+  mutation-checks:
+    name: Mutation checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+      issues: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
+      - name: Install dependencies
+        shell: python3 {0}
+        timeout-minutes: 10
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
+
+      - name: Sovereign Audit (Rule A)
+        shell: zsh {0}
+        run: bin/vde-enforce-uap.zsh
+
+      - name: Mutation checks
+        shell: zsh {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VDE_REQUIRE_LIVE_GH: '1'
+          VDE_MUTATE_TIMEOUT: '120'
+        run: zsh bin/vde-mutate.zsh tests/mutations/*.mut
 
   # =============================================================================
   # Job 3: Sovereign Image Build (Hub-and-Spoke Lifecycle)
@@ -246,7 +292,7 @@ jobs:
     name: CI Summary
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [lint, sovereign-tests, image-build]
+    needs: [lint, sovereign-tests, mutation-checks, image-build]
     if: always()
 
     steps:
@@ -270,6 +316,7 @@ jobs:
         env:
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.sovereign-tests.result }}
+          MUTATION_RESULT: ${{ needs.mutation-checks.result }}
           BUILD_RESULT: ${{ needs.image-build.result }}
         run: |
           echo "╔════════════════════════════════════════════════════════════╗"
@@ -279,14 +326,17 @@ jobs:
           echo "Job Results:"
           echo "  ┌─ Linting: $LINT_RESULT"
           echo "  ├─ Sovereign Tests: $TEST_RESULT"
+          echo "  ├─ Mutation checks: $MUTATION_RESULT"
           echo "  └─ Image Builds: $BUILD_RESULT"
           echo ""
           echo "  Note: Container-required tests (DinD) are skipped in CI."
           echo "  Run 'make test-docker' locally for full lifecycle verification."
 
-          if [[ "$LINT_RESULT" == "failure" ]] || \
-             [[ "$TEST_RESULT" == "failure" ]] || \
-             [[ "$BUILD_RESULT" == "failure" ]]; then
+          # a cancelled job (a timeout) is a failure too: it used to leave this summary green
+          if [[ "$LINT_RESULT" == "failure" || "$LINT_RESULT" == "cancelled" ]] || \
+             [[ "$TEST_RESULT" == "failure" || "$TEST_RESULT" == "cancelled" ]] || \
+             [[ "$MUTATION_RESULT" == "failure" || "$MUTATION_RESULT" == "cancelled" ]] || \
+             [[ "$BUILD_RESULT" == "failure" || "$BUILD_RESULT" == "cancelled" ]]; then
             echo "::error::CI Pipeline Failed"
             exit 1
           else
