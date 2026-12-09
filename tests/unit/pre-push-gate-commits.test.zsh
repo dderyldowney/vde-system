@@ -647,6 +647,60 @@ interrupt_case TERM 143 "TERM"
 test_start "orchestrator interrupted by INT during the tip's check: exit 130, the interrupt message, no worktree or scratch left"
 interrupt_case INT 130 "INT"
 
+# group_interrupt_case <signal> <expected status> <label>: the push runs in its own process group (job control) and the signal goes to the
+# WHOLE group, as a terminal's Ctrl-C does. The blocked gate-tree stub is never released: it stops only because the signal reached it
+# (its own bound is 60 s), and the hook then cleans up. This is the case the two cases above cannot show, because they release the stub.
+group_interrupt_case() {
+    typeset sig="$1" want="$2" label="$3"
+    if ! command -v setsid >/dev/null 2>&1; then
+        print -r -- "[SKIP] ${label}: setsid is not installed, so the push cannot be given its own process group (UNVERIFIED on this machine)"
+        return 0
+    fi
+    typeset INT_OUT="" pgid
+    typeset -i gone=0 k=0
+    typeset -a left
+    mk_gate_fixture "grp-${sig}"
+    commit_in "${GFIX}" c1 v1
+    typeset GC0="$(git -C "${GFIX}" rev-parse HEAD~1)" GC1="$(git -C "${GFIX}" rev-parse HEAD)"
+    put_stub "${GFIX}/githooks/gate-tree.zsh" "${BLOCK_STUB}"
+    # setsid starts the hook as the leader of a new session and process group, so the group id is the pid of the process started here
+    print -r -- "refs/heads/main ${GC1} refs/heads/main ${GC0}" > "${GBASE}/bg-refs.txt"
+    HOME="${GBASE}/callerhome" setsid zsh -c 'cd "$1" && exec zsh githooks/proof-of-life-hook.zsh origin' _ "${GFIX}" \
+        < "${GBASE}/bg-refs.txt" > "${GBASE}/bg.out" 2>&1 &
+    GATE_PID=$!
+    pgid="${GATE_PID}"
+    if wait_for_file "${GSTATE}/started"; then
+        verdict "${label}: the tip's check is running when the signal lands" 0 ""
+    else
+        verdict "${label}: the tip's check is running when the signal lands" 1 "the gate-tree stub never started"
+    fi
+    kill -0 -- "-${pgid}" 2>/dev/null; verdict "${label}: the process group is alive before the signal" $? "no process in group ${pgid}"
+    kill -"${sig}" -- "-${pgid}" 2>/dev/null
+    zmodload zsh/zselect
+    while (( k++ < 200 )); do
+        kill -0 -- "-${pgid}" 2>/dev/null || { gone=1; break; }
+        zselect -t 5
+    done
+    wait "${GATE_PID}"; GATE_RC=$?
+    (( gone == 1 )); verdict "${label}: every process of the group has stopped within 10 s (the blocked check did not run out its 60 s bound)" $? "group ${pgid} is still running"
+    [[ ! -e "${GSTATE}/release" ]]; verdict "${label}: the stub was stopped by the signal, not released" $? "the release file exists"
+    INT_OUT="$(<"${GBASE}/bg.out")"
+    (( GATE_RC == want )); verdict "${label}: exit status ${want}" $? "rc ${GATE_RC}: ${INT_OUT[1,300]}"
+    [[ "${INT_OUT}" == *"The gate was interrupted. Push blocked."* ]]; verdict "${label}: the interrupt message is printed" $? "output: ${INT_OUT[1,300]}"
+    [[ "$(wt_count "${GFIX}")" == 1 ]]; verdict "${label}: no throwaway worktree is registered" $? "worktrees: $(git -C "${GFIX}" worktree list)"
+    left=( "$(<"${GSTATE}/scratch.path")"/gate-wt.*(N) )
+    (( ${#left} == 0 )); verdict "${label}: no gate-wt directory is left under the scratch area" $? "left: ${left[*]}"
+    # clean up a stub that survived (a failing run), so no process outlives the suite
+    : > "${GSTATE}/release"
+    return 0
+}
+
+test_start "orchestrator: TERM to the whole process group during the tip's check stops the check too (exit 143, no worktree or scratch left)"
+group_interrupt_case TERM 143 "group TERM"
+
+test_start "orchestrator: INT to the whole process group during the tip's check stops the check too (exit 130, no worktree or scratch left)"
+group_interrupt_case INT 130 "group INT"
+
 # --- C10: a subject with a literal backslash sequence is printed verbatim -------------
 test_start "orchestrator: a failing commit whose subject holds a literal backslash sequence prints it verbatim (no tab)"
 mk_gate_fixture subjesc
