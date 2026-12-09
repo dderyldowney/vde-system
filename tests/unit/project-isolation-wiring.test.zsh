@@ -14,6 +14,7 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   P1  .gemini/RULES/security-preamble.md (every sub-agent prompt begins with it) carries the rule and names the rule file.
 #   P2  .gemini/instructions.md and AGENTS.md (the files every agent reads) point at the rule file.
 #   P3  CLAUDE.md has the PROJECT ISOLATION section and names the rule file.
+#   P5-P9 the lifecycle (issue #885): the Strike steps in CLAUDE.md and AGENTS.md, the PR template, the handoff, git-manager and workflow.
 #   P4  negative controls on in-memory texts: each removed statement is reported, and a fully correct sample is not flagged.
 #
 # Read-only: it reads the listed files and never writes.
@@ -77,6 +78,16 @@ expect_frags "P1 the security preamble (read by every sub-agent) carries the rul
 expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation'
 expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation'
 expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md'
+
+# P5-P9: the lifecycle (issue #885): where the Strike steps record work in the owner's private Project.
+expect_frags "P5 CLAUDE.md Strike steps: item at the Signet, Waiting on at the halt, Done at the merge" CLAUDE.md \
+    'record the item in the private Project' 'Waiting on = You' 'mark it Done'
+expect_frags "P6 AGENTS.md phases carry the same steps" AGENTS.md \
+    'record the item in the private Project' 'Waiting on = You' 'mark it Done'
+expect_frags "P7 the pull request template names the Project item and its Goal" .github/PULL_REQUEST_TEMPLATE.md 'Project item' 'Goal'
+expect_frags "P8 the handoff's start-here list says to read the work order first" .gemini/STATE/handoff.md 'wo brief'
+expect_frags "P9a the git-manager finalization names the Project" .gemini/SKILLS/git-manager.md 'private Project'
+expect_frags "P9b the workflow rule's git hygiene phase names the Project" .gemini/RULES/workflow.md 'private Project'
 
 # P4: the checker bites. A text that lacks a statement is reported; a complete sample is clean; the substitution really changed the text.
 test_start "P4 controls: a removed statement is reported and a complete sample is clean"

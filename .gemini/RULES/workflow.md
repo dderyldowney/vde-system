@@ -20,3 +20,4 @@ Entry: Code changes complete (Phase 2) | Action: Run `/yume--review` on all chan
 Entry: `/yume--review` CLEAN (Phase 3) | Action: Run `code-reviewer` agent on unstaged changes (use `/vde-review` for full VDE-aware review) | Exit Gate: Requires BOTH `code-reviewer` approval and user approval | Violation Protocol: Proceeding without both approvals → STOP immediately
 ## Phase 5: Git Hygiene
 Entry: Code-reviewer approval AND user approval (Phase 4) | Action: Verify tests, verify `/yume--review` CLEAN, verify reviewer | Commit: Use `/yume--commit` for verified commit | **Push: DO NOT push to origin unless User explicitly authorizes** | Exit Gate: Changes committed to repository | Violation Protocol: Skipping verification steps → STOP immediately
+Project: the item stays in the owner's private Project through the PR (Waiting on = You at the approval halt, Done at the merge); only the main agent records it (`.gemini/RULES/project-isolation.md`).

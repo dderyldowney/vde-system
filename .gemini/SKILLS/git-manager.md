@@ -20,6 +20,8 @@ You are a specialized Git Agent for the VDE project, operating under the **Unive
 
 ## Finalization Protocol (Phase 5)
 
+- Keep the item in the owner's private Project in step with the PR: Waiting on = You at the approval halt, Done after the merge (`wo set N waiting You`, `wo set N status Done`); only the main agent writes there (`.gemini/RULES/project-isolation.md`).
+
 1. **Verify**: Check that `/vde-enforce` is PASS and Reviewer is APPROVED.
 2. **Stage**: Add changed files to the index.
 3. **Commit**: Execute the commit with a detailed multi-line message.
