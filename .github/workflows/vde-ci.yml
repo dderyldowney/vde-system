@@ -196,7 +196,7 @@ jobs:
   # tests/unit/vde-mutate.test.zsh (T18, T19, T19b) pins that every catalogue applies cleanly, that the step exists, and
   # that it keeps its own job, which the CI Summary waits for.
   mutation-checks:
-    name: Mutation checks (${{ matrix.catalogue }})
+    name: Mutation checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # One runner per catalogue file (the gate catalogues alone take about 20 minutes serially); a catalogue not named here never
