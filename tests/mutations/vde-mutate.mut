@@ -8,7 +8,7 @@ VM-SURVIVOR-COUNTED-KILLED	bin/vde-mutate.zsh	if (( rc == 0 )); then	if (( rc >=
 VM-FILE-NOT-RESTORED	bin/vde-mutate.zsh	if ! { print -rn -- "${orig}" > "${copy}/${files[i]}"; } 2>/dev/null; then	if ! { : "${orig}"; } 2>/dev/null; then	tests/unit/vde-mutate.test.zsh
 VM-DEADLINE-REMOVED	bin/vde-mutate.zsh	timeout -k "${kill_s}" "${timeout_s}" zsh "$1"	zsh "$1"	tests/unit/vde-mutate.test.zsh
 VM-ROOT-EDITED-IN-PLACE	bin/vde-mutate.zsh	print -rn -- "${mutated}" > "${copy}/${files[i]}"	print -rn -- "${mutated}" > "${root}/${files[i]}"	tests/unit/vde-mutate.test.zsh
-VM-HOME-NOT-ISOLATED	bin/vde-mutate.zsh	env HOME="${rd}/home" TMPDIR="${rd}/tmp" timeout	env timeout	tests/unit/vde-mutate.test.zsh
+VM-HOME-NOT-ISOLATED	bin/vde-mutate.zsh	env HOME="${rd}/home" TMPDIR="${rd}/tmp" VDE_ROOT_DIR=	env VDE_ROOT_DIR=	tests/unit/vde-mutate.test.zsh
 VM-KILL-EVIDENCE-DROPPED	bin/vde-mutate.zsh	l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"	l=""	tests/unit/vde-mutate.test.zsh
 VM-ORIGIN-NOT-KEPT	bin/vde-mutate.zsh	git -C "${copy}" remote add origin "${origin_url}" 2>/dev/null	:	tests/unit/vde-mutate.test.zsh
 VM-RECORD-DROPPED	bin/vde-mutate.zsh	print -r -- "$1" >> "${RECORD_FILE}" 2>/dev/null && return 0	return 0	tests/unit/vde-mutate.test.zsh
