@@ -298,6 +298,14 @@ expect "T29 state a suite left in HOME does not reach the next run (the stateful
 mkcat eof.mut "E1${TAB}calc.zsh${TAB}\$1 + \$2${TAB}\$1 + \$2 + 0${TAB}tests/eof.test.zsh"
 expect "T30 the mutated and restored copy keeps its final newline (an equivalent mutant SURVIVES the eof suite)" 1 "SURVIVED E1" -- --root "${FIX}" "${FIX}/eof.mut"
 
+# a read or execution error of the counting tool is an error, never "the text is not there": a failing grep once made every mutant STALE
+mkdir -p "${FIX}/grepshim" && print -rl -- '#!/usr/bin/env zsh' 'print -u2 "grep: simulated read error"' 'exit 2' > "${FIX}/grepshim/grep" && chmod +x "${FIX}/grepshim/grep"
+EXTRA_ENV=(PATH="${FIX}/grepshim:${PATH}")
+expect "T32 a grep that fails while counting gives no verdict (exit 4, names the file), never a STALE mutant" 4 "no verdict" "calc.zsh" -- --check --root "${FIX}" "${FIX}/killed.mut"
+EXTRA_ENV=()
+test_start "T32b the failing-grep output does not call the mutant stale"
+[[ "${OUT}" != *STALE* ]] && test_pass "T32b" || test_fail "T32b" "output: ${OUT}"
+
 # CI exports VDE_ROOT_DIR (the real checkout) for the whole job, and the real unit suites test the tree it names: unless the harness
 # points it at the scratch copy, every mutant is invisible to them and SURVIVES (all 37 gate mutants did, in the first CI run).
 mkcat rooted.mut "R1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/rooted.test.zsh"
