@@ -8,7 +8,7 @@ VM-SURVIVOR-COUNTED-KILLED	bin/vde-mutate.zsh	if (( rc == 0 )); then	if (( rc >=
 VM-FILE-NOT-RESTORED	bin/vde-mutate.zsh	if ! { print -rn -- "${orig}" > "${copy}/${files[i]}"; } 2>/dev/null; then	if ! { : "${orig}"; } 2>/dev/null; then	tests/unit/vde-mutate.test.zsh
 VM-DEADLINE-REMOVED	bin/vde-mutate.zsh	timeout -k "${kill_s}" "${timeout_s}" zsh "$1"	zsh "$1"	tests/unit/vde-mutate.test.zsh
 VM-ROOT-EDITED-IN-PLACE	bin/vde-mutate.zsh	print -rn -- "${mutated}" > "${copy}/${files[i]}"	print -rn -- "${mutated}" > "${root}/${files[i]}"	tests/unit/vde-mutate.test.zsh
-VM-HOME-NOT-ISOLATED	bin/vde-mutate.zsh	env HOME="${rd}/home" TMPDIR="${rd}/tmp" timeout	env timeout	tests/unit/vde-mutate.test.zsh
+VM-HOME-NOT-ISOLATED	bin/vde-mutate.zsh	env HOME="${rd}/home" TMPDIR="${rd}/tmp" VDE_ROOT_DIR=	env VDE_ROOT_DIR=	tests/unit/vde-mutate.test.zsh
 VM-KILL-EVIDENCE-DROPPED	bin/vde-mutate.zsh	l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"	l=""	tests/unit/vde-mutate.test.zsh
 VM-ORIGIN-NOT-KEPT	bin/vde-mutate.zsh	git -C "${copy}" remote add origin "${origin_url}" 2>/dev/null	:	tests/unit/vde-mutate.test.zsh
 VM-RECORD-DROPPED	bin/vde-mutate.zsh	print -r -- "$1" >> "${RECORD_FILE}" 2>/dev/null && return 0	return 0	tests/unit/vde-mutate.test.zsh
@@ -22,9 +22,15 @@ VM-SNAPSHOT-NOT-OF-COPY	bin/vde-mutate.zsh	write-tree 2>/dev/null)"	rev-parse HE
 VM-EMPTY-CATALOGUE-PASSES	bin/vde-mutate.zsh	if (( cat_n == 0 )); then	if (( cat_n < 0 )); then	tests/unit/vde-mutate.test.zsh
 VM-SCRATCH-IN-ROOT-ALLOWED	bin/vde-mutate.zsh	if [[ "${tmpbase}/" == "${root}/"* ]]; then	if [[ "${tmpbase}/" == "${root}/ZZ"* ]]; then	tests/unit/vde-mutate.test.zsh
 VM-SYMLINK-ESCAPE-ALLOWED	bin/vde-mutate.zsh	if [[ "${resolved}" != "${root}/"* ]]; then	if [[ "${resolved}" == "" ]]; then	tests/unit/vde-mutate.test.zsh
-VM-COPY-RACE-UNCHECKED	bin/vde-mutate.zsh	if (( $(count_in "${orig}" "${finds[i]}") != 1 )); then	if (( $(count_in "${orig}" "${finds[i]}") < 0 )); then	tests/unit/vde-mutate.test.zsh
+VM-COPY-RACE-UNCHECKED	bin/vde-mutate.zsh	if (( n != 1 )); then	if (( n < 0 )); then	tests/unit/vde-mutate.test.zsh
 VM-RESTORE-STRIPS-NEWLINE	bin/vde-mutate.zsh	REPLY="${REPLY%x}"	REPLY="${REPLY%x}"; REPLY="${REPLY%$'\n'}"	tests/unit/vde-mutate.test.zsh
 VM-WRITE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not write the mutant ${ids[i]} into the copy of ${files[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
 VM-RESTORE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not restore ${files[i]} in the copy after ${ids[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
 VM-MUTATION-JOB-NOT-AWAITED	.github/workflows/vde-ci.yml	needs: [lint, sovereign-tests, mutation-checks, image-build]	needs: [lint, sovereign-tests, image-build]	tests/unit/vde-mutate.test.zsh
 VM-CANCELLED-MUTATION-IGNORED	.github/workflows/vde-ci.yml	[[ "$MUTATION_RESULT" == "failure" || "$MUTATION_RESULT" == "cancelled" ]]	[[ "$MUTATION_RESULT" == "failure" ]]	tests/unit/vde-mutate.test.zsh
+VM-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner]	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook]	tests/unit/vde-mutate.test.zsh
+VM-MATRIX-FAIL-FAST	.github/workflows/vde-ci.yml	fail-fast: false	fail-fast: true	tests/unit/vde-mutate.test.zsh
+VM-COUNT-LINES-NOT-OCCURRENCES	bin/vde-mutate.zsh	grep -oF -e "$2"	grep -cF -e "$2"	tests/unit/vde-mutate.test.zsh
+VM-ROOT-DIR-NOT-POINTED	bin/vde-mutate.zsh	 VDE_ROOT_DIR="${copy}" timeout	 timeout	tests/unit/vde-mutate.test.zsh
+VM-SELF-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	catalogue: [vde-mutate, pr-reviewers,	catalogue: [pr-reviewers,	tests/unit/vde-mutate.test.zsh
+VM-COUNT-FAILURE-AS-ZERO	bin/vde-mutate.zsh	(( rc <= 1 )) || return 2	true	tests/unit/vde-mutate.test.zsh

@@ -728,6 +728,88 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# H12b-d: the same fail-then-pass suite with other numbers: the history line's seconds is the sum of both attempts, a sum of
+# 256 or more containers shows as 256+, and a rerun that alone reaches 256 makes the line 256+ (pinned by mutants in tests/mutations/gate-runner.mut)
+# ---------------------------------------------------------------------------
+# h12_variant <label> <first creates> <rerun creates> <wanted containers> <minimum seconds>
+h12_variant() {
+    local label="$1" first="$2" rerun="$3" want="$4" minsecs="$5" name="h12-${1// /-}"
+    local fix="${SCRATCH}/${name}" hist why='' line s
+    new_fixture "${name}" || exit 1
+    hist="${fix}/hist.jsonl"
+    write_suite "${fix}/tests/unit/d-docker.test.zsh" <<'STUB' || exit 1
+#!/usr/bin/env zsh
+# runner-history H12 variant: the first run creates RP_FIRST containers and fails, the rerun creates RP_RERUN and passes; each attempt takes 0.6 s
+zmodload zsh/zselect
+typeset f="${RP_STATE}/run-count.${0:t}" n=0
+[[ -f "${f}" ]] && n="$(<"${f}")"
+n=$(( n + 1 ))
+print -r -- "${n}" > "${f}"
+typeset -i creates=${RP_RERUN} k=0
+(( n == 1 )) && creates=${RP_FIRST}
+while (( k < creates )); do
+    k+=1
+    docker create --name "h12-${n}-${k}" busybox >/dev/null 2>&1
+done
+zselect -t 60
+(( n == 1 )) && exit 3
+exit 0
+STUB
+    write_suite "${fix}/stubs/docker" <<'STUB' || exit 1
+#!/usr/bin/env zsh
+zmodload zsh/datetime
+print -r -- "$*" >> "${DOCKER_LOG}"
+case "$1" in
+    create)
+        print -r -- "${EPOCHREALTIME}" >> "${DOCKER_EVENTS}"
+        exit 0 ;;
+    events)
+        typeset t_from=0 t_to=99999999999 k
+        typeset ts
+        for (( k = 1; k <= $#; k++ )); do
+            case "${argv[k]}" in
+                --since) t_from="${argv[k+1]}" ;;
+                --until) t_to="${argv[k+1]}" ;;
+            esac
+        done
+        if [[ -f "${DOCKER_EVENTS}" ]]; then
+            while read -r ts; do
+                (( ts >= t_from && ts <= t_to )) && print -r -- "container create ${ts}"
+            done < "${DOCKER_EVENTS}"
+        fi
+        exit 0 ;;
+esac
+exit 0
+STUB
+    EXP_SEQ=( sovereign-audit d-docker.test.zsh vm-lifecycle-integration.test.zsh BDD-Metadata )
+    EXP_RES=( sovereign-audit pass d-docker.test.zsh flaky vm-lifecycle-integration.test.zsh pass BDD-Metadata pass )
+    run_par "${fix}" VDE_TEST_JOBS=1 VDE_TEST_HISTORY_FILE="${hist}" RP_FIRST="${first}" RP_RERUN="${rerun}" \
+        DOCKER_EVENTS="${fix}/docker.events" DOCKER_LOG="${fix}/docker.log"
+    typeset -i found=0
+    hist_lines "${hist}"
+    for line in "${HL[@]}"; do
+        jfield "${line}" suite; s="${JV}"
+        [[ "${s}" == d-docker.test.zsh ]] || continue
+        found+=1
+        jfield "${line}" containers
+        [[ "${JV}" == "${want}" ]] || why+=" containers=${JV}(want ${want})"
+        jfield "${line}" seconds
+        (( JV >= minsecs )) || why+=" seconds=${JV}(want at least ${minsecs}: both attempts)"
+    done
+    (( found == 1 )) || why+=" d-docker has ${found} history lines (want 1)"
+    EXP_SEQ=()
+    EXP_RES=()
+    if [[ -z "${why}" ]]; then test_pass "${label}"; else test_fail "${label}" "${why# }"; fi
+}
+
+test_start "H12b a rerun adds its seconds to the suite's history line (two attempts of 0.6 s: at least 1.1 s)"
+h12_variant "H12b both attempts' seconds are summed in the history line" 1 1 2 1.1
+test_start "H12c two attempts that create 300 containers in all show 256+ in the history line"
+h12_variant "H12c a sum of 256 or more containers is shown as 256+" 200 100 "256+" 1.1
+test_start "H12d a rerun that alone reaches 256 creates makes the history line 256+"
+h12_variant "H12d a 256+ rerun makes the history line 256+" 3 260 "256+" 1.1
+
+# ---------------------------------------------------------------------------
 # H13: two runs back to back: every line of a run carries one well-formed run id; the two runs' whole ids differ
 # ---------------------------------------------------------------------------
 

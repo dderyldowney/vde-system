@@ -1,0 +1,20 @@
+# Mutants for the runner timing code in tests/run-sovereign-tests.zsh (issue #781, phase 2 of #879). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+# One catalogue per CI matrix entry: the mutation job runs each catalogue file on its own runner, so its run time stays inside the job limit.
+RT-SORT-ASCENDING	tests/run-sovereign-tests.zsh	sort -t'|' -k1,1 -rn)}"	sort -t'|' -k1,1 -n)}"	tests/unit/runner-timing.test.zsh
+RT-SORT-LEXICAL	tests/run-sovereign-tests.zsh	sort -t'|' -k1,1 -rn)}"	sort -t'|' -k1,1 -r)}"	tests/unit/runner-timing.test.zsh
+RT-TOTAL-NOT-SUMMED	tests/run-sovereign-tests.zsh	(( TIMING_TOTAL += $2 ))	:	tests/unit/runner-timing.test.zsh
+RT-HISTORY-SECONDS-NOT-SUMMED	tests/run-sovereign-tests.zsh	(( HIST_SECS += $2 ))	(( HIST_SECS = $2 ))	tests/unit/runner-history.test.zsh
+RT-CONTAINER-CAP-OFF-BY-ONE	tests/run-sovereign-tests.zsh	if (( ${#ids} >= 256 )); then	if (( ${#ids} > 256 )); then	tests/unit/runner-timing.test.zsh
+RT-EVENTS-QUERY-UNBOUNDED	tests/run-sovereign-tests.zsh	out="$("${bound[@]}" "${secs}" docker events	out="$(docker events	tests/unit/runner-timing.test.zsh
+RT-EVENTS-FAILURE-RETRIED	tests/run-sovereign-tests.zsh	|| { DOCKER_EVENTS_BROKEN=1; return 0; }	|| { return 0; }	tests/unit/runner-timing.test.zsh
+RT-EVENTS-TIMEOUT-UNCHECKED	tests/run-sovereign-tests.zsh	[[ "${secs}" == <-> ]] && (( secs > 0 )) || secs=10	:	tests/unit/runner-timing.test.zsh
+RT-PARALLEL-ROW-HAS-COUNT	tests/run-sovereign-tests.zsh	if (( $# >= 4 )); then	if true; then	tests/unit/runner-timing.test.zsh
+RT-HISTORY-CONTAINERS-NOT-ADDED	tests/run-sovereign-tests.zsh	HIST_CONTAINERS=$(( HIST_CONTAINERS + VDE_CONTAINERS_RESULT ))	HIST_CONTAINERS="${VDE_CONTAINERS_RESULT}"	tests/unit/runner-history.test.zsh
+RT-HISTORY-CONTAINERS-UNCAPPED	tests/run-sovereign-tests.zsh	(( HIST_CONTAINERS >= 256 )) && HIST_CONTAINERS="256+"	:	tests/unit/runner-history.test.zsh
+RT-HISTORY-256PLUS-NOT-STICKY	tests/run-sovereign-tests.zsh	elif [[ "${VDE_CONTAINERS_RESULT}" == 256+ ]]; then	elif false; then	tests/unit/runner-history.test.zsh
+RT-TIMING-PATH-UNPROBED	tests/run-sovereign-tests.zsh	if ! timing_probe="$(mktemp "${VDE_TEST_TIMING_FILE:h}/.vde-timing-probe.XXXXXX" 2>/dev/null)"; then	if false; then	tests/unit/runner-timing.test.zsh
+RT-TIMING-WRITE-FAILURE-SILENT	tests/run-sovereign-tests.zsh	if ! { print -rn -- "${content}" >| "${tmp}" && mv -f -- "${tmp}" "${tf}"; }; then	if false; then	tests/unit/runner-timing.test.zsh
+RT-AUDIT-EXIT-CODE-LOST	tests/run-sovereign-tests.zsh	exit "${audit_rc}"	exit 1	tests/unit/runner-timing.test.zsh
+RT-SECONDS-NOT-ONE-DECIMAL	tests/run-sovereign-tests.zsh	secs="$(vde_test_fmt1 "$2")"	secs="$2"	tests/unit/runner-timing.test.zsh
+RT-SUITE-COUNT-WRONG	tests/run-sovereign-tests.zsh	s (${#TIMING_ROWS} suites)"	s (0 suites)"	tests/unit/runner-timing.test.zsh

@@ -424,15 +424,17 @@ rm -f -- "${H12HIST}"
     zsh githooks/gate-tree.zsh full < /dev/null > "${SCRATCH}/h12.out" 2>&1 )
 H12RC=$?
 H12OUT="$(<"${SCRATCH}/h12.out")"
-typeset -i bad_ok=0 one_ok=0
+typeset -i bad_ok=0 one_ok=0 pol_step_fail=0 audit_step_pass=0
 for l in "${(@f)$(<"${H12HIST}" 2>/dev/null)}"; do
     [[ "${l}" == *'"step":"pol: Scenario bad"'* && "${l}" == *'"result":"fail"'* ]] && bad_ok+=1
     [[ "${l}" == *'"step":"pol: Scenario one"'* && "${l}" == *'"result":"pass"'* ]] && one_ok+=1
+    [[ "${l}" == *'"step":"Proof of Life"'* && "${l}" == *'"result":"fail"'* ]] && pol_step_fail+=1
+    [[ "${l}" == *'"step":"Sovereign Audit"'* && "${l}" == *'"result":"pass"'* ]] && audit_step_pass+=1
 done
-h12_detail="failing scenario lines with fail: ${bad_ok}, passing scenario lines with pass: ${one_ok} (gate exit ${H12RC}: ${H12OUT[1,200]})"
+h12_detail="failing scenario lines with fail: ${bad_ok}, passing scenario lines with pass: ${one_ok}, Proof of Life step lines with fail: ${pol_step_fail}, Sovereign Audit step lines with pass: ${audit_step_pass} (gate exit ${H12RC}: ${H12OUT[1,200]})"
 h12_status=0
-if (( bad_ok != 1 || one_ok != 1 )); then h12_status=1; fi
-check "H12 pol: Scenario bad is fail and pol: Scenario one is pass" "${h12_detail}" ${h12_status}
+if (( bad_ok != 1 || one_ok != 1 || pol_step_fail != 1 || audit_step_pass != 1 )); then h12_status=1; fi
+check "H12 pol: Scenario bad is fail, pol: Scenario one is pass, the failed Proof of Life step is fail and the Sovereign Audit step is pass" "${h12_detail}" ${h12_status}
 
 # ---------------------------------------------------------------------------------------------------- H11
 test_start "H11 the gate does not depend on the history library: without it the gate behaves the same"
