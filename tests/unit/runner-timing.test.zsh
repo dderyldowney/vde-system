@@ -287,6 +287,15 @@ else
     test_fail "1e total line 'Total suite time: <seconds>s (<n> suites)' with n = rows" "line: ${TOTAL_LINE:-none}"
 fi
 
+test_start "1e2 the total line sums the rows: at least 0.9s (b.test.zsh takes about a second), in the default locale"
+# Cases 5a-5d check the same thing under a decimal-comma locale, but they are skipped on a host without one (CI has none), so a total
+# that is never summed survived the mutation run in CI (RT-TOTAL-NOT-SUMMED) while the local run killed it.
+if [[ "${TOTAL_LINE}" =~ 'Total suite time: ([0-9]+\.[0-9])s' ]] && (( ${match[1]} >= 0.9 )); then
+    test_pass "1e2 total line: ${TOTAL_LINE}"
+else
+    test_fail "1e2 Total suite time of at least 0.9s" "line: ${TOTAL_LINE:-none}"
+fi
+
 test_start "1f the containers column: b created 2 containers; the audit, a, c and the integration suite 0"
 typeset wrong='' got exp
 for w in "${ALL[@]}"; do
