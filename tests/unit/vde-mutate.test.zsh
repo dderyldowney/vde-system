@@ -41,6 +41,8 @@ print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] && exit 0; trap "" TERM; while :; do :; done' > "${FIX}/tests/stubborn.test.zsh"
 # a suite that passes only while calc.zsh still ends with its newline byte (the copy must be restored byte for byte)
 print -r -- '[[ "$(tail -c1 calc.zsh | od -An -tx1)" == " 0a" ]] || { print -r -- "[FAIL] calc.zsh lost its final newline"; exit 1; }' > "${FIX}/tests/eof.test.zsh"
+# a suite that, like the real unit suites, takes the tree it tests from VDE_ROOT_DIR when that is set (CI sets it for the whole job)
+print -r -- 'typeset R="${VDE_ROOT_DIR:-${PWD}}"; [[ "$(zsh "${R}/calc.zsh" 2 3)" == 5 ]] || { print -r -- "[FAIL] sum is wrong (tree ${R})"; exit 1; }' > "${FIX}/tests/rooted.test.zsh"
 # a suite that passes unmutated and, once the code is mutated, makes the file read-only (so the harness cannot restore it)
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || chmod 444 calc.zsh; exit 0' > "${FIX}/tests/lock.test.zsh"
 # a suite that leaves a marker in its HOME and fails when it finds one: it passes only when each run has a fresh HOME
@@ -295,6 +297,13 @@ expect "T29 state a suite left in HOME does not reach the next run (the stateful
 # the copy is restored byte for byte, the final newline included, and a mutant is applied to the file as it was
 mkcat eof.mut "E1${TAB}calc.zsh${TAB}\$1 + \$2${TAB}\$1 + \$2 + 0${TAB}tests/eof.test.zsh"
 expect "T30 the mutated and restored copy keeps its final newline (an equivalent mutant SURVIVES the eof suite)" 1 "SURVIVED E1" -- --root "${FIX}" "${FIX}/eof.mut"
+
+# CI exports VDE_ROOT_DIR (the real checkout) for the whole job, and the real unit suites test the tree it names: unless the harness
+# points it at the scratch copy, every mutant is invisible to them and SURVIVES (all 37 gate mutants did, in the first CI run).
+mkcat rooted.mut "R1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/rooted.test.zsh"
+EXTRA_ENV=(VDE_ROOT_DIR="${FIX}")
+expect "T31 a VDE_ROOT_DIR exported for the real tree does not hide a mutant from a suite that honours it (KILLED, by the copy's code)" 0 "KILLED R1" -- --root "${FIX}" "${FIX}/rooted.mut"
+EXTRA_ENV=()
 
 # --- the harness never touches the tree it judges, and leaves nothing --------------------------------------------
 test_start "T16 the judged tree is byte-identical after every run above"

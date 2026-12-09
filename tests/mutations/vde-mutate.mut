@@ -31,3 +31,4 @@ VM-CANCELLED-MUTATION-IGNORED	.github/workflows/vde-ci.yml	[[ "$MUTATION_RESULT"
 VM-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner]	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook]	tests/unit/vde-mutate.test.zsh
 VM-MATRIX-FAIL-FAST	.github/workflows/vde-ci.yml	fail-fast: false	fail-fast: true	tests/unit/vde-mutate.test.zsh
 VM-COUNT-LINES-NOT-OCCURRENCES	bin/vde-mutate.zsh	LC_ALL=C grep -oF -e "$2" -- "$1" 2>/dev/null | wc -l)"	LC_ALL=C grep -cF -e "$2" -- "$1" 2>/dev/null)"	tests/unit/vde-mutate.test.zsh
+VM-ROOT-DIR-NOT-POINTED	bin/vde-mutate.zsh	 VDE_ROOT_DIR="${copy}" timeout	 timeout	tests/unit/vde-mutate.test.zsh

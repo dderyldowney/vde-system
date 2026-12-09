@@ -232,7 +232,8 @@ main() {
         local rd rs
         rd="$(mktemp -d "${SCRATCH}/run-XXXXXX")" || return 125
         mkdir -p "${rd}/home" "${rd}/tmp"
-        (cd "${copy}" && env HOME="${rd}/home" TMPDIR="${rd}/tmp" timeout -k "${kill_s}" "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
+        # VDE_ROOT_DIR names the copy: the unit suites test the tree it names, and CI exports it for the real checkout
+        (cd "${copy}" && env HOME="${rd}/home" TMPDIR="${rd}/tmp" VDE_ROOT_DIR="${copy}" timeout -k "${kill_s}" "${timeout_s}" zsh "$1" >"${SCRATCH}/out.txt" 2>&1)
         rs=$?
         rm -rf -- "${rd}"
         return ${rs}
