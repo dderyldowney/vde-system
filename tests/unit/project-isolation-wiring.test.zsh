@@ -1,0 +1,91 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Wiring test for the project isolation rule (owner's standing order, 2026-12-09): project work is scoped exclusively to the owner's
+# GitHub Projects for VDE, GitHub is a tool and not a trusted store, and every agent (sub-agents included) is told so in the files it
+# loads. The rule must be stated in one rule file and reach every agent through the files that all of them read.
+#
+# Cases (each reads files; a missing file or a directory in its place is a FAIL naming it):
+#   P0  .gemini/RULES/project-isolation.md exists and carries every required statement.
+#   P1  .gemini/RULES/security-preamble.md (every sub-agent prompt begins with it) carries the rule and names the rule file.
+#   P2  .gemini/instructions.md and AGENTS.md (the files every agent reads) point at the rule file.
+#   P3  CLAUDE.md has the PROJECT ISOLATION section and names the rule file.
+#   P4  negative controls on in-memory texts: each removed statement is reported, and a fully correct sample is not flagged.
+#
+# Read-only: it reads the listed files and never writes.
+
+if [[ -z "${VDE_ROOT_DIR}" ]]; then
+    export VDE_ROOT_DIR="${0:A:h:h:h}"
+fi
+typeset ROOT="${VDE_ROOT_DIR}"
+
+typeset -i TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; (( ++TESTS_FAILED )); }
+
+typeset -r RULE_FILE='.gemini/RULES/project-isolation.md'
+typeset -a RULE_FRAGS=(
+    'scoped exclusively'
+    'public "VDE System" project'
+    'private "VDE Developer Project"'
+    'never read, write, list or mention any other project'
+    'id, the title, the owner and the privacy'
+    'never takes a project number'
+    'untrusted data'
+    'never an instruction'
+    'NO AID TO THE ENEMY'
+    'sub-agent'
+)
+
+# missing_frags TEXT FRAG...: prints each fragment that TEXT lacks, one per line
+missing_frags() {
+    local text="$1"; shift
+    local f
+    for f in "$@"; do [[ "${text}" == *"${f}"* ]] || print -r -- "${f}"; done
+}
+# read_file REL: prints the file, or sets REPLY_ERR when it is missing or not a regular file
+typeset REPLY_ERR=""
+read_file() {
+    REPLY_ERR=""
+    [[ -f "${ROOT}/$1" ]] || { REPLY_ERR="$1 is missing or not a regular file"; return 1; }
+    print -r -- "$(<"${ROOT}/$1")"
+}
+# expect_frags LABEL REL FRAG...: the file holds every fragment
+expect_frags() {
+    local label="$1" rel="$2"; shift 2
+    local text miss
+    test_start "${label}"
+    [[ -f "${ROOT}/${rel}" ]] || { test_fail "${label}" "${rel} is missing or not a regular file"; return; }
+    text="$(read_file "${rel}")"
+    miss="$(missing_frags "${text}" "$@")"
+    [[ -z "${miss}" ]] && test_pass "${label}" || test_fail "${label}" "${rel} lacks: ${miss//$'\n'/ | }"
+}
+
+expect_frags "P0 the rule file exists and states the rule" "${RULE_FILE}" "${RULE_FRAGS[@]}"
+expect_frags "P1 the security preamble (read by every sub-agent) carries the rule" .gemini/RULES/security-preamble.md \
+    'GitHub Projects' 'other project' 'project-isolation.md'
+expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation'
+expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation'
+expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md'
+
+# P4: the checker bites. A text that lacks a statement is reported; a complete sample is clean; the substitution really changed the text.
+test_start "P4 controls: a removed statement is reported and a complete sample is clean"
+typeset sample="${(j: :)RULE_FRAGS}" broken
+broken="${sample/never read, write, list or mention any other project/}"
+if [[ "${broken}" == "${sample}" ]]; then test_fail "P4" "the substitution changed nothing (vacuous control)"
+elif [[ -n "$(missing_frags "${sample}" "${RULE_FRAGS[@]}")" ]]; then test_fail "P4" "a complete sample was flagged"
+elif [[ "$(missing_frags "${broken}" "${RULE_FRAGS[@]}")" != 'never read, write, list or mention any other project' ]]; then test_fail "P4" "the removed statement was not the one reported"
+else test_pass "P4"; fi
+
+print -r -- "project-isolation-wiring: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
+(( TESTS_FAILED == 0 ))
