@@ -325,7 +325,7 @@ typeset -r CI_WORKFLOW="${ROOT}/.github/workflows/vde-ci.yml"
 typeset -a CI_LINES=("${(@f)$(<"${CI_WORKFLOW}")}")
 typeset -i HIT=0 STEP_START=0 STEP_END=${#CI_LINES} I
 for (( I = 1; I <= ${#CI_LINES}; I++ )); do
-    [[ "${CI_LINES[I]}" =~ '^[[:space:]]*run:[[:space:]]+zsh bin/vde-mutate\.zsh tests/mutations/\*\.mut[[:space:]]*$' ]] && { HIT=I; break; }
+    [[ "${CI_LINES[I]}" =~ '^[[:space:]]*run:[[:space:]]+zsh bin/vde-mutate\.zsh "tests/mutations/\$\{\{ matrix\.catalogue \}\}\.mut"[[:space:]]*$' ]] && { HIT=I; break; }
 done
 if (( HIT )); then
     for (( I = HIT; I >= 1; I-- )); do [[ "${CI_LINES[I]}" =~ '^[[:space:]]*- name:' ]] && { STEP_START=I; break; }; done
@@ -333,7 +333,7 @@ if (( HIT )); then
 fi
 typeset STEP="${(F)CI_LINES[STEP_START,STEP_END]}"
 if (( HIT )) && [[ "${STEP}" == *'GH_TOKEN: ${{ github.token }}'* && "${STEP}" == *"VDE_REQUIRE_LIVE_GH: '1'"* ]]; then test_pass "T19"
-else test_fail "T19" "no workflow step has the run line 'zsh bin/vde-mutate.zsh tests/mutations/*.mut' with GH_TOKEN and VDE_REQUIRE_LIVE_GH; step text: ${STEP:-<none>}"; fi
+else test_fail "T19" "no workflow step has the run line 'zsh bin/vde-mutate.zsh "tests/mutations/\${{ matrix.catalogue }}.mut"' with GH_TOKEN and VDE_REQUIRE_LIVE_GH; step text: ${STEP:-<none>}"; fi
 
 # The mutation run is long (each harness mutant runs a whole unit suite: 34 mutants took more than 11 minutes in CI and
 # pushed the Sovereign Tests job past its 20 minute limit), so it has a job of its own with room, and the summary job both
@@ -354,6 +354,18 @@ typeset SUM_NEEDS="$(print -r -- "${SUM_TEXT}" | grep -E '^    needs:')"
 if [[ -n "${JOB_ID}" && "${JOB_ID}" != sovereign-tests && "${JOB_TEXT}" == *$'\n    timeout-minutes: 30\n'* \
       && "${SUM_NEEDS}" == *"${JOB_ID}"* && "${SUM_TEXT}" == *'"$MUTATION_RESULT" == "cancelled"'* ]]; then test_pass "T19b"
 else test_fail "T19b" "job '${JOB_ID:-<none>}' (must not be sovereign-tests), 30 minute limit present: $([[ "${JOB_TEXT}" == *$'\n    timeout-minutes: 30\n'* ]] && print yes || print no); summary needs: '${SUM_NEEDS}'; summary fails on a cancelled mutation job: $([[ "${SUM_TEXT}" == *'"$MUTATION_RESULT" == "cancelled"'* ]] && print yes || print no)"; fi
+
+# The catalogues run as a matrix, one job each (the gate catalogues alone take about 20 minutes serially). A catalogue file
+# the matrix does not name would never run, so the matrix must name every file in tests/mutations/.
+test_start "T19c the mutation job's matrix names every catalogue in tests/mutations, and lets the others finish when one fails"
+typeset MATRIX_LINE="$(print -r -- "${JOB_TEXT}" | grep -E '^        catalogue: \[')" CAT_FILE CAT_NAME MISSING=""
+typeset -a MATRIX_NAMES=( ${(s:, :)${${MATRIX_LINE#*\[}%\]*}} )
+for CAT_FILE in "${CATS[@]}"; do
+    CAT_NAME="${${CAT_FILE:t}%.mut}"
+    (( ${MATRIX_NAMES[(Ie)${CAT_NAME}]} )) || MISSING+=" ${CAT_NAME}"
+done
+if [[ -n "${MATRIX_LINE}" && -z "${MISSING}" && "${JOB_TEXT}" == *$'\n      fail-fast: false\n'* ]]; then test_pass "T19c"
+else test_fail "T19c" "matrix line: '${MATRIX_LINE:-<none>}'; catalogues the matrix does not name:${MISSING:- none}; fail-fast false: $([[ "${JOB_TEXT}" == *$'\n      fail-fast: false\n'* ]] && print yes || print no)"; fi
 
 # Documentation (offline, always runs): the rule, the catalogue format and how to read a result must exist where an agent
 # looks: the Testing Policy (single source of truth), the rules file every agent reads, and the scripts reference.

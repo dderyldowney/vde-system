@@ -67,14 +67,12 @@ usage() {
 }
 
 # count occurrences of a literal text in a string
+# count_in <file> <text>: how many times the one-line text occurs in the file (non-overlapping, byte for byte). A fixed-string
+# grep, because matching the whole file as a zsh pattern cost 0.7 s per mutant (90 s to check the 124 mutants of the catalogues).
 count_in() {
-    local text="$1" find="$2" rest n=0
-    rest="${text}"
-    while [[ "${rest}" == *"${find}"* ]]; do
-        n=$(( n + 1 ))
-        rest="${rest#*"${find}"}"
-    done
-    print -r -- "${n}"
+    local n
+    n="$(LC_ALL=C grep -oF -e "$2" -- "$1" 2>/dev/null | wc -l)"
+    print -r -- $(( n ))
 }
 
 # read a whole file into REPLY keeping trailing newlines exactly (never captured with $(...), which strips them: the copy is
@@ -174,8 +172,7 @@ main() {
             stale_why[${ids[i]}]="file ${files[i]} resolves outside the tree through a symlink"
             continue
         fi
-        slurp "${root}/${files[i]}"; text="${REPLY}"
-        n="$(count_in "${text}" "${finds[i]}")"
+        n="$(count_in "${root}/${files[i]}" "${finds[i]}")"
         if (( n == 0 )); then stale_why[${ids[i]}]="text not found in ${files[i]}"
         elif (( n > 1 )); then stale_why[${ids[i]}]="text occurs ${n} times in ${files[i]}, must be exactly once"
         fi
@@ -274,7 +271,7 @@ main() {
         fi
         slurp "${copy}/${files[i]}"; orig="${REPLY}"
         # the stale check read the root; a file that changed before the copy was taken is judged on what the COPY holds
-        if (( $(count_in "${orig}" "${finds[i]}") != 1 )); then
+        if (( $(count_in "${copy}/${files[i]}" "${finds[i]}") != 1 )); then
             print -r -- "STALE ${ids[i]} (${srcs[i]}): text is no longer in ${files[i]} exactly once (the file changed after the check)"; stale=$(( stale + 1 ))
             record_line "{\"type\":\"mutant\",\"id\":\"${ids[i]}\",\"verdict\":\"STALE\",\"seconds\":0,\"suite\":\"${suites[i]}\",\"file\":\"${files[i]}\",\"utc\":\"${utc}\",\"tree\":\"${tree}\",\"snapshot\":\"${snapshot}\"}"
             continue

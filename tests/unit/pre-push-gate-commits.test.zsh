@@ -1151,7 +1151,7 @@ run_gate_in_commit full
 
 # =====================================================================================
 # E. gate-tree guards: the usage line, the tree check, a missing step, the scrubbed environment, which suites count
-#    (each pinned by a mutant in tests/mutations/gate.mut)
+#    (each pinned by a mutant in tests/mutations/gate-hook.mut)
 # =====================================================================================
 test_start "gate-tree: a tier other than fast or full is refused with exit 4 and the usage line, and nothing runs"
 gt_reset

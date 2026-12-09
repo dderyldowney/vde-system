@@ -233,7 +233,7 @@ VDE_POL_STAMP_TTL=junk vde_stamp_valid "${tree_d}" full \
 unset VDE_POL_STAMP_TTL
 
 # =====================================================================================
-# E. Record rules, tiers, the store and the prune step (each pinned by a mutant in tests/mutations/gate.mut)
+# E. Record rules, tiers, the store and the prune step (each pinned by a mutant in tests/mutations/gate-stamp.mut)
 # =====================================================================================
 typeset sdir cm cm2 pat
 sdir="$(vde_stamp_dir)"

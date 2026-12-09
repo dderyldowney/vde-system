@@ -9,7 +9,7 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #
 # tests/unit/pre-push-gate-commits.test.zsh covers the whole orchestrator, but two of its cases wait for an
 # interrupted gate and take about a minute each, which is too slow to judge a mutant with. This suite runs
-# the two library functions directly, with a stub gate-tree, in a few seconds, so tests/mutations/gate.mut can
+# the two library functions directly, with a stub gate-tree, in a few seconds, so tests/mutations/gate-stamp.mut can
 # break each guard of lib/vde-gate-commits and see a test fail. Nothing real is run: no container, no network,
 # every fixture lives in the scratch area.
 

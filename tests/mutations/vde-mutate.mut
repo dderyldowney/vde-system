@@ -22,9 +22,12 @@ VM-SNAPSHOT-NOT-OF-COPY	bin/vde-mutate.zsh	write-tree 2>/dev/null)"	rev-parse HE
 VM-EMPTY-CATALOGUE-PASSES	bin/vde-mutate.zsh	if (( cat_n == 0 )); then	if (( cat_n < 0 )); then	tests/unit/vde-mutate.test.zsh
 VM-SCRATCH-IN-ROOT-ALLOWED	bin/vde-mutate.zsh	if [[ "${tmpbase}/" == "${root}/"* ]]; then	if [[ "${tmpbase}/" == "${root}/ZZ"* ]]; then	tests/unit/vde-mutate.test.zsh
 VM-SYMLINK-ESCAPE-ALLOWED	bin/vde-mutate.zsh	if [[ "${resolved}" != "${root}/"* ]]; then	if [[ "${resolved}" == "" ]]; then	tests/unit/vde-mutate.test.zsh
-VM-COPY-RACE-UNCHECKED	bin/vde-mutate.zsh	if (( $(count_in "${orig}" "${finds[i]}") != 1 )); then	if (( $(count_in "${orig}" "${finds[i]}") < 0 )); then	tests/unit/vde-mutate.test.zsh
+VM-COPY-RACE-UNCHECKED	bin/vde-mutate.zsh	if (( $(count_in "${copy}/${files[i]}" "${finds[i]}") != 1 )); then	if (( $(count_in "${copy}/${files[i]}" "${finds[i]}") < 0 )); then	tests/unit/vde-mutate.test.zsh
 VM-RESTORE-STRIPS-NEWLINE	bin/vde-mutate.zsh	REPLY="${REPLY%x}"	REPLY="${REPLY%x}"; REPLY="${REPLY%$'\n'}"	tests/unit/vde-mutate.test.zsh
 VM-WRITE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not write the mutant ${ids[i]} into the copy of ${files[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
 VM-RESTORE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not restore ${files[i]} in the copy after ${ids[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
 VM-MUTATION-JOB-NOT-AWAITED	.github/workflows/vde-ci.yml	needs: [lint, sovereign-tests, mutation-checks, image-build]	needs: [lint, sovereign-tests, image-build]	tests/unit/vde-mutate.test.zsh
 VM-CANCELLED-MUTATION-IGNORED	.github/workflows/vde-ci.yml	[[ "$MUTATION_RESULT" == "failure" || "$MUTATION_RESULT" == "cancelled" ]]	[[ "$MUTATION_RESULT" == "failure" ]]	tests/unit/vde-mutate.test.zsh
+VM-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner]	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook]	tests/unit/vde-mutate.test.zsh
+VM-MATRIX-FAIL-FAST	.github/workflows/vde-ci.yml	fail-fast: false	fail-fast: true	tests/unit/vde-mutate.test.zsh
+VM-COUNT-LINES-NOT-OCCURRENCES	bin/vde-mutate.zsh	LC_ALL=C grep -oF -e "$2" -- "$1" 2>/dev/null | wc -l)"	LC_ALL=C grep -cF -e "$2" -- "$1" 2>/dev/null)"	tests/unit/vde-mutate.test.zsh

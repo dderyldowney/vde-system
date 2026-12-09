@@ -729,7 +729,7 @@ fi
 
 # ---------------------------------------------------------------------------
 # H12b-d: the same fail-then-pass suite with other numbers: the history line's seconds is the sum of both attempts, a sum of
-# 256 or more containers shows as 256+, and a rerun that alone reaches 256 makes the line 256+ (pinned by mutants in tests/mutations/gate.mut)
+# 256 or more containers shows as 256+, and a rerun that alone reaches 256 makes the line 256+ (pinned by mutants in tests/mutations/gate-runner.mut)
 # ---------------------------------------------------------------------------
 # h12_variant <label> <first creates> <rerun creates> <wanted containers> <minimum seconds>
 h12_variant() {
