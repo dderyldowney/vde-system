@@ -232,5 +232,91 @@ VDE_POL_STAMP_TTL=junk vde_stamp_valid "${tree_d}" full \
     || test_pass "a non-numeric TTL still expires at 1800"
 unset VDE_POL_STAMP_TTL
 
+# =====================================================================================
+# E. Record rules, tiers, the store and the prune step (each pinned by a mutant in tests/mutations/gate.mut)
+# =====================================================================================
+typeset sdir cm cm2 pat
+sdir="$(vde_stamp_dir)"
+cm="$(git rev-parse HEAD)"; cm2="$(git rev-parse HEAD~1)"
+pat="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+# refuses_record <label> <content>: a store record holding <content> (written raw, bare tree name) must not be valid.
+refuses_record() {
+    vde_stamp_clear "${tree_d}"
+    printf '%s' "$2" > "${sdir}/${tree_d}"
+    if vde_stamp_valid "${tree_d}" full; then test_fail "$1" "a record holding [$2] was accepted"; else test_pass "$1"; fi
+    rm -f -- "${sdir}/${tree_d}"
+}
+
+test_start "record: only exactly '<epoch> <tier>' is accepted"
+stamp_at "${tree_d}" "${EPOCHSECONDS}"
+vde_stamp_valid "${tree_d}" full && test_pass "the plain record is valid (the baseline for the refusals below)" \
+    || test_fail "record baseline" "a fresh plain full record was refused"
+refuses_record "a second line is refused" "${EPOCHSECONDS} full"$'\n'"${EPOCHSECONDS} full"
+refuses_record "extra words are refused" "${EPOCHSECONDS} full extra"
+refuses_record "a non-numeric epoch is refused" "abc full"
+refuses_record "an epoch that is a variable name is refused (it would evaluate to age 0)" "EPOCHSECONDS full"
+refuses_record "a fast record under the bare tree name is refused" "${EPOCHSECONDS} fast"
+
+test_start "record: a symlink to a good record is refused"
+vde_stamp_clear "${tree_d}"
+print -r -- "${EPOCHSECONDS} full" > "${scratch_root}/good-record"
+ln -s "${scratch_root}/good-record" "${sdir}/${tree_d}"
+vde_stamp_valid "${tree_d}" full && test_fail "symlink record" "a symlink to a fresh record was accepted" \
+    || test_pass "a symlinked record is refused"
+rm -f -- "${sdir}/${tree_d}"
+
+test_start "tiers: a fast stamp satisfies only a fast request for the same tree and commit"
+vde_stamp_clear "${tree_d}"
+vde_stamp_write "${tree_d}" fast "${cm}"
+vde_stamp_valid "${tree_d}" fast "${cm}" && test_pass "the fast stamp satisfies a fast request for its commit" \
+    || test_fail "fast stamp" "a fresh fast stamp was refused for its own commit"
+vde_stamp_valid "${tree_d}" full && test_fail "fast for full" "a fast stamp satisfied a full request" \
+    || test_pass "a fast stamp does not satisfy a full request"
+vde_stamp_valid "${tree_d}" full "${cm}" && test_fail "fast for full with a commit" "a full request that names a commit was met by a fast stamp" \
+    || test_pass "a full request that names a commit is not met by a fast stamp"
+vde_stamp_valid "${tree_d}" fast "${cm2}" && test_fail "other commit" "a fast stamp satisfied another commit" \
+    || test_pass "a fast stamp does not satisfy another commit"
+[[ -f "${sdir}/${tree_d}.${cm}" && ! -e "${sdir}/${tree_d}" ]] \
+    && test_pass "a fast stamp is stored as <tree>.<commit> and leaves the bare tree name alone" \
+    || test_fail "fast file name" "the fast stamp was not stored as ${tree_d}.${cm} alone"
+
+test_start "request: a fast request needs a well-formed commit, and an unknown tier is refused"
+vde_stamp_clear "${tree_d}"
+vde_stamp_write "${tree_d}" full
+vde_stamp_valid "${tree_d}" fast && test_fail "fast no commit" "a fast request with no commit was accepted" \
+    || test_pass "a fast request with no commit is refused (even with a full stamp present)"
+vde_stamp_valid "${tree_d}" fast "zz" && test_fail "fast bad commit" "a fast request with a malformed commit was accepted" \
+    || test_pass "a fast request with a malformed commit is refused"
+vde_stamp_valid "${tree_d}" bogus && test_fail "unknown tier" "an unknown tier was accepted" \
+    || test_pass "an unknown tier is refused"
+
+test_start "store: the directory is mode 700 after a write"
+chmod 755 "${sdir}"
+vde_stamp_write "${tree_d}" full
+[[ -n "$(find "${sdir}" -maxdepth 0 -perm 700)" ]] && test_pass "the store directory is mode 700" \
+    || test_fail "store mode" "the store directory is not mode 700 after a write"
+
+test_start "prune: a write removes an expired record, a dangling symlink and a record whose tier does not match its name"
+print -r -- "$(( EPOCHSECONDS - 99999 )) full" > "${sdir}/${pat}"
+ln -s "${scratch_root}/no-such-target" "${sdir}/${pat/a/b}"
+print -r -- "${EPOCHSECONDS} full" > "${sdir}/${tree_d}.${cm}"
+vde_stamp_write "${tree_d}" full
+[[ ! -e "${sdir}/${pat}" ]] && test_pass "the expired record was pruned by a write" \
+    || test_fail "prune expired" "the expired record survived a write"
+[[ ! -L "${sdir}/${pat/a/b}" ]] && test_pass "the dangling symlink was pruned" \
+    || test_fail "prune symlink" "the dangling symlink survived a write"
+[[ ! -e "${sdir}/${tree_d}.${cm}" ]] && test_pass "a <tree>.<commit> record holding the full tier was pruned" \
+    || test_fail "prune tier" "a pair-named record with the full tier survived"
+
+test_start "clear: removes one tree's stamps and no other tree's"
+vde_stamp_write "${tree_a}" full
+vde_stamp_write "${tree_d}" fast "${cm}"
+vde_stamp_clear "${tree_d}"
+[[ ! -e "${sdir}/${tree_d}" && ! -e "${sdir}/${tree_d}.${cm}" ]] && test_pass "both of the tree's stamps are gone" \
+    || test_fail "clear own" "a stamp of the cleared tree is still in the store"
+vde_stamp_valid "${tree_a}" full && test_pass "another tree's stamp is untouched" \
+    || test_fail "clear other" "clearing one tree removed another tree's stamp"
+
 echo "Passed: ${TESTS_PASSED} Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
