@@ -28,7 +28,7 @@ VM-WRITE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not w
 VM-RESTORE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not restore ${files[i]} in the copy after ${ids[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
 VM-MUTATION-JOB-NOT-AWAITED	.github/workflows/vde-ci.yml	needs: [lint, sovereign-tests, mutation-checks, image-build]	needs: [lint, sovereign-tests, image-build]	tests/unit/vde-mutate.test.zsh
 VM-CANCELLED-MUTATION-IGNORED	.github/workflows/vde-ci.yml	[[ "$MUTATION_RESULT" == "failure" || "$MUTATION_RESULT" == "cancelled" ]]	[[ "$MUTATION_RESULT" == "failure" ]]	tests/unit/vde-mutate.test.zsh
-VM-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner]	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook]	tests/unit/vde-mutate.test.zsh
+VM-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner, test-budget]	catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, test-budget]	tests/unit/vde-mutate.test.zsh
 VM-MATRIX-FAIL-FAST	.github/workflows/vde-ci.yml	fail-fast: false	fail-fast: true	tests/unit/vde-mutate.test.zsh
 VM-COUNT-LINES-NOT-OCCURRENCES	bin/vde-mutate.zsh	grep -oF -e "$2"	grep -cF -e "$2"	tests/unit/vde-mutate.test.zsh
 VM-ROOT-DIR-NOT-POINTED	bin/vde-mutate.zsh	 VDE_ROOT_DIR="${copy}" timeout	 timeout	tests/unit/vde-mutate.test.zsh
