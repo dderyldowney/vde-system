@@ -22,6 +22,8 @@ The engine stays bound by the mythos: the Contract, the startup ritual, the rule
 
 Say issue, pull request, review, step, merge and approval. Do not use the mythos vocabulary (the Signet, Chronicle, Strike, Beskar, Gauntlet, Creed, Helmet, Armorer and Clan Leader words and their kin) in anything written.
 
+Quoting is not writing: verbatim output of a tool, a test or a file that the agent must report (for example the literal failing and passing output a pull request requires) is quoted as it is. The rule applies to the words the agent chooses, not to what a tool printed.
+
 ## 3. What is not renamed yet
 
 The owner converts the mythos out of the user-side documentation later. Until then nothing is renamed on an agent's own initiative:

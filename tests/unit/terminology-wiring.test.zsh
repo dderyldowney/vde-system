@@ -39,6 +39,10 @@ typeset -a RULE_FRAGS=(
     'industry wording'
     'stays bound'
     'not renamed'
+    'uses professional industry wording'
+    'Do not use the mythos vocabulary'
+    'quoted as it is'
+    'is its own work item'
 )
 
 test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
@@ -73,7 +77,7 @@ main() {
 
     expect_frags "T0 the rule file exists and states the rule" "${RULE_FILE}" "${RULE_FRAGS[@]}"
     expect_frags "T1 the security preamble (read by every sub-agent) carries the rule" .gemini/RULES/security-preamble.md \
-        'terminology.md' 'Toolset' 'Governance' 'Shared'
+        'terminology.md' 'Toolset' 'Governance' 'Shared' 'professional industry wording' 'nothing is renamed'
     expect_frags "T2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'terminology.md' 'Terminology'
     expect_frags "T2b AGENTS.md points at the rule file" AGENTS.md 'terminology.md' 'Terminology'
     expect_frags "T2c CLAUDE.md points at the rule file" CLAUDE.md 'terminology.md' 'TERMINOLOGY'
