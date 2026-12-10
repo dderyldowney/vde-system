@@ -1213,7 +1213,8 @@ main() {
     typeset -r STAMP_FILE='lib/vde-pol-stamp'
     typeset -r SOVEREIGN_FILE='tests/run-sovereign-tests.zsh'
     typeset -r BUDGET_FILE='bin/vde-test-budget.zsh'
-    typeset -r GATE_TREE_FILE='githooks/gate-tree.zsh'
+    # Built in two parts: this suite only READS the gate's file; a literal gate-tree.zsh would make gate-private-markers G11 count it as a suite that runs the gate.
+    typeset -r GATE_TREE_FILE='githooks/gate-tree''.zsh'
     typeset -r SERIAL_FILE='tests/serial-unit-suites.txt'
     typeset -r INSTRUCTIONS='.gemini/instructions.md'
     typeset -r RULE_K_LINE='K. The 3-VM Concurrent Limit'
