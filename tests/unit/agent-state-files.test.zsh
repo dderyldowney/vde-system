@@ -79,7 +79,7 @@ typeset -a HANDOFF_FRAGS=(
     '#864'
     '#865'
     '#866'
-    'refreshed 2026-12-06 (Signet #870'
+    'refreshed 2026-12-09 (Signet #887'
     '#869'
     'vde-test-history.jsonl'
     'bin/vde-test-report.zsh'
@@ -100,9 +100,9 @@ typeset -a HANDOFF_FRAGS=(
     'zsh coverage is not measured and nothing is planned for it'
     'the coverage job was retired in #875'
 )
-typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870')
+typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886')
 typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875')
-typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' 'retired in #875')
+typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875')
 # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
 # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
 # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -166,6 +166,11 @@ typeset -a STALE_MARKERS=(
     'this refresh'
     # Issue #862: the 2026-12-04 snapshot wording that kept #859 held outside the queue and omitted #854 ahead of #830.
     'State snapshot: 2026-12-04'
+    # Issue #887: the 2026-12-06 snapshot wording that knew nothing of #882, #883, #884 and #886.
+    'State snapshot: 2026-12-06'
+    # Issue #887 (review of PR #888): #865 fixed the ninth leak and closed #843; the old wording called it open.
+    'is the open follow-up)'
+    '# VDE Session Handover: 2026-12-06'
     '# VDE Session Handover: 2026-12-04'
     'then #830, #833, #836; #859 is open and held'
     'One pull request is open: #859, held for a later session'
