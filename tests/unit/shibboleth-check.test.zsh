@@ -698,16 +698,26 @@ test_case42_no_doc_calls_the_swept_folders_out_of_scope() {
 
 # End to end: the REAL enforcer in a throwaway copy of the tracked tree. Only the
 # shibboleth lines are asserted (the other audits are not under test here).
-make_forge() {  # make_forge NAME -> prints a git repo holding a copy of this tree, branch "base"
+# FIXTURE_PATHS: the tracked paths a fixture repository copies. The audit walks every file of its tree and forks several
+# programs per file, so a copy of the whole tree (750 files) costs 7 to 12 s per run; these 115 files are what the audit
+# needs to come back clean (its mandatory files, the library, the governance documents, the ownership manifest's targets).
+# Measured on one machine: the suite took 87.7 s with the whole tree and 16.8 s with these paths, with the same 252
+# passing checks. Case 71 fails when a listed path has no tracked file on disk, so a typo or a missing file cannot copy
+# nothing. The fixture holds only these files, so the claim that every tracked zsh file of the real tree carries the
+# shibboleth is judged separately, on the real tree, by case 72.
+typeset -a FIXTURE_PATHS=(bin/vde-enforce-uap.zsh lib docs/governance AGENTS.md GEMINI.md SECURITY.md .gemini docs/security kilo.json docs/imgs)
+
+make_forge() {  # make_forge NAME -> prints a git repo holding a copy of the paths the audit needs, branch "base"
     local f="${TMP_ROOT}/$1"
     mkdir -p "${f}"
-    ( cd "${VDE_ROOT_DIR}" && git ls-files -z | xargs -0 cp -a --parents -t "${f}" 2>/dev/null )
+    ( cd "${VDE_ROOT_DIR}" && git ls-files -z -- "${FIXTURE_PATHS[@]}" | xargs -0 cp -a --parents -t "${f}" 2>/dev/null )
     git -C "${f}" init -q
     git -C "${f}" add -A
     git -C "${f}" -c user.email=t@t -c user.name=t commit -qm base
     git -C "${f}" branch -M base
     print -r -- "${f}"
 }
+
 
 run_enforcer_in() {  # run_enforcer_in FORGE BASE_REF -> sets ENF_OUT (colours stripped) and ENF_RC (the audit's own exit status)
     local raw
@@ -880,47 +890,6 @@ test_case41_the_base_fetch_never_prompts() {
 # Run
 # ---------------------------------------------------------------------------
 
-test_case1_original_gap
-test_case2_literal_line3
-test_case3_window_edge
-test_case4_comment_and_indent_do_not_count
-test_case5_non_zsh_ignored
-test_case6_uniformity_short_file
-test_case7_exclusions
-test_case8_baseline_grandfathers
-test_case9_stale_entries
-test_case10_baseline_comments_and_blanks
-test_case11_baseline_print_sorted
-test_case12_staged_additions_guard
-test_case13_real_repo_sanity
-test_case14_baseline_first_creation_is_allowed
-test_case15_non_ascii_filename_is_swept
-test_case16_baseline_is_not_git_ignored
-test_case17_enforcer_sweep_cannot_kill_the_script
-test_case18_precommit_hook_blocks_baseline_growth
-test_case19_guard_survives_color_config
-test_case20_deleting_the_baseline_is_blocked
-test_case21_growth_against_base_ref
-test_case22_literal_must_be_its_own_line
-test_case23_dot_zsh_without_shebang_is_in_scope
-test_case24_stale_line_survives_spaces_in_paths
-test_case26_precommit_fails_closed_without_the_lib
-test_case27_special_characters_in_filenames
-test_case28_deleted_baseline_is_growth
-test_case29_include_guard_cannot_be_forged_by_the_environment
-test_case30_ignore_rule_is_tested_even_when_tracked
-test_case31_base_branch_follows_the_configured_anvil
-test_case32_charter_states_what_the_enforcer_really_does_to_plans
-test_case33_enforcer_end_to_end
-test_case34_an_unreadable_index_is_an_error_not_clean
-test_case35_literal_on_an_unterminated_last_line
-test_case36_an_unreadable_zsh_file_is_reported
-test_case37_fetching_the_base_ref_never_truncates_history
-test_case38_enforcer_messages_keep_backslashes_in_file_names
-test_case39_a_stale_branch_is_not_blamed_for_the_base_shrinking
-test_case40_precommit_does_not_call_a_deletion_an_addition
-test_case41_the_base_fetch_never_prompts
-test_case42_no_doc_calls_the_swept_folders_out_of_scope
 
 # ---------------------------------------------------------------------------
 # Signet #645: the sweep judges the right bytes and classifies files by interpreter
@@ -1237,10 +1206,6 @@ test_case46_the_audit_reports_a_violation_only_the_commit_has() {
         || test_fail "case46d a committed-bytes check that cannot run fails the audit" "$(print -r -- "${ENF_OUT}" | grep -i -E 'shibboleth|ERROR' | head -3)"
 }
 
-test_case43_shebang_matches_the_interpreter_not_a_substring
-test_case44_an_unreadable_baseline_entry_is_not_also_called_stale
-test_case45_committed_and_staged_content_is_judged_not_the_working_copy
-test_case46_the_audit_reports_a_violation_only_the_commit_has
 
 # ---------------------------------------------------------------------------
 # Signet #646: the baseline guard and its base ref
@@ -1827,29 +1792,6 @@ test_case51_the_docs_state_the_base_ref_prerequisite() {
     done
 }
 
-test_case47_first_baseline_creation_cannot_grandfather_a_new_violator
-test_case48_a_gate_refreshes_a_stale_base_ref
-test_case49_an_unreachable_remote_falls_back_to_the_cached_ref
-test_case50_the_push_gate_turns_the_refresh_on
-test_case51_the_docs_state_the_base_ref_prerequisite
-test_case52_the_base_fetch_cannot_prompt_or_stall
-test_case53_a_deleted_baseline_is_not_reported_as_growth
-test_case54_precommit_sweeps_the_staged_bytes
-test_case55_precommit_fails_closed_without_the_lib_for_any_commit
-test_case56_the_library_owns_the_removed_lines
-test_case57_a_git_failure_is_not_called_a_baseline_addition
-test_case58_a_first_baseline_commit_cannot_grandfather_a_new_violator
-test_case59_the_docs_name_the_commit_time_sweep
-test_case60_an_unreadable_staged_baseline_is_an_error_not_a_pass
-test_case61_security_review_of_the_commit_time_guard
-test_case62_the_hook_fails_closed_when_git_cannot_list_the_staged_files
-test_case63_precommit_stage_check_and_creation_message
-test_case69_the_charter_states_the_base_ref_prerequisite
-test_case64_growth_judges_the_committed_baseline_too
-test_case65_an_unreadable_merge_base_baseline_is_an_error
-test_case66_an_unreadable_working_baseline_is_an_error
-test_case67_a_shallow_checkout_does_not_report_a_fixed_entry_as_growth
-test_case68_when_history_cannot_be_deepened_the_check_stays_strict
 test_case70_deepening_never_mixes_a_sha_and_a_branch_in_one_fetch() {
     test_start "70: deepening fetches the branch and HEAD in SEPARATE commands (git 2.56 deepens only one tip of a mixed fetch, so CI never found a merge-base)"
     local c="${TMP_ROOT}/c70-shallow" real shim rec out line
@@ -1875,8 +1817,104 @@ test_case70_deepening_never_mixes_a_sha_and_a_branch_in_one_fetch() {
         || test_fail "case70b HEAD and the branch are each deepened by their own fetch" "sha=${sha_deepen} branch=${br_deepen}: $(<"${rec}")"
     expect_eq "case70c the result is still correct (nothing grew)" "${GROW_RC}:${GROW_OUT}" "0:"
 }
-test_case70_deepening_never_mixes_a_sha_and_a_branch_in_one_fetch
 
-echo ""
-echo "Results: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
-exit $TESTS_FAILED
+test_case71_every_fixture_path_exists_on_disk() {
+    test_start "71: every path of FIXTURE_PATHS has at least one tracked file that exists on disk (a typo or a sparse checkout would copy nothing)"
+    local p f bad="" found
+    local -a files
+    for p in "${FIXTURE_PATHS[@]}"; do
+        files=( ${(0)"$(cd "${VDE_ROOT_DIR}" && git ls-files -z -- "${p}")"} )
+        found=0
+        for f in "${files[@]}"; do [[ -e "${VDE_ROOT_DIR}/${f}" ]] && { found=1; break; }; done
+        (( found )) || bad+="${p} "
+    done
+    expect_eq "case71 fixture paths with no tracked file on disk" "${bad}" ""
+}
+
+test_case72_the_real_tree_sweep_is_clean() {
+    test_start "72: the shibboleth sweep of the real tree is clean (every tracked zsh file carries the literal, apart from the baseline)"
+    sweep_into "${VDE_ROOT_DIR}"
+    expect_eq "case72 sweep exit status" "${SWEEP_RC}" "0"
+    expect_eq "case72 sweep output" "${SWEEP_OUT}" ""
+}
+
+main() {
+    test_case1_original_gap
+    test_case2_literal_line3
+    test_case3_window_edge
+    test_case4_comment_and_indent_do_not_count
+    test_case5_non_zsh_ignored
+    test_case6_uniformity_short_file
+    test_case7_exclusions
+    test_case8_baseline_grandfathers
+    test_case9_stale_entries
+    test_case10_baseline_comments_and_blanks
+    test_case11_baseline_print_sorted
+    test_case12_staged_additions_guard
+    test_case13_real_repo_sanity
+    test_case14_baseline_first_creation_is_allowed
+    test_case15_non_ascii_filename_is_swept
+    test_case16_baseline_is_not_git_ignored
+    test_case17_enforcer_sweep_cannot_kill_the_script
+    test_case18_precommit_hook_blocks_baseline_growth
+    test_case19_guard_survives_color_config
+    test_case20_deleting_the_baseline_is_blocked
+    test_case21_growth_against_base_ref
+    test_case22_literal_must_be_its_own_line
+    test_case23_dot_zsh_without_shebang_is_in_scope
+    test_case24_stale_line_survives_spaces_in_paths
+    test_case26_precommit_fails_closed_without_the_lib
+    test_case27_special_characters_in_filenames
+    test_case28_deleted_baseline_is_growth
+    test_case29_include_guard_cannot_be_forged_by_the_environment
+    test_case30_ignore_rule_is_tested_even_when_tracked
+    test_case31_base_branch_follows_the_configured_anvil
+    test_case32_charter_states_what_the_enforcer_really_does_to_plans
+    test_case33_enforcer_end_to_end
+    test_case34_an_unreadable_index_is_an_error_not_clean
+    test_case35_literal_on_an_unterminated_last_line
+    test_case36_an_unreadable_zsh_file_is_reported
+    test_case37_fetching_the_base_ref_never_truncates_history
+    test_case38_enforcer_messages_keep_backslashes_in_file_names
+    test_case39_a_stale_branch_is_not_blamed_for_the_base_shrinking
+    test_case40_precommit_does_not_call_a_deletion_an_addition
+    test_case41_the_base_fetch_never_prompts
+    test_case42_no_doc_calls_the_swept_folders_out_of_scope
+    test_case43_shebang_matches_the_interpreter_not_a_substring
+    test_case44_an_unreadable_baseline_entry_is_not_also_called_stale
+    test_case45_committed_and_staged_content_is_judged_not_the_working_copy
+    test_case46_the_audit_reports_a_violation_only_the_commit_has
+    test_case47_first_baseline_creation_cannot_grandfather_a_new_violator
+    test_case48_a_gate_refreshes_a_stale_base_ref
+    test_case49_an_unreachable_remote_falls_back_to_the_cached_ref
+    test_case50_the_push_gate_turns_the_refresh_on
+    test_case51_the_docs_state_the_base_ref_prerequisite
+    test_case52_the_base_fetch_cannot_prompt_or_stall
+    test_case53_a_deleted_baseline_is_not_reported_as_growth
+    test_case54_precommit_sweeps_the_staged_bytes
+    test_case55_precommit_fails_closed_without_the_lib_for_any_commit
+    test_case56_the_library_owns_the_removed_lines
+    test_case57_a_git_failure_is_not_called_a_baseline_addition
+    test_case58_a_first_baseline_commit_cannot_grandfather_a_new_violator
+    test_case59_the_docs_name_the_commit_time_sweep
+    test_case60_an_unreadable_staged_baseline_is_an_error_not_a_pass
+    test_case61_security_review_of_the_commit_time_guard
+    test_case62_the_hook_fails_closed_when_git_cannot_list_the_staged_files
+    test_case63_precommit_stage_check_and_creation_message
+    test_case69_the_charter_states_the_base_ref_prerequisite
+    test_case64_growth_judges_the_committed_baseline_too
+    test_case65_an_unreadable_merge_base_baseline_is_an_error
+    test_case66_an_unreadable_working_baseline_is_an_error
+    test_case67_a_shallow_checkout_does_not_report_a_fixed_entry_as_growth
+    test_case68_when_history_cannot_be_deepened_the_check_stays_strict
+    test_case70_deepening_never_mixes_a_sha_and_a_branch_in_one_fetch
+    test_case71_every_fixture_path_exists_on_disk
+    test_case72_the_real_tree_sweep_is_clean
+
+    echo ""
+    echo "Results: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
+    return ${TESTS_FAILED}
+}
+
+main "$@"
+exit $?
