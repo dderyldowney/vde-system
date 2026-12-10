@@ -16,7 +16,7 @@ test_start() { print -r -- "${YELLOW}[TEST]${RESET} $1"; }
 test_pass()  { print -r -- "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
 test_fail()  { print -r -- "${RED}[FAIL]${RESET} $1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
 
-typeset -g OWNER='@dderyldowney'
+typeset -gr OWNER='@dderyldowney'
 
 # check_codeowners FILE: prints one problem per line, nothing when the file is sound. A rule is "<pattern> <owner>...". A pattern
 # is judged the way git judges a pathspec after its leading slash is dropped: it must match at least one tracked file, so a typo
@@ -55,6 +55,12 @@ covered() {
     return 1
 }
 
+# uncovered FILE PATH...: prints each PATH that no rule of FILE covers
+uncovered() {
+    local file="$1" p; shift
+    for p in "$@"; do covered "${file}" "${p}" || print -r -- "${p}"; done
+}
+
 expect_clean() {  # LABEL FILE
     local out; out="$(check_codeowners "$2")"
     test_start "$1"
@@ -76,8 +82,8 @@ main() {
     #   K2  every rule has a pattern and only the repository owner as owner (fixtures: a missing owner and a wrong owner fail)
     #   K3  every pattern matches at least one tracked file (a fixture with a typo fails)
     #   K4  no pattern is listed twice (a fixture fails)
-    #   K5  the critical files are covered: the gate, both exception lists, the other lists, the policy documents, the CI workflows
-    #       and the file itself
+    #   K5  every governed file is covered: the gate and the libraries it and the audit load, the checks, the lists, the policy documents,
+    #       the CI workflows, the guarding tests and the file itself; a fixture shows the coverage check reporting a missing rule
     #   K6  the real file passes all of the above
 
     if [[ -z "${VDE_ROOT_DIR}" ]]; then export VDE_ROOT_DIR="${_VDE_SELF:A:h:h:h}"; fi
@@ -98,14 +104,31 @@ main() {
     print -r -- $'/githooks/ @dderyldowney\n/githooks/ @dderyldowney' > "${tmp}/dup"
     expect_problem "K4 a duplicate pattern is reported" "${tmp}/dup" "duplicate pattern"
 
-    local f
-    for f in githooks/gate-tree.zsh lib/vde-gate-commits bin/vde-enforce-uap.zsh bin/vde-test-budget.zsh bin/vde-test-size.zsh \
-             tests/unit-budget-exceptions.txt tests/unit-size-exceptions.txt tests/flaky-quarantine.txt tests/ci-unit-exclusions.txt \
-             docs/governance/shibboleth-baseline.txt tests/test-policy.conf docs/development/testing.md AGENTS.md CLAUDE.md \
-             .gemini/instructions.md .gemini/RULES/testing.md .github/workflows/vde-ci.yml .github/CODEOWNERS; do
-        test_start "K5 ${f} is covered"
-        if [[ -f "${real}" ]] && covered "${real}" "${f}"; then test_pass "K5 ${f} is covered"; else test_fail "K5 ${f}" "no rule covers it"; fi
+    # K5 the files that must stay covered: every tracked file under the governed directories, plus the named files (the gate and
+    # the libraries it and the audit load, the checks, the lists, the policy documents, the CI workflows, the tests that guard the
+    # guards, and this file). A rule removed or narrowed for any of them fails here.
+    local -a need=( lib/vde-gate-commits lib/vde-gate-history lib/vde-junit-timing lib/vde-security-dir lib/vde-shibboleth lib/vde-test-env
+        bin/vde-enforce-uap.zsh bin/vde-test-budget.zsh bin/vde-test-size.zsh tests/run-sovereign-tests.zsh
+        tests/unit-budget-exceptions.txt tests/unit-size-exceptions.txt tests/flaky-quarantine.txt tests/ci-unit-exclusions.txt
+        tests/serial-unit-suites.txt tests/test-policy.conf docs/governance/shibboleth-baseline.txt docs/development/testing.md
+        AGENTS.md CLAUDE.md .gemini/instructions.md .github/PULL_REQUEST_TEMPLATE.md .github/CODEOWNERS
+        tests/unit/codeowners.test.zsh tests/unit/test-size.test.zsh tests/unit/test-budget.test.zsh )
+    local d
+    for d in githooks .github/workflows .gemini/RULES docs/governance tests/mutations; do
+        need+=( ${(0)"$(cd "${REPO}" && git ls-files -z -- "${d}")"} )
     done
+    local -a missing
+    test_start "K5 every governed file (${#need} paths) is covered by a rule"
+    if [[ -f "${real}" ]]; then
+        missing=( "${(@f)$(uncovered "${real}" "${need[@]}")}" )
+        [[ -z "${missing[*]}" ]] && test_pass "K5 all ${#need} governed paths are covered" || test_fail "K5 uncovered paths" "${missing[*]}"
+    else
+        test_fail "K5" "no .github/CODEOWNERS"
+    fi
+    test_start "K5 the coverage check can fail: a fixture that omits a rule reports the path"
+    print -r -- '/githooks/ @dderyldowney' > "${tmp}/partial"
+    [[ "$(uncovered "${tmp}/partial" githooks/gate-tree.zsh lib/vde-test-env)" == "lib/vde-test-env" ]] \
+        && test_pass "K5 only the uncovered path is reported" || test_fail "K5 fixture" "got [$(uncovered "${tmp}/partial" githooks/gate-tree.zsh lib/vde-test-env)]"
 
     expect_clean "K6 the real .github/CODEOWNERS passes" "${real}"
 
