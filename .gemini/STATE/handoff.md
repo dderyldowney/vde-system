@@ -10,6 +10,7 @@ State snapshot: 2026-12-06
 1. Read, in order: `CLAUDE.md`, `.gemini/instructions.md`, `AGENTS.md`, `.gemini/RULES/security.md`, `.gemini/STATE/MEMORY.md`, `.gemini/STATE/session_handover.md`, then this file.
 2. The Contract in `.gemini/instructions.md` binds any agent that works here.
 3. Check the world before trusting this file or running any lifecycle test:
+   - `wo brief`, then `wo`: the work order from the owner's private Project (goals, open PRs, what waits on the owner); read it first
    - `git fetch origin && git log --oneline -8 origin/develop`
    - `git ls-remote origin develop stable main` and `git rev-parse '1.5.7^{commit}'`
    - `gh pr list --state open` and `gh issue list --state open`

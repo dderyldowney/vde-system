@@ -14,6 +14,7 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   P1  .gemini/RULES/security-preamble.md (every sub-agent prompt begins with it) carries the rule and names the rule file.
 #   P2  .gemini/instructions.md and AGENTS.md (the files every agent reads) point at the rule file.
 #   P3  CLAUDE.md has the PROJECT ISOLATION section and names the rule file.
+#   P5-P9 the lifecycle (issue #885): the Strike steps in CLAUDE.md and AGENTS.md, the PR template, the handoff, git-manager and workflow.
 #   P4  negative controls on in-memory texts: each removed statement is reported, and a fully correct sample is not flagged.
 #
 # Read-only: it reads the listed files and never writes.
@@ -77,6 +78,46 @@ expect_frags "P1 the security preamble (read by every sub-agent) carries the rul
 expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation'
 expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation'
 expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md'
+
+# P5-P9: the lifecycle (issue #885): where the Strike steps record work in the owner's private Project.
+expect_frags "P5 CLAUDE.md Strike steps: item at the Signet, Waiting on at the halt, Done at the merge" CLAUDE.md \
+    'record the item in the private Project' 'Waiting on = You' 'mark it Done'
+expect_frags "P6 AGENTS.md phases carry the same steps" AGENTS.md \
+    'record the item in the private Project' 'Waiting on = You' 'mark it Done'
+expect_frags "P7 the pull request template names the Project item and its Goal" .github/PULL_REQUEST_TEMPLATE.md 'Project item' 'Goal'
+expect_frags "P8 the handoff's start-here list says to read the work order first" .gemini/STATE/handoff.md 'wo brief'
+expect_frags "P9a the git-manager finalization names the Project" .gemini/SKILLS/git-manager.md 'private Project'
+expect_frags "P9b the workflow rule's git hygiene phase names the Project" .gemini/RULES/workflow.md 'private Project'
+
+# P10-P15: review findings on the lifecycle (PR #886): who records, the order at the halt, the PR joins the item, a failed update is retried,
+# and the handoff says to read the work order before the repository checks.
+# expect_order LABEL REL FIRST SECOND: both fragments are in the file and FIRST comes before SECOND
+expect_order() {
+    local label="$1" rel="$2" first="$3" second="$4" text pre
+    test_start "${label}"
+    [[ -f "${ROOT}/${rel}" ]] || { test_fail "${label}" "${rel} is missing or not a regular file"; return; }
+    text="$(read_file "${rel}")"
+    [[ "${text}" == *"${first}"* && "${text}" == *"${second}"* ]] || { test_fail "${label}" "${rel} lacks '${first}' or '${second}'"; return; }
+    pre="${text%%${second}*}"
+    [[ "${pre}" == *"${first}"* ]] && test_pass "${label}" || test_fail "${label}" "${rel}: '${first}' does not come before '${second}'"
+}
+expect_frags "P10a CLAUDE.md: a sub-agent reports the placement to the main agent" CLAUDE.md 'a sub-agent reports the placement to the main agent'
+expect_frags "P10b AGENTS.md: a sub-agent reports the placement to the main agent" AGENTS.md 'a sub-agent reports the placement to the main agent'
+expect_order "P11 CLAUDE.md: Waiting on = You is set before the PR is presented" CLAUDE.md '`wo set N waiting You`' 'Present the PR URL'
+expect_frags "P12 the PR template adds the pull request to the item" .github/PULL_REQUEST_TEMPLATE.md 'the pull request is added to it (`wo place pr N GOAL`)'
+expect_frags "P13a CLAUDE.md: a failed Done update is retried and checked" CLAUDE.md 'retry it before any other work' 'wo verify'
+expect_frags "P13b AGENTS.md: a failed Done update is retried and checked" AGENTS.md 'retry it before any other work' 'wo verify'
+expect_frags "P13c git-manager: a failed Done update is retried" .gemini/SKILLS/git-manager.md 'retry it before any other work'
+expect_frags "P13d workflow: a failed Done update is retried" .gemini/RULES/workflow.md 'retry it before any other work'
+expect_order "P14 the handoff reads the work order before the repository checks" .gemini/STATE/handoff.md '`wo brief`' 'git fetch origin'
+expect_order "P15 CLAUDE.md: the CHRONICLE step adds the PR to the item" CLAUDE.md '`gh pr create`' 'wo place pr'
+# P16: the order checker bites on in-memory text (a swapped pair is reported, a correct pair is not)
+test_start "P16 control: expect_order's rule fails a swapped pair and passes a correct one"
+{
+    typeset ok="alpha then beta" bad="beta then alpha" p1 p2
+    p1="${ok%%beta*}"; p2="${bad%%beta*}"
+    [[ "${p1}" == *alpha* && "${p2}" != *alpha* ]] && test_pass "P16" || test_fail "P16" "the order rule did not tell the pairs apart"
+}
 
 # P4: the checker bites. A text that lacks a statement is reported; a complete sample is clean; the substitution really changed the text.
 test_start "P4 controls: a removed statement is reported and a complete sample is clean"
