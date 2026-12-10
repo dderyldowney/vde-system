@@ -30,7 +30,7 @@ This policy uses the vocabulary of ISO/IEC/IEEE 29119 (software testing) and of 
 | Large | The full lifecycle of a Spoke, end to end. Runs serially. | The pre-push full certification of the pushed tip. | The Proof of Life contract, `tests/features/core-infrastructure/proof-of-life-the-contract.feature` | Counts toward `FULL_TIER_BUDGET_SECONDS` |
 | Live | Reads a real external service (today GitHub, with the real `gh`) and needs a credential. Never part of a unit run, never in the pre-push gate. A missing credential FAILS it in CI (`VDE_REQUIRE_LIVE_GH=1`), and a loud skip locally. | `tests/live/*.test.zsh`, outside `tests/unit` so the runner never discovers them; run by a dedicated continuous integration step that alone receives the token. | `tests/live/pr-reviewers-live.test.zsh` | No separate budget in the policy numbers |
 
-Two small-tier suites are a known exception to the no-container rule: `vde-agent-sock.test.zsh` and `spine-git-env-isolation.test.zsh` each create one container. Moving them to the medium tier is Planned (#778).
+The small-tier rule is enforced (#778): `bin/vde-test-size.zsh` reads every unit suite and reports a line in command position that runs `sleep`, a network client (`curl`, `wget`, `nc`, `ncat`, `telnet`, `ssh`, `scp`, `ssh-keyscan`) or a container command (`docker run`, `create`, `start`, `exec`, `build`, `pull`, or `docker compose` `up`, `create`, `run`, `start`). A comment, a quoted string and a heredoc body (a stub script written into a fixture) are not command position. The check is static: it sees the lines of the suite itself, not a command a helper runs for it. A suite that must break the rule is listed in `tests/unit-size-exceptions.txt` with a maximum number of lines, an owner, an issue and an expiry; the list only shrinks (a raised maximum, a stale entry, an expired entry or a missing suite is an error). The suite `tests/unit/test-size.test.zsh` runs the checker on the real tree in every Sovereign run. Today one suite is listed: `vde-agent-sock.test.zsh` makes one container; moving it to the medium tier is the way to delete the entry.
 
 ### Determinism rules
 
@@ -191,7 +191,7 @@ Tools that change the system (they install packages, or delete or change files o
 |------|-------------|--------|
 | Suite discovery and exclusions with a reason | `tests/run-sovereign-tests.zsh` and `tests/unit/test-runner-coverage.test.zsh` | Implemented |
 | Parallel unit suites (Sovereign runner, VDE_TEST_JOBS, tests/serial-unit-suites.txt) | `tests/run-sovereign-tests.zsh` and `tests/serial-unit-suites.txt` | Implemented |
-| Test-size and determinism rule checks (a unit suite that starts a container, uses the network or sleeps is detected) | Not yet in the tooling | Planned (#778) |
+| Test-size and determinism rule checks (a unit suite that starts a container, uses the network or sleeps is detected) | `bin/vde-test-size.zsh`, `tests/unit-size-exceptions.txt`, `tests/unit/test-size.test.zsh`, `tests/mutations/test-size.mut` | Implemented |
 | Timing printed every run and per-step gate timing | `tests/run-sovereign-tests.zsh`, `githooks/gate-tree.zsh` and `lib/vde-junit-timing` (per-scenario Proof of Life timing); per-step timing (PR #783) | Implemented |
 | Two-tier pre-push gate, stamps and no early release | `githooks/*`, `lib/vde-pol-stamp` and `lib/vde-gate-commits` (#770) | Implemented |
 | Policy numbers match the tooling defaults | `tests/unit/testing-policy-wiring.test.zsh` | Implemented |

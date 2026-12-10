@@ -1,0 +1,18 @@
+# Mutants for the test size and determinism checker bin/vde-test-size.zsh (Signet #778, TS-10 step 2b; phase of #879). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+# One catalogue per CI matrix entry. Each mutant removes or weakens one rule of the checker; the suite named for it must notice.
+TS-SLEEP-NOT-SCANNED	bin/vde-test-size.zsh	; then kind=sleep	; then kind=	tests/unit/test-size.test.zsh
+TS-NETWORK-NOT-SCANNED	bin/vde-test-size.zsh	; then kind=network	; then kind=	tests/unit/test-size.test.zsh
+TS-CONTAINER-NOT-SCANNED	bin/vde-test-size.zsh	; then kind=container; fi	; then kind=; fi	tests/unit/test-size.test.zsh
+TS-COMPOSE-UP-MISSED	bin/vde-test-size.zsh	compose[[:space:]]+(.*[[:space:]])?(up|create|run|start)	compose[[:space:]]+(.*[[:space:]])?(down)	tests/unit/test-size.test.zsh
+TS-HEREDOC-SCANNED	bin/vde-test-size.zsh	            if [[ -n "${term}" ]]; then	            if false; then	tests/unit/test-size.test.zsh
+TS-SINGLE-QUOTE-COUNTED	bin/vde-test-size.zsh	    (( ${#sq} % 2 )) && return 0	    (( ${#sq} % 2 )) && return 1	tests/unit/test-size.test.zsh
+TS-SUBST-IN-DQUOTE-SKIPPED	bin/vde-test-size.zsh	[[ "${1[$2]}" == '`' || "${pre}" == *'$' ]] && return 1	false && return 1	tests/unit/test-size.test.zsh
+TS-KEYWORD-POSITION-DROPPED	bin/vde-test-size.zsh	(then|else|do|if|elif|while|until|!))[[:space:]]*(command	(then|else|do))[[:space:]]*(command	tests/unit/test-size.test.zsh
+TS-UNLISTED-ALLOWED	bin/vde-test-size.zsh	        if (( ! ${+MAX[${key}]} )); then	        if false; then	tests/unit/test-size.test.zsh
+TS-MAX-IGNORED	bin/vde-test-size.zsh	        elif (( found > MAX[${key}] )); then	        elif (( found > MAX[${key}] + 99 )); then	tests/unit/test-size.test.zsh
+TS-RATCHET-OFF	bin/vde-test-size.zsh	if (( ${+BASEMAX[${key}]} )) && (( capn > BASEMAX[${key}] )); then	if false; then	tests/unit/test-size.test.zsh
+TS-EXPIRY-IGNORED	bin/vde-test-size.zsh	if [[ "${expiry}" < "${TODAY}" ]]; then	if false; then	tests/unit/test-size.test.zsh
+TS-STALE-MAX-ALLOWED	bin/vde-test-size.zsh	        elif (( MAX[${key}] > found )); then	        elif false; then	tests/unit/test-size.test.zsh
+TS-STALE-EMPTY-ALLOWED	bin/vde-test-size.zsh	        if (( found == 0 )); then	        if false; then	tests/unit/test-size.test.zsh
+TS-DUPLICATE-ALLOWED	bin/vde-test-size.zsh	if (( ${+MAX[${key}]} )); then ERRORS+=("${name}: duplicate	if false; then ERRORS+=("${name}: duplicate	tests/unit/test-size.test.zsh
