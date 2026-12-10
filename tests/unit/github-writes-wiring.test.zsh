@@ -20,8 +20,8 @@ source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   G0  .gemini/RULES/github-writes.md exists and carries every required statement.
 #   G1  .gemini/RULES/security-preamble.md (every sub-agent prompt begins with it) carries the rule and names the rule file.
 #   G2  .gemini/instructions.md, AGENTS.md and CLAUDE.md (the files every agent reads) point at the rule file.
-#   G3  no skill, command or other rule file tells an agent to run `gh pr edit` or `gh issue edit` (the two files that must name them
-#       to forbid them are excluded).
+#   G3  no skill, command or rule file (the rule file and the preamble included, tracked or not) has a line that names `gh pr edit` or
+#       `gh issue edit` without forbidding it, explaining its failure or confining it to the re-test; G3b plants files to show the scan bites.
 #   G4  negative controls on in-memory texts: a removed statement is reported, a complete sample is not flagged, and a planted
 #       instruction to run a failing command is found.
 #
@@ -46,6 +46,11 @@ typeset -a RULE_FRAGS=(
     'review-thread'
     'is re-tested'
     'REST'
+    'Never run `gh pr edit` or `gh issue edit`'
+    'gh issue create'
+    'markPullRequestReadyForReview'
+    'updated_at'
+    'The re-test is the one case'
 )
 
 test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
@@ -68,8 +73,24 @@ expect_frags() {
     miss="$(missing_frags "${text}" "$@")"
     [[ -z "${miss}" ]] && test_pass "${label}" || test_fail "${label}" "${rel} lacks: ${miss//$'\n'/ | }"
 }
-# runs_failing_command TEXT: TEXT holds an instruction that runs a failing subcommand
-runs_failing_command() { [[ "$1" == *'gh pr edit'* || "$1" == *'gh issue edit'* ]]; }
+# instructs_failing_command LINE: LINE names a failing subcommand (gh pr edit, gh issue edit) in a context that does not forbid it,
+# explain its failure, or confine it to the re-test: a mention with none of those words reads as an instruction to run it
+instructs_failing_command() {
+    local l="${(L)1}"
+    [[ "${l}" == *'gh pr edit'* || "${l}" == *'gh issue edit'* ]] || return 1
+    [[ "${l}" == *never* || "${l}" == *fail* || "${l}" == *forbid* || "${l}" == *observed* || "${l}" == *' not '* \
+       || "${l}" == *re-test* || "${l}" == *'shares the loader'* ]] && return 1
+    return 0
+}
+# scan_dirs DIR...: prints each file (found on disk, tracked or not) that has a line instructing a failing subcommand
+scan_dirs() {
+    local f line
+    for f in ${^@}/**/*(N.); do
+        while IFS= read -r line || [[ -n "${line}" ]]; do
+            instructs_failing_command "${line}" && { print -r -- "${f}"; break; }
+        done < "${f}"
+    done
+}
 
 main() {
     if [[ -z "${VDE_ROOT_DIR:-}" ]]; then
@@ -87,15 +108,24 @@ main() {
     expect_frags "G2b AGENTS.md points at the rule file" AGENTS.md 'github-writes.md' 'GitHub writes'
     expect_frags "G2c CLAUDE.md points at the rule file" CLAUDE.md 'github-writes.md' 'GITHUB WRITES'
 
-    # G3: nothing that agents follow tells them to run a failing subcommand
-    test_start "G3 no skill, command or rule file (apart from the two that forbid it) tells an agent to run gh pr edit or gh issue edit"
-    local f bad=""
-    for f in ${(0)"$(cd "${ROOT}" && git ls-files -z -- .gemini/SKILLS .gemini/COMMANDS .gemini/RULES)"}; do
-        [[ "${f}" == "${RULE_FILE}" || "${f}" == .gemini/RULES/security-preamble.md ]] && continue
-        [[ -f "${ROOT}/${f}" ]] || continue
-        runs_failing_command "$(<"${ROOT}/${f}")" && bad+="${f} "
-    done
-    [[ -z "${bad}" ]] && test_pass "G3" || test_fail "G3" "these files tell an agent to run a failing subcommand: ${bad}"
+    # G3: nothing that agents follow tells them to run a failing subcommand: every skill, command and rule file on disk (tracked or
+    # not), the rule file and the preamble included, is scanned line by line
+    test_start "G3 no skill, command or rule file instructs an agent to run gh pr edit or gh issue edit"
+    local bad; bad="$(scan_dirs "${ROOT}/.gemini/SKILLS" "${ROOT}/.gemini/COMMANDS" "${ROOT}/.gemini/RULES")"
+    [[ -z "${bad}" ]] && test_pass "G3" || test_fail "G3" "these files instruct an agent to run a failing subcommand: ${bad//$'\n'/ }"
+
+    # G3b: the scan bites, on planted files in a scratch tree that is not a repository (so they are untracked)
+    test_start "G3b the scan finds a planted instruction (untracked file), and passes a planted prohibition and a re-test sentence"
+    local tmp; tmp="$(mktemp -d "$(vde_test_env_dir)/gw.XXXXXX")" || { test_fail "G3b" "cannot make scratch"; return; }
+    mkdir -p "${tmp}/bad" "${tmp}/ok"
+    print -r -- $'step 3: run gh pr edit 12 --body-file b.md' > "${tmp}/bad/skill.md"
+    print -r -- $'step 4: then gh issue edit 7 --title x' > "${tmp}/bad/second.md"
+    print -r -- $'never run gh pr edit; it fails on this version\nthe re-test of gh issue edit happens after an upgrade' > "${tmp}/ok/rule.md"
+    local found_bad found_ok; found_bad="$(scan_dirs "${tmp}/bad")"; found_ok="$(scan_dirs "${tmp}/ok")"
+    if [[ "${found_bad}" != *skill.md* || "${found_bad}" != *second.md* ]]; then test_fail "G3b" "a planted instruction was not found: [${found_bad}]"
+    elif [[ -n "${found_ok}" ]]; then test_fail "G3b" "a prohibition or re-test sentence was flagged: [${found_ok}]"
+    else test_pass "G3b"; fi
+    rm -rf -- "${tmp}"
 
     # G4: the checks bite
     test_start "G4 controls: a removed statement is reported, a complete sample is clean, a planted failing command is found"
@@ -104,8 +134,8 @@ main() {
     if [[ "${broken}" == "${sample}" ]]; then test_fail "G4" "the substitution changed nothing (vacuous control)"
     elif [[ -n "$(missing_frags "${sample}" "${RULE_FRAGS[@]}")" ]]; then test_fail "G4" "a complete sample was flagged"
     elif [[ "$(missing_frags "${broken}" "${RULE_FRAGS[@]}")" != 'projectCards' ]]; then test_fail "G4" "the removed statement was not the one reported"
-    elif ! runs_failing_command $'step 3: run gh pr edit 12 --body-file b.md'; then test_fail "G4" "a planted failing command was not found"
-    elif runs_failing_command $'step 3: run gh api -X PATCH repos/o/r/pulls/12 -F body=@b.md'; then test_fail "G4" "the REST form was flagged"
+    elif ! instructs_failing_command $'step 3: run gh pr edit 12 --body-file b.md'; then test_fail "G4" "a planted failing command was not found"
+    elif instructs_failing_command $'step 3: run gh api -X PATCH repos/o/r/pulls/12 -F body=@b.md'; then test_fail "G4" "the REST form was flagged"
     else test_pass "G4"; fi
 
     print -r -- "github-writes-wiring: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
