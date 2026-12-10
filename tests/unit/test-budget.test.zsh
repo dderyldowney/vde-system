@@ -44,6 +44,8 @@ main() {
     #   B9  a suite outside tests/unit (an integration suite) in the timing file is not judged.
     #   B10 ratchet: with --base FILE (the list on the base branch) an entry whose cap is higher than the same entry's cap in
     #       the base fails; an equal or lower cap passes; an entry new to the list passes.
+    #   B18 closing date: with --base, when the BASE list says "# closed-to-new-entries-after: DATE" and today (UTC) is after DATE, an
+    #       entry that is not in the base list is an error; the list's own directive may only move earlier and cannot be removed.
     #   (B6e and B6f use names that exist, so only the name rule can reject them; B10d is the boundary of the ratchet.)
     #   B11 an empty list and a missing list are the same: no exceptions; a comment and blank lines are ignored.
     #   B12 the default budget is 150 and does NOT come from tests/test-policy.conf (the tooling defaults mirror the policy file and
@@ -146,6 +148,34 @@ main() {
     expect "B10d an equal cap to the base's passes" 0
     run_tool "${GOOD_TIMING}" $'other-one.test.zsh 250 owner #779 2026-12-31 r\n' --base "${SCRATCH}/base.txt"
     expect "B10c an entry new to the list passes" 0
+
+    # B18 closing date: the base list carries "# closed-to-new-entries-after: DATE"; after that day (UTC) an entry that is not in the base list is an error
+    local CL='# closed-to-new-entries-after:'
+    print -rn -- "${CL} 2026-12-05"$'\n'"${GOOD_ENTRY}" > "${SCRATCH}/base-closed.txt"
+    run_tool "${GOOD_TIMING}" "${CL} 2026-12-05"$'\n'"${GOOD_ENTRY}"$'other-one.test.zsh 250 owner #779 2026-12-31 r\n' --base "${SCRATCH}/base-closed.txt"
+    expect "B18a a new entry after the closing date is an error" 1 "other-one.test.zsh" "closed" "2026-12-05"
+    print -rn -- "${CL} 2026-12-10"$'\n'"${GOOD_ENTRY}" > "${SCRATCH}/base-lastday.txt"
+    run_tool "${GOOD_TIMING}" "${CL} 2026-12-10"$'\n'"${GOOD_ENTRY}"$'other-one.test.zsh 250 owner #779 2026-12-31 r\n' --base "${SCRATCH}/base-lastday.txt"
+    expect "B18b a new entry ON the closing date is accepted (the rule is after the date)" 0
+    run_tool "${GOOD_TIMING}" "${CL} 2026-12-05"$'\n'"${GOOD_ENTRY}" --base "${SCRATCH}/base-closed.txt"
+    expect "B18c a closed list with the same entries passes" 0
+    run_tool "${GOOD_TIMING}" "${GOOD_ENTRY}" --base "${SCRATCH}/base-closed.txt"
+    expect "B18d removing the closing directive is an error" 1 "closed-to-new-entries-after" "removed"
+    run_tool "${GOOD_TIMING}" "${CL} 2026-12-20"$'\n'"${GOOD_ENTRY}" --base "${SCRATCH}/base-closed.txt"
+    expect "B18e moving the closing date later is an error" 1 "closed-to-new-entries-after" "later"
+    run_tool "${GOOD_TIMING}" "${CL} 2026-12-01"$'\n'"${GOOD_ENTRY}" --base "${SCRATCH}/base-closed.txt"
+    expect "B18f moving the closing date earlier passes" 0
+    run_tool "${GOOD_TIMING}" "${CL} 2026-12-01"$'\n'"${GOOD_ENTRY}"$'other-one.test.zsh 250 owner #779 2026-12-31 r\n' --base "${SCRATCH}/base.txt"
+    expect "B18g a base without a directive: adding the directive and a new entry passes" 0
+    run_tool "${GOOD_TIMING}" "${CL} soon"$'\n'"${GOOD_ENTRY}"
+    expect "B18h a closing date that is not a real date is an error" 1 "closing date"
+    run_tool "${GOOD_TIMING}" "${CL} 2026-12-05"$'\n'"${CL} 2026-12-06"$'\n'"${GOOD_ENTRY}"
+    expect "B18i two closing directives are an error" 1 "closed-to-new-entries-after" "twice"
+    run_tool "${GOOD_TIMING}" "${CL} 2026-12-05"$'\n'"${GOOD_ENTRY}"$'other-one.test.zsh 250 owner #779 2026-12-31 r\n'
+    expect "B18j without --base the closing rule is not judged (the base is what closes a list)" 0
+    test_start "B19 the committed list closes itself: it carries the closed-to-new-entries-after line with a real date"
+    local closing_line; closing_line="$(grep -E '^# closed-to-new-entries-after: [0-9]{4}-[0-9]{2}-[0-9]{2}$' "${ROOT}/tests/unit-budget-exceptions.txt")"
+    [[ -n "${closing_line}" ]] && test_pass "B19 the committed budget list carries the closing line" || test_fail "B19" "no closing line in tests/unit-budget-exceptions.txt"
 
     run_tool "${GOOD_TIMING}" $'# a comment\n\n'
     expect "B11a comments and blank lines are ignored" 0

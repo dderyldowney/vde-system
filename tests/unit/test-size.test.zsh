@@ -70,6 +70,8 @@ main() {
     #       unreadable base is an error.
     #   Z12 a missing list and an empty list are the same: no exceptions.
     #   Z13 a value-taking option without a value is a usage error (exit 2); an unknown option is a usage error.
+    #   Z27 closing date: with --base, when the BASE list says "# closed-to-new-entries-after: DATE" and today (UTC) is after DATE, an entry
+    #       that is not in the base list (a new suite or a new kind) is an error; the directive may only move earlier and cannot be removed.
     #   Z14 the real tree passes with the committed list.
     #
     # Everything runs in a scratch root; nothing outside it is touched.
@@ -179,6 +181,40 @@ print -r -- done'
     run_tool 'x.test.zsh sleep  2 deryl #778 2027-01-31 why' --base "${SCRATCH}/missing.txt"
     expect "Z11 an unreadable base is an error" 1 "cannot read the base list"
 
+    # Z27 closing date: the base list carries "# closed-to-new-entries-after: DATE"; after that day (UTC) an entry that is not in the
+    # base list (a new suite, or a new kind for a listed suite) is an error; the directive may only move earlier and cannot be removed
+    local CL='# closed-to-new-entries-after:' ex='x.test.zsh sleep  1 deryl #778 2027-01-31 why' ey='y.test.zsh sleep  1 deryl #778 2027-01-31 why'
+    local sx=$'#!/usr/bin/env zsh\nsleep  1'
+    print -r -- "${CL} 2026-12-05"$'\n'"${ex}" > "${SCRATCH}/base-closed.txt"
+    print -r -- "${CL} 2026-12-10"$'\n'"${ex}" > "${SCRATCH}/base-lastday.txt"
+    print -r -- "${ex}" > "${SCRATCH}/base-open.txt"
+    fresh; suite x.test.zsh "${sx}"; suite y.test.zsh "${sx}"
+    run_tool "${CL} 2026-12-05"$'\n'"${ex}"$'\n'"${ey}" --base "${SCRATCH}/base-closed.txt"
+    expect "Z27a a new entry after the closing date is an error" 1 "y.test.zsh" "closed" "2026-12-05"
+    run_tool "${CL} 2026-12-10"$'\n'"${ex}"$'\n'"${ey}" --base "${SCRATCH}/base-lastday.txt"
+    expect "Z27b a new entry ON the closing date is accepted (the rule is after the date)" 0
+    run_tool "${CL} 2026-12-01"$'\n'"${ex}"$'\n'"${ey}" --base "${SCRATCH}/base-open.txt"
+    expect "Z27g a base without a directive: adding the directive and a new entry passes" 0
+    run_tool "${CL} 2026-12-05"$'\n'"${ex}"$'\n'"${ey}"
+    expect "Z27j without --base the closing rule is not judged (the base is what closes a list)" 0
+    fresh; suite x.test.zsh "${sx}"
+    run_tool "${CL} 2026-12-05"$'\n'"${ex}" --base "${SCRATCH}/base-closed.txt"
+    expect "Z27c a closed list with the same entries passes" 0
+    run_tool "${ex}" --base "${SCRATCH}/base-closed.txt"
+    expect "Z27d removing the closing directive is an error" 1 "closed-to-new-entries-after" "removed"
+    run_tool "${CL} 2026-12-20"$'\n'"${ex}" --base "${SCRATCH}/base-closed.txt"
+    expect "Z27e moving the closing date later is an error" 1 "closed-to-new-entries-after" "later"
+    run_tool "${CL} 2026-12-01"$'\n'"${ex}" --base "${SCRATCH}/base-closed.txt"
+    expect "Z27f moving the closing date earlier passes" 0
+    run_tool "${CL} soon"$'\n'"${ex}"
+    expect "Z27h a closing date that is not a real date is an error" 1 "closing date"
+    run_tool "${CL} 2026-12-05"$'\n'"${CL} 2026-12-06"$'\n'"${ex}"
+    expect "Z27i two closing directives are an error" 1 "closed-to-new-entries-after" "twice"
+    fresh; suite z.test.zsh $'#!/usr/bin/env zsh\nsleep  1\ncurl x'
+    print -r -- "${CL} 2026-12-05"$'\n'"z.test.zsh sleep  1 deryl #778 2027-01-31 why" > "${SCRATCH}/base-z.txt"
+    run_tool "${CL} 2026-12-05"$'\n'"z.test.zsh sleep  1 deryl #778 2027-01-31 why"$'\n'"z.test.zsh network 1 deryl #778 2027-01-31 why" --base "${SCRATCH}/base-z.txt"
+    expect "Z27k a new kind for an already listed suite is a new entry after the closing date" 1 "z.test.zsh" "closed"
+
     fresh; suite clean.test.zsh "${ok}"
     OUT="$("${TOOL}" --root "${SCRATCH}" --today 2026-12-10 2>&1)"; RC=$?
     expect "Z12 a missing list is no exceptions" 0
@@ -263,6 +299,10 @@ print -r -- done'
     print -r -- 'vde-agent-sock.test.zsh container 0 deryl #778 2027-01-31 base' > "${SCRATCH}/lower-base.txt"
     OUT="$("${TOOL}" --root "${VDE_ROOT_DIR}" --base "${SCRATCH}/lower-base.txt" 2>&1)"; RC=$?
     expect "Z14b a base with a lower maximum fails the real tree" 1 "vde-agent-sock.test.zsh" "raised from 0 to 1"
+    # Z14c the committed list closes itself
+    test_start "Z14c the committed list carries the closed-to-new-entries-after line with a real date"
+    [[ -n "$(grep -E '^# closed-to-new-entries-after: [0-9]{4}-[0-9]{2}-[0-9]{2}$' "${VDE_ROOT_DIR}/tests/unit-size-exceptions.txt")" ]] \
+        && test_pass "Z14c the committed size list carries the closing line" || test_fail "Z14c" "no closing line in tests/unit-size-exceptions.txt"
 
     rm -rf -- "${SCRATCH}"
     print -r -- ""

@@ -30,3 +30,11 @@ TS-EXPIRY-IGNORED	bin/vde-test-size.zsh	if [[ "${expiry}" < "${TODAY}" ]]; then	
 TS-STALE-MAX-ALLOWED	bin/vde-test-size.zsh	        elif (( MAX[${key}] > found )); then	        elif false; then	tests/unit/test-size.test.zsh
 TS-STALE-EMPTY-ALLOWED	bin/vde-test-size.zsh	        if (( found == 0 )); then	        if false; then	tests/unit/test-size.test.zsh
 TS-DUPLICATE-ALLOWED	bin/vde-test-size.zsh	if (( ${+MAX[${key}]} )); then ERRORS+=("${name}: duplicate	if false; then ERRORS+=("${name}: duplicate	tests/unit/test-size.test.zsh
+TS-CLOSED-IGNORED	bin/vde-test-size.zsh	if [[ -n "${BASE_CLOSED}" && "${TODAY}" > "${BASE_CLOSED}" ]] &&	if false &&	tests/unit/test-size.test.zsh
+TS-CLOSES-ON-THE-LAST-DAY	bin/vde-test-size.zsh	"${TODAY}" > "${BASE_CLOSED}" ]] &&	! "${TODAY}" < "${BASE_CLOSED}" ]] &&	tests/unit/test-size.test.zsh
+TS-DIRECTIVE-REMOVAL-ALLOWED	bin/vde-test-size.zsh	    if [[ -z "${HEAD_CLOSED}" ]]; then	    if false; then	tests/unit/test-size.test.zsh
+TS-DIRECTIVE-LATER-ALLOWED	bin/vde-test-size.zsh	elif [[ "${HEAD_CLOSED}" > "${BASE_CLOSED}" ]]; then	elif false; then	tests/unit/test-size.test.zsh
+TS-BAD-CLOSING-DATE-ACCEPTED	bin/vde-test-size.zsh	_is_real_date "${match[1]:-}" || return 2	true || return 2	tests/unit/test-size.test.zsh
+TS-TWO-DIRECTIVES-ACCEPTED	bin/vde-test-size.zsh	if [[ -n "${HEAD_CLOSED}" ]]; then ERRORS+=	if false; then ERRORS+=	tests/unit/test-size.test.zsh
+TS-BASE-DIRECTIVE-UNREAD	bin/vde-test-size.zsh	_closing_date "${raw}"; [[ -n "${REPLY}" ]] && BASE_CLOSED="${REPLY}"	_closing_date "${raw}"	tests/unit/test-size.test.zsh
+TS-NEW-KIND-NOT-NEW	bin/vde-test-size.zsh	BASESEEN[${w[1]}:${w[2]:-}]=1	BASESEEN[${w[1]}:sleep]=1; BASESEEN[${w[1]}:network]=1; BASESEEN[${w[1]}:container]=1	tests/unit/test-size.test.zsh

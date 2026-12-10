@@ -1,5 +1,9 @@
 # Unit suites that run a container, use the network or sleep, in spite of the small-tier rule (Signet #778, TS-10 step 2b).
 # @forge (Governance Sentinel)
+# closed-to-new-entries-after: 2026-12-10
+#   After this date (UTC) a pull request cannot add an entry (a new suite or a new kind for a listed suite): bin/vde-test-size.zsh reads
+#   this line from the BASE branch's copy of this file and fails a new entry, a removed line and a later date. A suite that breaks the
+#   small-tier rule is fixed or moved to the medium tier, not listed. Reopening the list is its own pull request that changes only this line.
 # One entry per line: <suite file name> <kind> <max lines> <owner> <#issue> <expiry YYYY-MM-DD> <reason>
 # kind is container, network or sleep. The list only shrinks: bin/vde-test-size.zsh fails a maximum above the base branch's,
 # a maximum above the lines found (stale), an entry with no line left, a suite that no longer exists and an expired entry.

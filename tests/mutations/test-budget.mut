@@ -32,3 +32,10 @@ BG-NO-JUNIT-CASE	tests/run-sovereign-tests.zsh	_vde_junit_add "unit suite time b
 BG-BASE-NEVER-PASSED	tests/run-sovereign-tests.zsh	args+=( --base "${bf}" )	:	tests/unit/runner-budget.test.zsh
 BG-UNRESOLVED-BASE-SILENT	tests/run-sovereign-tests.zsh	[[ -z "${why}" ]] || _vde_say "${YELLOW}" "⚠ budget: ratchet not checked: ${why}"	:	tests/unit/runner-budget.test.zsh
 BG-TIMING-WRITE-UNCHECKED	tests/run-sovereign-tests.zsh	|| { _vde_budget_fail "cannot write the timing rows"; rm -f -- "${tf}"; return 0; }	|| :	tests/unit/runner-budget.test.zsh
+TB-CLOSED-IGNORED	bin/vde-test-budget.zsh	if [[ -n "${BASE_CLOSED}" && "${TODAY}" > "${BASE_CLOSED}" ]] &&	if false &&	tests/unit/test-budget.test.zsh
+TB-CLOSES-ON-THE-LAST-DAY	bin/vde-test-budget.zsh	"${TODAY}" > "${BASE_CLOSED}" ]] &&	! "${TODAY}" < "${BASE_CLOSED}" ]] &&	tests/unit/test-budget.test.zsh
+TB-DIRECTIVE-REMOVAL-ALLOWED	bin/vde-test-budget.zsh	    if [[ -z "${HEAD_CLOSED}" ]]; then	    if false; then	tests/unit/test-budget.test.zsh
+TB-DIRECTIVE-LATER-ALLOWED	bin/vde-test-budget.zsh	elif [[ "${HEAD_CLOSED}" > "${BASE_CLOSED}" ]]; then	elif false; then	tests/unit/test-budget.test.zsh
+TB-BAD-CLOSING-DATE-ACCEPTED	bin/vde-test-budget.zsh	_is_real_date "${match[1]:-}" || return 2	true || return 2	tests/unit/test-budget.test.zsh
+TB-TWO-DIRECTIVES-ACCEPTED	bin/vde-test-budget.zsh	if [[ -n "${HEAD_CLOSED}" ]]; then ERRORS+=	if false; then ERRORS+=	tests/unit/test-budget.test.zsh
+TB-BASE-DIRECTIVE-UNREAD	bin/vde-test-budget.zsh	_closing_date "${raw}"; [[ -n "${REPLY}" ]] && BASE_CLOSED="${REPLY}"	_closing_date "${raw}"	tests/unit/test-budget.test.zsh

@@ -12,5 +12,10 @@
 # suite listed twice is an error. Caps only go down: with a base list, a cap higher than the base's cap is an error.
 # Blank lines and # comments are ignored.
 #
+# closed-to-new-entries-after: 2026-12-10
+#   After this date (UTC) a pull request cannot add an entry: bin/vde-test-budget.zsh reads this line from the BASE branch's copy of
+#   this file and fails a new entry, a removed line and a later date. A slow suite is fixed, not listed. Reopening the list is its own
+#   pull request that changes only this line.
+#
 # The two suites that were listed here (git-fixture-isolation 400.4 s and shibboleth-check 212.7 s in CI on PR #883) are
 # fast now (TS-10 step 3) and their entries are deleted. The list is empty until a suite needs one again.

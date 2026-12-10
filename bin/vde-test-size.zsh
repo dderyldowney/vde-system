@@ -28,6 +28,12 @@ typeset _ZSH_PURE=${(%):-%x}
 # The maximum only goes down: with --base FILE (the list on the base branch) an entry whose maximum is higher than in the
 # base is an error and an unreadable base is an error; an entry new to the list is not.
 #
+# Closing the list: a line "# closed-to-new-entries-after: YYYY-MM-DD" in the list ON THE BASE BRANCH closes it. With --base, once
+# today (UTC) is after that date an entry that is not in the base list (a new suite, or a new kind for a listed suite) is an
+# error, so a suite that breaks the rule is fixed or moved to the medium tier, not listed. The line cannot be bypassed from the
+# same pull request: the base's copy decides. In the head list it may not be removed, may not move later and may appear once;
+# reopening a list is its own pull request that changes only that line.
+#
 # Exit 0: every unit suite is small or justified. Exit 1: at least one error, each printed as "SIZE-ERROR: ..." on
 # stdout. Exit 2: a usage error. Nothing is written.
 #===============================================================================
@@ -36,7 +42,8 @@ zmodload zsh/datetime
 
 typeset -g ROOT="${0:A:h:h}" EXCEPTIONS="" BASE="" TODAY=""
 typeset -ga ERRORS=()
-typeset -gA MAX=() BASEMAX=() HITS=() FIRST=()
+typeset -gA MAX=() BASEMAX=() BASESEEN=() HITS=() FIRST=()
+typeset -g BASE_CLOSED="" HEAD_CLOSED=""
 typeset -ga HD_TERMS=() HD_DASH=()
 
 _usage() {
@@ -51,14 +58,25 @@ _is_real_date() {
     [[ "$(TZ=UTC strftime '%Y-%m-%d' "${epoch}")" == "${d}" ]]
 }
 
+# _closing_date LINE: sets REPLY to the date of a "# closed-to-new-entries-after: DATE" line, or to "" when LINE is not one;
+# returns 2 for such a line whose date is not a real YYYY-MM-DD date
+_closing_date() {
+    REPLY=""
+    [[ "$1" =~ '^[[:space:]]*#[[:space:]]*closed-to-new-entries-after:[[:space:]]*(.*[^[:space:]])?[[:space:]]*$' ]] || return 0
+    _is_real_date "${match[1]:-}" || return 2
+    REPLY="${match[1]}"
+}
+
 # _load_base FILE: the maxima of the base list (entries it cannot judge are ignored); an unreadable base is an error
 _load_base() {
     local file="$1" raw
     local -a w
     if [[ ! -r "${file}" || ! -f "${file}" ]]; then ERRORS+=("${file:t}: cannot read the base list ${file}"); return 1; fi
     for raw in "${(@f)$(<"${file}")}"; do
+        _closing_date "${raw}"; [[ -n "${REPLY}" ]] && BASE_CLOSED="${REPLY}"
         [[ "${raw}" =~ '^[[:space:]]*(#|$)' ]] && continue
         w=( ${=raw} )
+        BASESEEN[${w[1]}:${w[2]:-}]=1
         [[ "${w[3]:-}" == <-> ]] && BASEMAX[${w[1]}:${w[2]}]="$(( 10#${w[3]} ))"
     done
 }
@@ -180,11 +198,18 @@ _scan() {
 # _load_list FILE: validates the entries of FILE and stores the maximum of each valid entry in MAX
 _load_list() {
     local file="$1" raw name kind capn issue expiry body key
+    local -i rc
     local -a w
     [[ -e "${file}" ]] || return 0
     if [[ ! -r "${file}" || ! -f "${file}" ]]; then ERRORS+=("${file:t}: cannot read ${file}"); return 1; fi
     body="$(<"${file}")"
     for raw in "${(@f)body}"; do
+        _closing_date "${raw}"; rc=$?
+        if (( rc == 2 )); then ERRORS+=("${file:t}: the closing date must be a real YYYY-MM-DD date (${raw})"); continue; fi
+        if [[ -n "${REPLY}" ]]; then
+            if [[ -n "${HEAD_CLOSED}" ]]; then ERRORS+=("${file:t}: closed-to-new-entries-after appears twice"); else HEAD_CLOSED="${REPLY}"; fi
+            continue
+        fi
         [[ "${raw}" =~ '^[[:space:]]*(#|$)' ]] && continue
         w=( ${=raw} )
         name="${w[1]:-}"; kind="${w[2]:-}"; capn="${w[3]:-}"; issue="${w[5]:-}"; expiry="${w[6]:-}"; key="${name}:${kind}"
@@ -202,8 +227,22 @@ _load_list() {
             ERRORS+=("${name}: the ${kind} maximum was raised from ${BASEMAX[${key}]} to ${capn}; maxima only go down")
             continue
         fi
+        if [[ -n "${BASE_CLOSED}" && "${TODAY}" > "${BASE_CLOSED}" ]] && (( ! ${+BASESEEN[${key}]} )); then
+            ERRORS+=("${name}: a new ${kind} entry after the list closed on ${BASE_CLOSED} (closed-to-new-entries-after): fix the suite; reopening the list is its own pull request")
+            continue
+        fi
         MAX[${key}]="${capn}"
     done
+}
+
+# _judge_closing: the closing line of the base list may not be removed or moved later (checked only with --base)
+_judge_closing() {
+    [[ -n "${BASE_CLOSED}" ]] || return 0
+    if [[ -z "${HEAD_CLOSED}" ]]; then
+        ERRORS+=("${EXCEPTIONS:t}: the closed-to-new-entries-after line was removed (the base list closed on ${BASE_CLOSED}); reopening the list is its own pull request")
+    elif [[ "${HEAD_CLOSED}" > "${BASE_CLOSED}" ]]; then
+        ERRORS+=("${EXCEPTIONS:t}: closed-to-new-entries-after moved later, from ${BASE_CLOSED} to ${HEAD_CLOSED}; the date only moves earlier")
+    fi
 }
 
 # _judge: compares the lines found with the listed maxima
@@ -250,6 +289,7 @@ main() {
     [[ -z "${BASE}" ]] || _load_base "${BASE}"
     _scan
     _load_list "${EXCEPTIONS}"
+    _judge_closing
     _judge
 
     local e
