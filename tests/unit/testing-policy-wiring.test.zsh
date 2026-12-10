@@ -43,6 +43,7 @@ typeset -r LEGACY_EXEC='## 4. EXECUTION PROTOCOLS'
 typeset -r LEGACY_MANDATES='## 5. HARDENED MANDATES'
 typeset -r STAMP_FILE='lib/vde-pol-stamp'
 typeset -r SOVEREIGN_FILE='tests/run-sovereign-tests.zsh'
+typeset -r BUDGET_FILE='bin/vde-test-budget.zsh'
 typeset -r SERIAL_FILE='tests/serial-unit-suites.txt'
 typeset -r INSTRUCTIONS='.gemini/instructions.md'
 typeset -r RULE_K_LINE='K. The 3-VM Concurrent Limit'
@@ -364,6 +365,20 @@ test_tooling_defaults() {
             else
                 test_fail "DOCKER_EVENTS_TIMEOUT_SECONDS equals every ${SOVEREIGN_FILE} default" \
                     "conf [${CONF[DOCKER_EVENTS_TIMEOUT_SECONDS]:-<absent>}], tooling [${d}]"
+            fi
+        done
+    fi
+    dflts=("${(@f)$(tooling_defaults "${BUDGET_FILE}" VDE_UNIT_SUITE_BUDGET_SECONDS)}")
+    dflts=("${(@)dflts:#}")
+    if (( ${#dflts[@]} == 0 )); then
+        test_fail "${BUDGET_FILE} declares the VDE_UNIT_SUITE_BUDGET_SECONDS default (:-<seconds>)" "no such default"
+    else
+        for d in "${dflts[@]}"; do
+            if [[ "${CONF[UNIT_SUITE_BUDGET_SECONDS]:-}" == "${d}" ]]; then
+                test_pass "UNIT_SUITE_BUDGET_SECONDS equals the ${BUDGET_FILE} default (${d})"
+            else
+                test_fail "UNIT_SUITE_BUDGET_SECONDS equals every ${BUDGET_FILE} default" \
+                    "conf [${CONF[UNIT_SUITE_BUDGET_SECONDS]:-<absent>}], tooling [${d}]"
             fi
         done
     fi

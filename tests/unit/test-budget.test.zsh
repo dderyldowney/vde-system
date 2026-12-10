@@ -24,7 +24,11 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #       the base fails; an equal or lower cap passes; an entry new to the list passes.
 #   (B6e and B6f use names that exist, so only the name rule can reject them; B10d is the boundary of the ratchet.)
 #   B11 an empty list and a missing list are the same: no exceptions; a comment and blank lines are ignored.
-#   B12 the default budget is read from tests/test-policy.conf and --budget overrides it (the same input passes at 300).
+#   B12 the default budget is 150 and does NOT come from tests/test-policy.conf (the tooling defaults mirror the policy file and
+#       the wiring test pins the match); --budget and VDE_UNIT_SUITE_BUDGET_SECONDS override it.
+#   B14 a rerun row (name[rerun]) is summed with the first run before the budget and the cap are judged.
+#   B15 a value-taking option without a value is a usage error, never a loop; B16 an unreadable list or base is an error;
+#   B17 a leading-zero cap is decimal under OCTAL_ZEROES.
 #   B13 controls: a fixture with every rule satisfied passes, so each failure above is caused by its own defect alone.
 #
 # Everything runs in a scratch root made with mktemp; nothing outside it is touched.
@@ -46,13 +50,16 @@ test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
 test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; (( ++TESTS_FAILED )); }
 
 typeset SCRATCH
-SCRATCH="$(mktemp -d /tmp/vde-XXXXXX)" || { print -u2 "cannot make a scratch root"; exit 1; }
+# One scratch root per run (.gemini/RULES/scratch.md): the fixture lives under the root vde_test_env_enter made.
+SCRATCH="$(vde_test_env_dir)" && [[ -n "${SCRATCH}" ]] || { print -u2 "no scratch root"; exit 1; }
+SCRATCH="$(mktemp -d "${SCRATCH}/test-budget.XXXXXX")" || { print -u2 "cannot make a fixture dir"; exit 1; }
 trap 'rm -rf -- "${SCRATCH}"' EXIT INT TERM
 mkdir -p "${SCRATCH}/tests/unit" "${SCRATCH}/tests/integration"
 for s in slow-one fast-one other-one; do : > "${SCRATCH}/tests/unit/${s}.test.zsh"; done
 : > "${SCRATCH}/tests/integration/vm-lifecycle-integration.test.zsh"
 : > "${SCRATCH}/tests/unit/helper.zsh"
-print -r -- 'UNIT_SUITE_BUDGET_SECONDS=150' > "${SCRATCH}/tests/test-policy.conf"
+# The policy file says 100: the tool must NOT read it (the tooling defaults mirror the file, never the other way round).
+print -r -- 'UNIT_SUITE_BUDGET_SECONDS=100' > "${SCRATCH}/tests/test-policy.conf"
 
 typeset OUT RC
 # run_tool TIMING_TEXT LIST_TEXT [extra args...]: runs the tool on a fixture; today is fixed so no case depends on the clock
@@ -140,9 +147,49 @@ OUT="$("${TOOL}" --timing "${SCRATCH}/timing.txt" --exceptions "${SCRATCH}/excep
 expect "B11b a missing list is an empty list" 0
 
 run_tool "${OVER_TIMING}" "" --budget 300
-expect "B12a --budget overrides the policy number (the same input passes at 300)" 0
+expect "B12a --budget overrides the default (the same input passes at 300)" 0
 run_tool $'200.4 0 slow-one.test.zsh\n' ""
-expect "B12b the default budget comes from tests/test-policy.conf" 1 "150"
+expect "B12b the default budget is 150, not the 100 of the policy file the tool must not read" 1 "150"
+run_tool $'120.0 0 slow-one.test.zsh\n' ""
+expect "B12c a 120 s suite passes at the default: the tool ignores tests/test-policy.conf" 0
+OUT="$(VDE_UNIT_SUITE_BUDGET_SECONDS=300 "${TOOL}" --timing "${SCRATCH}/timing.txt" --exceptions "${SCRATCH}/exceptions.txt" --root "${SCRATCH}" --today 2026-12-10 2>&1)"; RC=$?
+print -rn -- $'200.4 0 slow-one.test.zsh\n' > "${SCRATCH}/timing.txt"
+OUT="$(VDE_UNIT_SUITE_BUDGET_SECONDS=300 "${TOOL}" --timing "${SCRATCH}/timing.txt" --exceptions "${SCRATCH}/exceptions.txt" --root "${SCRATCH}" --today 2026-12-10 2>&1)"; RC=$?
+expect "B12d VDE_UNIT_SUITE_BUDGET_SECONDS overrides the default" 0
+
+# B14: a rerun is another attempt of the same suite; the attempts are judged together
+run_tool $'100.0 0 slow-one.test.zsh\n60.0 0 slow-one.test.zsh[rerun]\n' ""
+expect "B14a the first run and the rerun are summed (160 s over the budget)" 1 "slow-one.test.zsh" "160"
+run_tool $'100.0 0 slow-one.test.zsh\n60.0 0 slow-one.test.zsh[rerun]\n' "${GOOD_ENTRY}"
+expect "B14b the summed time of a listed suite is judged against its cap" 0
+run_tool $'200.0 0 slow-one.test.zsh\n120.0 0 slow-one.test.zsh[rerun]\n' "${GOOD_ENTRY}"
+expect "B14c the summed time over the cap fails (320 s over cap 300)" 1 "slow-one.test.zsh" "cap 300"
+
+# B15: a value-taking option with no value is a usage error (exit 2), never a hang
+for opt in --timing --exceptions --budget --root --base --today; do
+    OUT="$(timeout 10 "${TOOL}" "${opt}" 2>&1)"; RC=$?
+    expect "B15 ${opt} without a value exits 2 and says usage" 2 "usage"
+done
+
+# B16: a list that exists but cannot be read is an error, not an empty list (skipped when the caller can read everything)
+if (( EUID != 0 )); then
+    run_tool "${GOOD_TIMING}" "${GOOD_ENTRY}"
+    chmod 000 "${SCRATCH}/exceptions.txt"
+    OUT="$("${TOOL}" --timing "${SCRATCH}/timing.txt" --exceptions "${SCRATCH}/exceptions.txt" --root "${SCRATCH}" --today 2026-12-10 2>&1)"; RC=$?
+    chmod 600 "${SCRATCH}/exceptions.txt"
+    expect "B16a an existing list that cannot be read is an error" 1 "cannot read"
+    run_tool "${GOOD_TIMING}" "${GOOD_ENTRY}" --base "${SCRATCH}/no-such-base.txt"
+    expect "B16b a --base that does not exist is an error, never an empty base" 1 "cannot read" "no-such-base.txt"
+fi
+
+# B17: a cap written with a leading zero is decimal even under OCTAL_ZEROES (0300 is 300, not 192)
+print -rn -- $'200.4 0 slow-one.test.zsh\n' > "${SCRATCH}/timing.txt"
+print -rn -- $'slow-one.test.zsh 0300 owner #779 2026-12-31 r\n' > "${SCRATCH}/exceptions.txt"
+OUT="$(zsh -o OCTAL_ZEROES "${TOOL}" --timing "${SCRATCH}/timing.txt" --exceptions "${SCRATCH}/exceptions.txt" --root "${SCRATCH}" --today 2026-12-10 2>&1)"; RC=$?
+expect "B17 a leading-zero cap is read as decimal under OCTAL_ZEROES" 0
+print -rn -- $'slow-one.test.zsh 08 owner #779 2026-12-31 r\n' > "${SCRATCH}/exceptions.txt"
+OUT="$(zsh -o OCTAL_ZEROES "${TOOL}" --timing "${SCRATCH}/timing.txt" --exceptions "${SCRATCH}/exceptions.txt" --root "${SCRATCH}" --today 2026-12-10 2>&1)"; RC=$?
+expect "B17b a cap of 08 is a valid whole number (not above the budget: the error says so, not an arithmetic error)" 1 "not above the budget"
 
 print -r -- "test-budget: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
 (( TESTS_FAILED == 0 ))

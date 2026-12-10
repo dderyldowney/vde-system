@@ -1036,22 +1036,44 @@ _vde_repeat_flake_gate
 
 # _vde_budget_gate: a unit suite over UNIT_SUITE_BUDGET_SECONDS fails the run unless tests/unit-budget-exceptions.txt
 # justifies it (Signet #779, TS-10 step 1). The judging is bin/vde-test-budget.zsh, which tests/unit/test-budget.test.zsh
-# pins; a root without the tool (the stub roots of the runner suites) has no budget to enforce.
+# pins; a root without the tool (the stub roots of the runner suites) has no budget to enforce. The list on the base branch
+# (VDE_BUDGET_BASE_REF, default origin/develop) is read with git show so a raised cap is an error (caps only go down); a base
+# ref that does not resolve is said aloud ("ratchet not checked"), never skipped silently.
 _vde_budget_gate() {
-    local tool="${VDE_ROOT_DIR}/bin/vde-test-budget.zsh" tf out row
+    local tool="${VDE_ROOT_DIR}/bin/vde-test-budget.zsh" tf="" bf="" out row ref="${VDE_BUDGET_BASE_REF:-origin/develop}" why=""
+    local -a args
     [[ -f "${tool}" ]] || return 0
     (( ${#TIMING_ROWS} )) || return 0
-    tf="$(mktemp "${TMPDIR:-/tmp}/vde-budget.XXXXXX")" || { _vde_say "${RED}" "✗ budget check: cannot make a scratch file"; ((TOTAL_FAILED++)); FAILED_TESTS+=("unit suite time budget"); return 0; }
-    for row in "${TIMING_ROWS[@]}"; do print -r -- "${row%%|*} ${row##*|} ${${row#*|}%%|*}"; done >| "${tf}"
-    if out="$(zsh "${tool}" --timing "${tf}" --root "${VDE_ROOT_DIR}" 2>&1)"; then
+    tf="$(mktemp "${TMPDIR:-/tmp}/vde-budget.XXXXXX")" || { _vde_budget_fail "cannot make a scratch file"; return 0; }
+    for row in "${TIMING_ROWS[@]}"; do
+        print -r -- "${row%%|*} ${row##*|} ${${row#*|}%%|*}" >> "${tf}" || { _vde_budget_fail "cannot write the timing rows"; rm -f -- "${tf}"; return 0; }
+    done
+    args=( --timing "${tf}" --root "${VDE_ROOT_DIR}" )
+    if git -C "${VDE_ROOT_DIR}" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1; then
+        bf="$(mktemp "${TMPDIR:-/tmp}/vde-budget-base.XXXXXX")" || { _vde_budget_fail "cannot make a scratch file"; rm -f -- "${tf}"; return 0; }
+        if git -C "${VDE_ROOT_DIR}" show "${ref}:tests/unit-budget-exceptions.txt" > "${bf}" 2>/dev/null; then
+            args+=( --base "${bf}" )
+        else
+            why="no list at ${ref} (every entry is new)"
+        fi
+    else
+        why="the base ref ${ref} does not resolve"
+    fi
+    [[ -z "${why}" ]] || _vde_say "${YELLOW}" "⚠ budget: ratchet not checked: ${why}"
+    if out="$(zsh "${tool}" "${args[@]}" 2>&1)"; then
         _vde_say "${GREEN}" "✓ ${out}"
     else
-        _vde_say "${RED}" "✗ unit suite time budget:"
         print -r -- "${out}"
-        ((TOTAL_FAILED++))
-        FAILED_TESTS+=("unit suite time budget")
+        _vde_budget_fail "${out}"
     fi
-    rm -f -- "${tf}"
+    rm -f -- "${tf}" ${bf:+"${bf}"}
+}
+# _vde_budget_fail MESSAGE: the run fails; the failure is also a JUnit case so the CI summary cannot say PASS
+_vde_budget_fail() {
+    _vde_say "${RED}" "✗ unit suite time budget: ${1[1,200]}"
+    ((TOTAL_FAILED++))
+    FAILED_TESTS+=("unit suite time budget")
+    _vde_junit_add "unit suite time budget" fail 0 failure "${1[1,500]}"
 }
 _vde_budget_gate
 
