@@ -6,7 +6,7 @@
 **This file is temporary.** When the refactoring is complete (every box of section 8 is true and TS-22 is done) the file and every pointer to it are removed in one closing pull request. Agents and humans alike: do not link to it from anything permanent, and do not rely on it after that PR. Anything lasting that it taught goes into `docs/development/testing.md` first (TS-22).
 **Primary source of truth** for the test suite refactoring (owner's ruling, 2026-12-09): when this file and any other plan, handoff or note disagree about the refactoring, this file is corrected or the other is, in the same pull request; nobody works around it.
 **Location:** `plans/`, where the repository keeps its work orders (`.gemini/instructions.md`, READING LOCATIONS). It was first written at the repository root; Sourcery's review of PR #884 pointed out that the root is for tool-mandated entry points only, and the owner moved it here.
-**Snapshot:** PR #883 (the gate catalogues) is merged: `develop` is `be0cfa70` (merge of #883, head `92681688`, all CI checks green). First surveyed 2026-12-09; revised the same day after every claim was re-checked (section 1). The board rows in section 6 were last refreshed against `develop` at `be0cfa70`.
+**Snapshot:** PRs #883 (the gate catalogues), #884 (this file adopted as the driver) and #886 (the Project lifecycle) are merged: `develop` is `1c6ff078` (merge of #886). First surveyed 2026-12-09; revised the same day after every claim was re-checked (section 1). The board rows in section 6 were last refreshed against `develop` at `1c6ff078` (Signet #887).
 
 ## How to read this document
 
@@ -287,7 +287,7 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 | Phase 1 of #879 (harness, 2 catalogues) | Done | #879 | #882 merged `1cef9809` |
 | Phase 2 of #879 (gate and runner catalogues) | Done | #781, #879 | PR #883 merged `be0cfa70`; 127 of 127 mutants killed across the five legs (section 2); Sourcery threads answered |
 | TS-21 (close F-1 and F-4) | Done | #781 | merged in PR #883 (`be0cfa70`); read in CI on `92681688` (F-1, F-4) |
-| Adopt this file as the driver | In progress | #879 (related) | PR #884, branch `docs/test-refactoring-driver` |
+| Adopt this file as the driver | Done | #879 (related) | PR #884 merged `f7c1a957` |
 | TS-22 (retire this file) | Waiting | none | last, when section 8 holds; an issue needs the owner's approval |
 | TS-01 | Waiting | none | owner approval to open an issue; not released |
 | TS-02 | Waiting | #830 (related) | not released |
@@ -298,7 +298,7 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 | TS-07 | Waiting | #881 (related) | not released |
 | TS-08 | Open | #879 phases 3 to 8 | the next #879 work, when the owner says so |
 | TS-09 | Waiting | #881 | not released |
-| TS-10 | Open (released) | #778, #779 | reopened and released 2026-12-09; starts after PRs #883 and #884 merge |
+| TS-10 | Open (released) | #778, #779 | reopened and released 2026-12-09; PRs #883 and #884 are merged; not started (claim it here before work starts) |
 | TS-11 | Waiting | none | owner approval to open an issue; not released |
 | TS-12 | Waiting | none | owner approval to open an issue; not released |
 | TS-13 | Waiting | none | owner approval to open an issue; not released |
@@ -312,8 +312,8 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 
 ## 7. Suggested order
 
-1. Merge PR #883 and PR #884, each on the owner's written approval naming its head sha. Refresh this board right before #884 merges (rule 12).
-2. **Released by the owner (2026-12-09): TS-10, that is #778 and #779.** Start them after the two merges, in the order given under TS-10.
+1. PR #883 and PR #884 are merged (`be0cfa70`, `f7c1a957`). Refresh this board whenever a pull request that changes it merges (rule 12).
+2. **Released by the owner (2026-12-09): TS-10, that is #778 and #779.** Start them in the order given under TS-10.
 3. The standing instruction remains: work only on #879 until it is complete. Everything marked Waiting stays there until the owner releases it. The order the owner is expected to use, when releasing: Wave 1 (TS-01 and TS-02 first, because they make the existing targets honest, then TS-03, TS-04, TS-05), TS-07 (the gap matrix, read-only, unblocks scoping) in parallel with Wave 1, TS-19 and TS-20 early in Wave 2, then Wave 2 and Wave 3 (TS-08 and TS-12 benefit most from TS-07), TS-18 whenever a person has repository admin access, and TS-22 last: this file and its pointers are removed.
 
 ## 8. Definition of done for "full and professional"

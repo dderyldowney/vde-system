@@ -3,7 +3,7 @@
 
 > **Handing over to another agent? Start with `.gemini/STATE/handoff.md`:** the rules, the current state, the sequence and the traps, written for any AI agent. Verify its facts with the commands it gives.
 
-State snapshot: 2026-12-06
+State snapshot: 2026-12-09
 
 ## Paired Update Policy
 This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gemini/STATE/session_handover.md). A change that touches either file MUST touch the other in the same PR, so accomplishments (there) and outstanding debt (here) cannot drift apart. `bin/paired_update_enforcer` (CI workflow "Paired Update Check") compares the files a PR changed against its base and fails when only one of the two changed.
@@ -24,6 +24,7 @@ This file is one half of a pair with [.gemini/STATE/session_handover.md](../.gem
 - Independent pull request reviewers (#854): add independent reviewers so no single bot's cap leaves a pull request unreviewed, starting by classifying a sample of resolved review threads.
 - Build-cache policy (#858, issue #856): merged. The cap is 7722MB (measured live set plus 1 GB); the Proof of Life takes about 308 s once the cache persists, 577 s on the first run.
 - **plans/session_handover_remediation.md**: Restored from git history (was missing pre-migration).
+- Testing refactoring: #882 (mutation harness), #883 (gate and runner catalogues), #884 (the work order `plans/VDE-SYSTEM-TEST-SUITE-REFACTORING.md` is the driver) and #886 (the Project lifecycle in the Strike steps) are merged; #879 stays open.
 - Ownership tags (Signet #802): PRs 1 (#811) and 2 (#813) are merged; PRs 3 and 4 remain (see the bullet below).
 - Standards map (#823): for each practice area, the industry standard, where it is wired here, and every deviation with its reason. First pass: commits, branching, pull requests and review, test-first evidence, versions, tags and releases. Not started; the User says when to start.
 - Community files (#824 CONTRIBUTING, #825 CODE_OF_CONDUCT.md, #826 CODEOWNERS, #827 root CHANGELOG.md): one pull request, one commit per item. "Require review from Code Owners" is a repository setting: confirm with the User first.
