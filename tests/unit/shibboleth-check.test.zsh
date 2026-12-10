@@ -698,17 +698,19 @@ test_case42_no_doc_calls_the_swept_folders_out_of_scope() {
 
 # End to end: the REAL enforcer in a throwaway copy of the tracked tree. Only the
 # shibboleth lines are asserted (the other audits are not under test here).
-# FORGE_PATHS: the tracked paths a throwaway forge copies. The enforcer walks every file of its tree and forks several
+# FIXTURE_PATHS: the tracked paths a fixture repository copies. The audit walks every file of its tree and forks several
 # programs per file, so a copy of the whole tree (750 files) costs 7 to 12 s per run; these 115 files are what the audit
 # needs to come back clean (its mandatory files, the library, the governance documents, the ownership manifest's targets).
-# Measured on this machine (TS-10 step 3): the suite took 87.7 s with the whole tree and 16.8 s with these paths, with the
-# same 252 passing checks. Case 71 fails when a listed path matches no tracked file, so a typo cannot copy nothing.
-typeset -a FORGE_PATHS=(bin/vde-enforce-uap.zsh lib docs/governance AGENTS.md GEMINI.md SECURITY.md .gemini docs/security kilo.json docs/imgs)
+# Measured on one machine: the suite took 87.7 s with the whole tree and 16.8 s with these paths, with the same 252
+# passing checks. Case 71 fails when a listed path has no tracked file on disk, so a typo or a missing file cannot copy
+# nothing. The fixture holds only these files, so the claim that every tracked zsh file of the real tree carries the
+# shibboleth is judged separately, on the real tree, by case 72.
+typeset -a FIXTURE_PATHS=(bin/vde-enforce-uap.zsh lib docs/governance AGENTS.md GEMINI.md SECURITY.md .gemini docs/security kilo.json docs/imgs)
 
 make_forge() {  # make_forge NAME -> prints a git repo holding a copy of the paths the audit needs, branch "base"
     local f="${TMP_ROOT}/$1"
     mkdir -p "${f}"
-    ( cd "${VDE_ROOT_DIR}" && git ls-files -z -- "${FORGE_PATHS[@]}" | xargs -0 cp -a --parents -t "${f}" 2>/dev/null )
+    ( cd "${VDE_ROOT_DIR}" && git ls-files -z -- "${FIXTURE_PATHS[@]}" | xargs -0 cp -a --parents -t "${f}" 2>/dev/null )
     git -C "${f}" init -q
     git -C "${f}" add -A
     git -C "${f}" -c user.email=t@t -c user.name=t commit -qm base
@@ -1816,16 +1818,25 @@ test_case70_deepening_never_mixes_a_sha_and_a_branch_in_one_fetch() {
     expect_eq "case70c the result is still correct (nothing grew)" "${GROW_RC}:${GROW_OUT}" "0:"
 }
 
-test_case71_every_forge_path_matches_a_tracked_file() {
-    test_start "71: every path of FORGE_PATHS matches at least one tracked file (a typo would copy nothing)"
-    local p n bad=""
-    for p in "${FORGE_PATHS[@]}"; do
-        n="$(cd "${VDE_ROOT_DIR}" && git ls-files -- "${p}" | wc -l)"
-        (( n > 0 )) || bad+="${p} "
+test_case71_every_fixture_path_exists_on_disk() {
+    test_start "71: every path of FIXTURE_PATHS has at least one tracked file that exists on disk (a typo or a sparse checkout would copy nothing)"
+    local p f bad="" found
+    local -a files
+    for p in "${FIXTURE_PATHS[@]}"; do
+        files=( ${(0)"$(cd "${VDE_ROOT_DIR}" && git ls-files -z -- "${p}")"} )
+        found=0
+        for f in "${files[@]}"; do [[ -e "${VDE_ROOT_DIR}/${f}" ]] && { found=1; break; }; done
+        (( found )) || bad+="${p} "
     done
-    expect_eq "case71 forge paths with no tracked file" "${bad}" ""
+    expect_eq "case71 fixture paths with no tracked file on disk" "${bad}" ""
 }
 
+test_case72_the_real_tree_sweep_is_clean() {
+    test_start "72: the shibboleth sweep of the real tree is clean (every tracked zsh file carries the literal, apart from the baseline)"
+    sweep_into "${VDE_ROOT_DIR}"
+    expect_eq "case72 sweep exit status" "${SWEEP_RC}" "0"
+    expect_eq "case72 sweep output" "${SWEEP_OUT}" ""
+}
 
 main() {
     test_case1_original_gap
@@ -1897,7 +1908,8 @@ main() {
     test_case67_a_shallow_checkout_does_not_report_a_fixed_entry_as_growth
     test_case68_when_history_cannot_be_deepened_the_check_stays_strict
     test_case70_deepening_never_mixes_a_sha_and_a_branch_in_one_fetch
-    test_case71_every_forge_path_matches_a_tracked_file
+    test_case71_every_fixture_path_exists_on_disk
+    test_case72_the_real_tree_sweep_is_clean
 
     echo ""
     echo "Results: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
