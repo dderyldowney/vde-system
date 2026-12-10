@@ -190,8 +190,79 @@ print -r -- done'
     OUT="$("${TOOL}" --nope 2>&1)"; RC=$?
     expect "Z13 an unknown option is a usage error" 2 "usage"
 
-    OUT="$("${TOOL}" --root "${VDE_ROOT_DIR}" 2>&1)"; RC=$?
-    expect "Z14 the real tree passes with the committed list" 0
+    # --- review of #893: each case below is a defect a reviewer proved with a fixture ---------------------------------
+    # Z15 a prohibited command after an assignment, a wrapper, a case arm or a brace group is reported
+    for c in 'FOO=1 docker create busybox' 'A=1 B=2 docker run a' 'env X=1 docker run a' 'time docker run a' 'command docker run a' 'exec curl x' \
+             'nohup sleep  5' 'case x in a) docker exec c ls ;; esac' '{ docker run a; }' 'x=$(docker run a)'; do
+        fresh; suite p.test.zsh $'#!/usr/bin/env zsh\n'"${c}"; run_tool ""
+        expect "Z15 prefixed command: ${c}" 1 "p.test.zsh" "line 2"
+    done
+    # Z16 a command continued over a backslash-newline is one command; the first physical line is reported
+    fresh; suite c.test.zsh $'#!/usr/bin/env zsh\ndocker \\\n  run a'; run_tool ""
+    expect "Z16 docker and its subcommand on two physical lines" 1 "container" "line 2"
+    fresh; suite c.test.zsh $'#!/usr/bin/env zsh\ndocker compose \\\n  up -d'; run_tool ""
+    expect "Z16 compose and up on two physical lines" 1 "container" "line 2"
+    # Z17 two kinds on one line are both judged: an exception for one does not cover the other
+    fresh; suite m.test.zsh $'#!/usr/bin/env zsh\ncurl x; docker run a'; run_tool 'm.test.zsh network 1 deryl #778 2027-01-31 why'
+    expect "Z17 the container on a line whose network kind is listed is still reported" 1 "m.test.zsh" "container"
+    run_tool ""
+    expect "Z17 both kinds are reported without a list" 1 "network" "container"
+    # Z18 quote context: an apostrophe inside double quotes, an escaped quote and a substitution after a separator
+    fresh; suite q.test.zsh $'#!/usr/bin/env zsh\nprint -r -- "it\'s fine"; docker run a'; run_tool ""
+    expect "Z18 an apostrophe inside double quotes does not hide a later command" 1 "container" "line 2"
+    fresh; suite q.test.zsh $'#!/usr/bin/env zsh\nprint -r -- \\"; sleep  1'; run_tool ""
+    expect "Z18 an escaped double quote does not open a string" 1 "sleep" "line 2"
+    fresh; suite q.test.zsh $'#!/usr/bin/env zsh\nx="$(print hi; docker run a)"'; run_tool ""
+    expect "Z18 a command after a separator inside a substitution in double quotes is reported" 1 "container" "line 2"
+    fresh; suite q.test.zsh $'#!/usr/bin/env zsh\nprint -r -- "docker run a" \'sleep  1\' "x; curl y"'; run_tool ""
+    expect "Z18 text in double and single quotes is not a command" 0
+    # Z19 a heredoc operator inside quotes opens no heredoc
+    fresh; suite h.test.zsh $'#!/usr/bin/env zsh\nprint -r -- \'a <<EOF\'\ndocker run a'; run_tool ""
+    expect "Z19 quoted <<EOF opens no heredoc: the next line is scanned" 1 "container" "line 3"
+    # Z20 a leading-decimal sleep
+    fresh; suite f.test.zsh $'#!/usr/bin/env zsh\nsleep  .5'; run_tool ""
+    expect "Z20 sleep .5 is reported" 1 "sleep" "line 2"
+    fresh; suite f.test.zsh $'#!/usr/bin/env zsh\nsleep  0.5'; run_tool ""
+    expect "Z20 a sleep of half a second written 0.5 is reported" 1 "sleep" "line 2"
+    # Z21 an executable named by its path
+    for c in '/usr/bin/sleep  1' '/usr/bin/curl -s x' '/usr/bin/docker run a' './docker run a'; do
+        fresh; suite a.test.zsh $'#!/usr/bin/env zsh\n'"${c}"; run_tool ""
+        expect "Z21 path-qualified command: ${c}" 1 "a.test.zsh" "line 2"
+    done
+    # Z22 a heredoc delimiter with punctuation ends at its own terminator
+    fresh; suite d.test.zsh $'#!/usr/bin/env zsh\ncat <<\'END-OF.DATA\'\ndocker run x\nEND-OF.DATA\ndocker run y'; run_tool ""
+    expect "Z22 only the line after the punctuated terminator is reported" 1 "1 container" "line 5"
+    fresh; suite d.test.zsh $'#!/usr/bin/env zsh\ncat <<END-OF.DATA\ndocker run x\nEND-OF.DATA\ndocker run y'; run_tool ""
+    expect "Z22 an unquoted punctuated delimiter ends at its own terminator" 1 "1 container" "line 5"
+    # Z23 several heredocs on one command line: each body ends at its own terminator. The first body holds a line that equals
+    # the second terminator (it is text there), and the command-looking line after it must not be reported.
+    fresh; suite d.test.zsh $'#!/usr/bin/env zsh\ncat <<A <<B\nB\ncurl in the first body\nA\nbody of the second\nB\nsleep  1'; run_tool ""
+    expect "Z23 each body ends at its own terminator; only the sleep after them is reported" 1 "sleep" "line 8"
+    [[ "${OUT}" != *"network line"* && "${OUT}" != *"container line"* ]] && test_pass "Z23 nothing inside either body is reported" || test_fail "Z23" "a body line was reported: ${OUT}"
+    # Z25 a $'...' string may hold an escaped quote; the command after it is still code
+    fresh; suite k.test.zsh $'#!/usr/bin/env zsh\nprint -r -- $\'it\\\'s\'; docker run a'; run_tool ""
+    expect "Z25 an escaped quote inside a dollar-quoted string does not end the string early" 1 "container" "line 2"
+    # Z26 a shift inside an arithmetic expression is not a heredoc
+    fresh; suite k.test.zsh $'#!/usr/bin/env zsh\n(( x = 1 << 3 ))\ndocker run a'; run_tool ""
+    expect "Z26 << inside (( )) opens no heredoc: the next line is scanned" 1 "container" "line 3"
+    # Z24 a documented limit: a command a helper runs for the suite is not seen (the scan is static)
+    fresh; suite g.test.zsh $'#!/usr/bin/env zsh\nzsh helper.zsh'; print -r -- 'docker run a' > "${SCRATCH}/tests/unit/helper.zsh"; run_tool ""
+    expect "Z24 a command run by a helper is not seen (documented limit of the static scan)" 0
+
+    # Z14 the real tree passes with the committed list, judged against the base branch's list when it resolves (VDE_SIZE_BASE_REF,
+    # default origin/develop) so a raised maximum fails the normal run; with no base list every entry is new and is said aloud
+    local ref="${VDE_SIZE_BASE_REF:-origin/develop}" base_note="" ; local -a base_args=()
+    if git -C "${VDE_ROOT_DIR}" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1; then
+        if git -C "${VDE_ROOT_DIR}" show "${ref}:tests/unit-size-exceptions.txt" > "${SCRATCH}/real-base.txt" 2>/dev/null; then
+            base_args=( --base "${SCRATCH}/real-base.txt" )
+        else base_note=" (ratchet not checked: no list at ${ref}, every entry is new)"; fi
+    else base_note=" (ratchet not checked: ${ref} does not resolve)"; fi
+    OUT="$("${TOOL}" --root "${VDE_ROOT_DIR}" "${base_args[@]}" 2>&1)"; RC=$?
+    expect "Z14 the real tree passes with the committed list${base_note}" 0
+    # Z14b the real-tree check does enforce the ratchet: against a base whose maximum is lower, the committed list fails
+    print -r -- 'vde-agent-sock.test.zsh container 0 deryl #778 2027-01-31 base' > "${SCRATCH}/lower-base.txt"
+    OUT="$("${TOOL}" --root "${VDE_ROOT_DIR}" --base "${SCRATCH}/lower-base.txt" 2>&1)"; RC=$?
+    expect "Z14b a base with a lower maximum fails the real tree" 1 "vde-agent-sock.test.zsh" "raised from 0 to 1"
 
     rm -rf -- "${SCRATCH}"
     print -r -- ""

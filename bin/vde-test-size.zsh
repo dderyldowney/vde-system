@@ -9,12 +9,18 @@ typeset _ZSH_PURE=${(%):-%x}
 #
 # A unit suite (<root>/tests/unit/*.test.zsh) is a small-tier test: it starts no container, uses no network and uses no
 # sleep (docs/development/testing.md, "Test sizes" and "Determinism rules"). The tool reads every unit suite and counts,
-# per kind, the lines that run one of these in command position (the start of a line, or after ; & | ( ` $( or one of
-# then else do if elif while until !):
-#     sleep      the sleep command with an argument
+# per kind, the logical lines that run one of these as a command:
+#     sleep      the sleep command with an argument (a number, a leading-decimal number, a variable or a quoted value)
 #     network    curl, wget, nc, ncat, telnet, ssh, scp, ssh-keyscan
 #     container  docker run, create, start, exec, build, pull; docker compose ... up, create, run, start
-# A comment line and a quoted string are not command position, so a stub written into a fixture is not counted.
+# A command starts at the line start or after ; & | ( ) { a backtick or then, else, do, if, elif, while, until, !. It may
+# follow assignments (FOO=1) and wrappers (command, builtin, exec, env, time, nohup, noglob, sudo, nice, with their options)
+# and may be named by its path (/usr/bin/sleep, ./docker). A backslash-newline joins two physical lines into one command (the
+# first physical line is reported). The text of quoted strings is not code: single quotes, double quotes and $'...' are
+# followed with their escapes, while a $( ) or backtick substitution inside double quotes is code again. A comment line, a
+# heredoc body (a script written into a fixture; every heredoc a command line declares, with quoted, punctuated or <<-
+# delimiters) and a << inside quotes or inside an arithmetic (( )) are not scanned. One line can count for several kinds.
+# The check is static: it reads the suite's own lines and does not see a command that a helper script runs for the suite.
 # A suite is allowed lines of a kind only when <root>/tests/unit-size-exceptions.txt lists it, one entry per line:
 #     <suite file name> <kind> <max lines> <owner> <#issue> <expiry YYYY-MM-DD> <reason>
 # The list cannot rot silently: a malformed entry, a suite that does not exist, a duplicate (suite and kind), an expired
@@ -31,6 +37,7 @@ zmodload zsh/datetime
 typeset -g ROOT="${0:A:h:h}" EXCEPTIONS="" BASE="" TODAY=""
 typeset -ga ERRORS=()
 typeset -gA MAX=() BASEMAX=() HITS=() FIRST=()
+typeset -ga HD_TERMS=() HD_DASH=()
 
 _usage() {
     print -u2 -r -- "usage: vde-test-size.zsh [--root DIR] [--exceptions FILE] [--base FILE] [--today YYYY-MM-DD]"
@@ -56,53 +63,116 @@ _load_base() {
     done
 }
 
-# _in_quotes LINE POS: the character at POS (1-based) sits inside a quoted string of LINE: an odd number of single quotes
-# before it, or an odd number of double quotes before it unless it starts a command substitution ($( or a backtick),
-# which the shell runs even inside double quotes
-_in_quotes() {
-    local pre="${1[1,$(( $2 - 1 ))]}" sq dq
-    sq="${pre//[^\']/}"; dq="${pre//[^\"]/}"
-    (( ${#sq} % 2 )) && return 0
-    if (( ${#dq} % 2 )); then
-        # a command substitution is run by the shell even inside double quotes: the match starts at its ( or backtick
-        [[ "${1[$2]}" == '`' || "${pre}" == *'$' ]] && return 1
-        return 0
-    fi
-    return 1
+# _mask LINE: sets REPLY to LINE with the text of every quoted string replaced by underscores, so a command word that sits
+# inside quotes cannot match. The quote characters stay. It follows the shell's own quoting: a backslash escapes the next
+# character outside single quotes, $'...' is a string with escapes, and a $( ) or backtick command substitution inside double
+# quotes is code again (its quoting is tracked in turn).
+_mask() {
+    local line="$1" out="" ch nx top
+    local -a st=()
+    local -i i=1 n=${#line}
+    while (( i <= n )); do
+        ch="${line[i]}"; nx="${line[i+1]}"; top="${st[-1]:-}"
+        case "${top}" in
+            S)  if [[ "${ch}" == "'" ]]; then st[-1]=(); out+="'"; else out+="_"; fi ;;
+            A)  if [[ "${ch}" == '\' ]]; then out+="__"; i+=1
+                elif [[ "${ch}" == "'" ]]; then st[-1]=(); out+="'"
+                else out+="_"; fi ;;
+            D)  if [[ "${ch}" == '\' ]]; then out+="__"; i+=1
+                elif [[ "${ch}" == '"' ]]; then st[-1]=(); out+='"'
+                elif [[ "${ch}" == '$' && "${nx}" == '(' ]]; then st+=(P); out+='$('; i+=1
+                elif [[ "${ch}" == '`' ]]; then st+=(B); out+='`'
+                else out+="_"; fi ;;
+            *)  if [[ "${ch}" == '\' ]]; then out+='\_'; i+=1
+                elif [[ "${ch}" == "'" ]]; then
+                    if [[ "${line[i-1]}" == '$' ]]; then st+=(A); else st+=(S); fi
+                    out+="'"
+                elif [[ "${ch}" == '"' ]]; then st+=(D); out+='"'
+                elif [[ "${ch}" == '`' ]]; then
+                    if [[ "${top}" == B ]]; then st[-1]=(); else st+=(B); fi
+                    out+='`'
+                elif [[ "${ch}" == '(' && -n "${top}" ]]; then st+=(N); out+='('
+                elif [[ "${ch}" == ')' && ( "${top}" == P || "${top}" == N ) ]]; then st[-1]=(); out+=')'
+                else out+="${ch}"; fi ;;
+        esac
+        i+=1
+    done
+    REPLY="${out}"
 }
 
-# _scan: counts the lines of each unit suite per kind into HITS[suite:kind] and the first line numbers into FIRST. A heredoc
-# body (a script written into a fixture) is not scanned: it is text, not a command of the suite.
+# _heredocs ORIG MASKED: sets HD_TERMS and HD_DASH to the terminator (and whether it is <<-) of every heredoc the command
+# line declares, in order. A << inside quotes (masked away) or inside an arithmetic (( )) is not a heredoc.
+_heredocs() {
+    local orig="$1" masked="$2" rest word q pre
+    local -i pos=1 idx dash end
+    HD_TERMS=(); HD_DASH=()
+    while [[ "${masked[pos,-1]}" =~ '(^|[^<])<<(-?)[[:space:]]*' ]]; do
+        end=$(( pos + MEND ))
+        dash=0; [[ "${match[2]}" == - ]] && dash=1
+        pre="${masked[1,pos+MBEGIN-2]}"
+        pos=${end}
+        # inside an arithmetic expression: more (( than )) before the operator
+        local o="${pre//[^(]/}" c="${pre//[^)]/}"
+        [[ "${pre}" == *'(('* && ${#o} -gt ${#c} ]] && continue
+        idx=${end}
+        q="${orig[idx]}"; word=""
+        if [[ "${q}" == "'" || "${q}" == '"' ]]; then
+            rest="${orig[idx+1,-1]}"; word="${rest%%${q}*}"; pos=$(( idx + ${#word} + 2 ))
+        else
+            [[ "${q}" == '\' ]] && idx+=1
+            while [[ -n "${orig[idx]}" && "${orig[idx]}" != [[:space:]\;\&\|\<\>\(\)] ]]; do word+="${orig[idx]}"; idx+=1; done
+            pos=${idx}
+        fi
+        [[ -n "${word}" ]] || continue
+        HD_TERMS+=("${word}"); HD_DASH+=("${dash}")
+    done
+}
+
+# _scan: counts the logical lines of each unit suite per kind into HITS[suite:kind] and the first line numbers into FIRST.
+# A backslash-newline joins two physical lines into one command (the first physical line is reported). The text of quoted
+# strings is masked, a heredoc body (a script written into a fixture) is not scanned, and a line may count for several kinds.
 _scan() {
-    local f name raw line kind p term="" dash=0 stripped
-    local -i n
-    # command position: the start of the line, or after ; & | ( ` or a shell keyword, with an optional "command"
-    p='(^|[;&|(`]|(^|[[:space:]])(then|else|do|if|elif|while|until|!))[[:space:]]*(command[[:space:]]+)?'
+    local f name raw cur masked kind b asg wr pathp sa
+    local -i n startn
+    local -a lines
+    # a command starts at the line start or after ; & | ( ) { a backtick or a shell keyword (a case arm ends in ")"), may be
+    # preceded by assignments and wrappers (command, exec, env, time, nohup, sudo, nice, with their options) and may be
+    # named by its path
+    b='(^|[;&|(){`]|(^|[[:space:]])(then|else|do|if|elif|while|until|!))[[:space:]]*'
+    asg='([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*[[:space:]]+)*'
+    wr='((command|builtin|exec|env|time|nohup|noglob|sudo|nice)[[:space:]]+(-[^[:space:]]+[[:space:]]+)*'"${asg}"')*'
+    pathp='([^[:space:];&|()]*/)?'
+    sa=$'[0-9.$"\'{]'
     for f in "${ROOT}"/tests/unit/*.test.zsh(N); do
-        name="${f:t}"; n=0; term=""
-        for raw in "${(@f)$(<"${f}")}"; do
-            n+=1
-            if [[ -n "${term}" ]]; then
-                stripped="${raw}"
-                (( dash )) && while [[ "${stripped}" == $'\t'* ]]; do stripped="${stripped#$'\t'}"; done
-                [[ "${stripped}" == "${term}" ]] && term=""
+        name="${f:t}"; lines=( "${(@f)$(<"${f}")}" ); n=0
+        HD_TERMS=(); HD_DASH=()
+        local -i total=${#lines}
+        while (( n < total )); do
+            n+=1; raw="${lines[n]}"
+            if (( ${#HD_TERMS} )); then
+                cur="${raw}"
+                (( HD_DASH[1] )) && while [[ "${cur}" == $'\t'* ]]; do cur="${cur#$'\t'}"; done
+                if [[ "${cur}" == "${HD_TERMS[1]}" ]]; then HD_TERMS=("${(@)HD_TERMS[2,-1]}"); HD_DASH=("${(@)HD_DASH[2,-1]}"); fi
                 continue
             fi
             [[ "${raw}" =~ '^[[:space:]]*#' ]] && continue
-            if [[ "${raw}" =~ "(^|[^<])<<(-?)[[:space:]]*[\\\\'\"]*([A-Za-z_][A-Za-z0-9_]*)" ]]; then
-                term="${match[3]}"; dash=0; [[ "${match[2]}" == - ]] && dash=1
-            fi
-            kind=""
-            if [[ "${raw}" == *sleep* && "${raw}" =~ "${p}sleep[[:space:]]+[0-9\$\"'{]" ]] && ! _in_quotes "${raw}" "${MBEGIN}"; then kind=sleep
-            elif [[ "${raw}" == *(curl|wget|nc|ncat|telnet|ssh|scp)* && "${raw}" =~ "${p}(curl|wget|nc|ncat|telnet|ssh|scp|ssh-keyscan)[[:space:]]" ]] && ! _in_quotes "${raw}" "${MBEGIN}"; then kind=network
-            elif [[ "${raw}" == *docker* ]]; then
-                if { [[ "${raw}" =~ "${p}docker[[:space:]]+(run|create|start|exec|build|pull)([[:space:]]|\$)" ]] \
-                     || [[ "${raw}" =~ "${p}docker[[:space:]]+compose[[:space:]]+(.*[[:space:]])?(up|create|run|start)([[:space:]]|\$)" ]]; } \
-                   && ! _in_quotes "${raw}" "${MBEGIN}"; then kind=container; fi
-            fi
-            [[ -n "${kind}" ]] || continue
-            HITS[${name}:${kind}]="$(( ${HITS[${name}:${kind}]:-0} + 1 ))"
-            FIRST[${name}:${kind}]+="${FIRST[${name}:${kind}]:+, }line ${n}"
+            startn=${n}; cur="${raw}"
+            while [[ "${cur}" =~ '(^|[^\\])(\\\\)*\\$' ]] && (( n < total )); do
+                n+=1; cur="${cur%\\} ${lines[n]}"
+            done
+            [[ "${cur}" == *(sleep|curl|wget|nc|ncat|telnet|ssh|scp|docker|'<<')* ]] || continue
+            _mask "${cur}"; masked="${REPLY}"
+            _heredocs "${cur}" "${masked}"
+            for kind in sleep network container; do
+                case "${kind}" in
+                    sleep)     [[ "${masked}" =~ "${b}${asg}${wr}${pathp}sleep[[:space:]]+${sa}" ]] || continue ;;
+                    network)   [[ "${masked}" =~ "${b}${asg}${wr}${pathp}(curl|wget|nc|ncat|telnet|ssh|scp|ssh-keyscan)[[:space:]]" ]] || continue ;;
+                    container) [[ "${masked}" =~ "${b}${asg}${wr}${pathp}docker[[:space:]]+(run|create|start|exec|build|pull)([[:space:]]|\$)" \
+                                  || "${masked}" =~ "${b}${asg}${wr}${pathp}docker[[:space:]]+compose[[:space:]]+(.*[[:space:]])?(up|create|run|start)([[:space:]]|\$)" ]] || continue ;;
+                esac
+                HITS[${name}:${kind}]="$(( ${HITS[${name}:${kind}]:-0} + 1 ))"
+                FIRST[${name}:${kind}]+="${FIRST[${name}:${kind}]:+, }line ${startn}"
+            done
         done
     done
 }
