@@ -388,7 +388,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# F9: the real runner declares VDE_FLAKE_RERUN_DEFAULT=1 exactly once, at column 1
+# F9: the real runner declares VDE_FLAKE_RERUN_DEFAULT=1 exactly once, at column 1 or one level in (inside main())
 # ---------------------------------------------------------------------------
 
 test_start "F9 the real runner declares VDE_FLAKE_RERUN_DEFAULT=1 exactly once"
@@ -397,7 +397,8 @@ typeset -i decl9=0 exact9=0
 typeset ln9
 for ln9 in "${RUNNER_LINES[@]}"; do
     [[ "${ln9}" == *'VDE_FLAKE_RERUN_DEFAULT=1'* ]] && decl9+=1
-    [[ "${ln9}" == 'typeset -ri VDE_FLAKE_RERUN_DEFAULT=1' ]] && exact9+=1
+    # the declaration sits inside main() (indented), since the runner follows the main() convention
+    [[ "${ln9}" == (|'    ')'typeset -ri VDE_FLAKE_RERUN_DEFAULT=1' ]] && exact9+=1
 done
 if (( decl9 == 1 && exact9 == 1 )); then
     test_pass "F9 the runner declares typeset -ri VDE_FLAKE_RERUN_DEFAULT=1 exactly once"

@@ -17,93 +17,8 @@
 # parallel.
 typeset _ZSH_PURE=${(%):-%x}
 
-# Determine VDE root directory
-VDE_ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-export VDE_ROOT_DIR
-
-# The suites run against their own scratch Projects base, never the caller's.
-source "${VDE_ROOT_DIR}/lib/vde-test-env" || { echo "ERROR: cannot load lib/vde-test-env" >&2; exit 1; }
-zmodload zsh/zselect
-
-# --- Parallel unit suites (Signet #774, step 2) -----------------------------------------------
-# The unit suites run VDE_TEST_JOBS at a time. 4 is the highest value that was measured (all suites, 145 s
-# against 456 s serial, no failures), so it is the cap, the way Rule K caps running Spokes at 3. It equals
-# TEST_PARALLEL_JOBS in tests/test-policy.conf; tests/unit/testing-policy-wiring.test.zsh pins that.
-typeset -ri VDE_MAX_TEST_JOBS=4
-typeset -i TEST_JOBS=1
-
-# --- Flake control (Signet #779, step A) ------------------------------------------------------
-# A suite that fails is rerun once. A pass on the rerun is reported FLAKY (never as a plain pass, listed in the
-# summary with its first exit code) and the run still passes, with a loud warning; a failure on the rerun is a real
-# failure. The default equals FLAKE_RERUN_ON_FAIL in tests/test-policy.conf (pinned by
-# tests/unit/testing-policy-wiring.test.zsh); VDE_FLAKE_RERUN=0 turns the rerun off for debugging, =1 turns it on.
-# The Proof of Life is not part of this runner and is never rerun, never quarantined, never reported FLAKY.
-typeset -ri VDE_FLAKE_RERUN_DEFAULT=1
-typeset -i FLAKE_RERUN=${VDE_FLAKE_RERUN_DEFAULT}
-if [[ -n "${VDE_FLAKE_RERUN:-}" ]]; then
-    if [[ "${VDE_FLAKE_RERUN}" == (0|1) ]]; then
-        FLAKE_RERUN=${VDE_FLAKE_RERUN}
-    else
-        print -u2 -r -- "ERROR: VDE_FLAKE_RERUN must be 0 or 1, not '${VDE_FLAKE_RERUN}'"
-        exit 2
-    fi
-fi
-# One line per suite that failed and then passed: "<suite> (first run: exit code N)".
-typeset -a FLAKY_TESTS=()
-# The suite names of FLAKY_TESTS, for the repeat-flake check below.
-typeset -a FLAKY_NAMES=()
-
-# --- Repeat flakes and the quarantine (Signet #779, step C) -----------------------------------
-# A suite that is FLAKY in this run and was FLAKY in FLAKE_FAIL_THRESHOLD or more of the last FLAKE_WINDOW_RUNS runs
-# (this run counted from memory, the others from the history file) fails the run, until it is fixed (a run in
-# which it does not flake is not judged) or quarantined. The defaults equal FLAKE_WINDOW_RUNS and
-# FLAKE_FAIL_THRESHOLD in tests/test-policy.conf (pinned by tests/unit/testing-policy-wiring.test.zsh);
-# VDE_FLAKE_WINDOW_RUNS and VDE_FLAKE_FAIL_THRESHOLD override them with a whole number from 1 to 9999, and the
-# threshold may not exceed the window (such a pair could never fail). Only VDE_TEST_HISTORY_FILE=off skips the
-# check; a missing or unavailable history (no git, a fixture copy) leaves just this run to count.
-# tests/flaky-quarantine.txt lists "<suite> <owner> <#issue> <expiry YYYY-MM-DD> <reason>" per line. A quarantined
-# suite still runs and reports; its failure is shown as QUARANTINED and does not fail the run. An entry with a
-# missing field, a malformed issue or date, an expiry date in the past (UTC), or a suite that does not exist is an
-# error before anything runs. Only unit suites can be named, so the Proof of Life can never be quarantined.
-typeset -ri VDE_FLAKE_WINDOW_RUNS_DEFAULT=20
-typeset -ri VDE_FLAKE_FAIL_THRESHOLD_DEFAULT=3
-typeset -i FLAKE_WINDOW_RUNS=${VDE_FLAKE_WINDOW_RUNS_DEFAULT}
-typeset -i FLAKE_FAIL_THRESHOLD=${VDE_FLAKE_FAIL_THRESHOLD_DEFAULT}
-typeset _flake_var
-for _flake_var in VDE_FLAKE_WINDOW_RUNS VDE_FLAKE_FAIL_THRESHOLD; do
-    [[ -n "${(P)_flake_var:-}" ]] || continue
-    if [[ "${(P)_flake_var}" == <-> ]] && (( 10#${(P)_flake_var} >= 1 && ${#${(P)_flake_var}} <= 4 )); then
-        typeset -i "${_flake_var#VDE_}=10#${(P)_flake_var}"
-    else
-        print -u2 -r -- "ERROR: ${_flake_var} must be a whole number from 1 to 9999, not '${(P)_flake_var}'"
-        exit 2
-    fi
-done
-unset _flake_var
-if (( FLAKE_FAIL_THRESHOLD > FLAKE_WINDOW_RUNS )); then
-    print -u2 -r -- "ERROR: the flake threshold (${FLAKE_FAIL_THRESHOLD}) must not exceed the flake window (${FLAKE_WINDOW_RUNS} runs): such a pair could never fail"
-    exit 2
-fi
-typeset QUARANTINE_FILE="${VDE_ROOT_DIR}/tests/flaky-quarantine.txt"
-# suite -> "<owner> <#issue> <expiry> <reason...>"
-typeset -A QUARANTINE=()
-# 1 only while the unit suites run: a quarantine entry names a unit suite, never the integration suite.
-typeset -i QUARANTINE_ACTIVE=0
-# Quarantined suites that failed, and suites the repeat-flake check failed, for the summary.
-typeset -a QUARANTINED_FAILS=() REPEAT_FLAKERS=()
-
-# --- Run history (Signet #779, step B) --------------------------------------------------------
-# Every run appends one JSON line per suite, the moment the suite is reported, to an append-only local file in the
-# git common directory (never tracked, never pushed): schema version, run id, UTC time, tree, dirty flag, suite,
-# seconds (all runs of the suite, a dot decimal in any locale), containers created ("n/a" and "256+" are strings),
-# result (pass, fail or flaky) and the flaky flag. One line per write keeps a killed run's earlier lines intact.
-# VDE_TEST_HISTORY_FILE names another file, or "off" for none. By default the history is kept only when this runner
-# is the one of the repository it sits in, so a fixture copy of the runner never writes into the real history.
-zmodload zsh/datetime
-typeset HISTORY_FILE='' HISTORY_RUN_ID='' HISTORY_TREE='' HISTORY_DIRTY=false
-typeset -i HISTORY_WARNED=0
-typeset -F HIST_SECS=0
-typeset HIST_CONTAINERS=''
+# The script's own path, kept for main(): inside a function $0 is the function name.
+typeset -g _VDE_RUNNER_SELF="${0:A}"
 
 _vde_history_init() {
     local top common
@@ -165,18 +80,6 @@ _vde_history_note() {
     HIST_SECS=0
     HIST_CONTAINERS=''
 }
-_vde_history_init
-
-# --- JUnit XML results (Signet #784, step 1) --------------------------------------------------
-# VDE_TEST_JUNIT_FILE=<path> makes the run write one JUnit XML file: a testsuite named vde-sovereign with one testcase
-# per reported suite (the audit, each unit suite, the integration suite). A failure is a <failure>, a pass on the
-# rerun a <flakyFailure> (counted as passed), a quarantined failure or an excluded suite a <skipped> with its reason.
-# Times are dot decimals in any locale. The rows come from _vde_history_note, the one place every result passes
-# through, so the file and the run history can never disagree. The file is written in one step (temp file, then mv).
-typeset -a JUNIT_KIND=() JUNIT_SECS=() JUNIT_NAME=() JUNIT_MSG=() JUNIT_CLASS=()
-typeset JUNIT_QUARANTINE_MSG=''
-typeset JUNIT_PHASE=audit
-typeset UNIT_PHASE_WALL=''
 
 # _vde_xml_escape <string>: REPLY is the string safe inside an XML attribute: the five markup characters become
 # entities and tab, newline and return become character references (an attribute value would otherwise lose them), and every other control character XML 1.0 forbids becomes a question mark. DEL is legal and kept.
@@ -259,8 +162,6 @@ _vde_write_junit_file() {
     fi
     return 0
 }
-# Running workers: suite file name -> pid. A finished worker is removed, so a reused pid is never signalled.
-typeset -A UNIT_PIDS=()
 
 # _vde_kill_workers: asks every running worker to stop and waits up to 3 seconds for them to go.
 _vde_kill_workers() {
@@ -274,20 +175,6 @@ _vde_kill_workers() {
     done
     return 0
 }
-# Defined before the scratch base is entered: the library installs its own handlers only when none exist, and an
-# interrupted run must stop its workers before the base they use is removed.
-TRAPINT() { emulate -L zsh; _vde_kill_workers; vde_test_env_leave; exit 130 }
-TRAPTERM() { emulate -L zsh; _vde_kill_workers; vde_test_env_leave; exit 143 }
-
-vde_test_env_enter || { echo "ERROR: cannot create a scratch Projects base" >&2; exit 1; }
-
-# Colors for high-fidelity output
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-BOLD='\033[1m'
-RESET='\033[0m'
 
 # _vde_say <colour prefix> <text>: the text in colour. The prefix goes through print -P (it holds the escape codes);
 # the text goes through print -r, so a % or a backslash in a suite name or a message is printed as it is.
@@ -310,15 +197,6 @@ _vde_reap_stale_scratch() {
     _vde_say "${BLUE}" "${lines[-1]}"
     return 0
 }
-_vde_reap_stale_scratch
-
-# --- Unit suite discovery (Signet #630) -------------------------------------------------------
-typeset EXCLUSIONS_FILE="${VDE_ROOT_DIR}/tests/ci-unit-exclusions.txt"
-typeset SERIAL_FILE="${VDE_ROOT_DIR}/tests/serial-unit-suites.txt"
-typeset -a UNIT_TESTS=()
-typeset -A UNIT_EXCLUDED=()
-typeset -A UNIT_SERIAL=()
-typeset -A SUITE_LIST_RESULT=()
 
 # _vde_read_suite_list <file> <relative name for messages> <noun>: reads one "<suite> <reason>" list into
 # SUITE_LIST_RESULT. The same rules apply to every list, so the exclusions and the serial list cannot drift apart:
@@ -427,14 +305,6 @@ _vde_load_quarantine() {
     return 0
 }
 
-if [[ "${1:-}" == --list ]]; then
-    discover_unit_tests || exit 1
-    _vde_load_quarantine || exit 1
-    for f in "${UNIT_TESTS[@]}"; do print -r -- "run  ${f:t}"; done
-    for name in ${(ko)UNIT_EXCLUDED}; do print -r -- "skip ${name} :: ${UNIT_EXCLUDED[$name]}"; done
-    exit 0
-fi
-
 # _vde_resolve_jobs: sets TEST_JOBS from VDE_TEST_JOBS, or from the online CPU count when it is unset. A value that
 # is not a whole number of at least 1 exits 2 here, before the audit and before any suite runs. A value above the
 # tested maximum is clamped to it, and the run says so.
@@ -466,48 +336,6 @@ _vde_resolve_jobs() {
     [[ "${ncpu}" == <1-> ]] || ncpu=1
     TEST_JOBS=$(( ncpu < VDE_MAX_TEST_JOBS ? ncpu : VDE_MAX_TEST_JOBS ))
 }
-# VDE_TEST_JUNIT_FILE is checked before anything else runs (before the job count, the suite lists and every suite): it
-# is made absolute (so a directory whose name starts with "-" is never read as an option), it may not be a directory or
-# the same file as VDE_TEST_TIMING_FILE, its directory must take a file, and a file left by an earlier run is removed,
-# checked. Any failure exits 2 with nothing run, so a caller can never read a stale file as this run's result. Only a
-# run that reaches the audit-failure exit or the end writes a new one.
-if [[ -n "${VDE_TEST_JUNIT_FILE:-}" ]]; then
-    typeset junit_orig="${VDE_TEST_JUNIT_FILE}" junit_probe=''
-    VDE_TEST_JUNIT_FILE="${VDE_TEST_JUNIT_FILE:A}"
-    if [[ -n "${VDE_TEST_TIMING_FILE:-}" && "${VDE_TEST_TIMING_FILE:A}" == "${VDE_TEST_JUNIT_FILE}" ]]; then
-        print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE and VDE_TEST_TIMING_FILE name the same file: ${junit_orig}"
-        exit 2
-    fi
-    if [[ -d "${VDE_TEST_JUNIT_FILE}" ]] || ! junit_probe="$(mktemp "${VDE_TEST_JUNIT_FILE:h}/.vde-junit-probe.XXXXXX" 2>/dev/null)"; then
-        print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE is not writable: ${junit_orig}"
-        exit 2
-    fi
-    rm -f -- "${junit_probe}"
-    if [[ -e "${VDE_TEST_JUNIT_FILE}" || -L "${VDE_TEST_JUNIT_FILE}" ]] && ! rm -f -- "${VDE_TEST_JUNIT_FILE}" 2>/dev/null; then
-        print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE cannot be replaced: ${junit_orig}"
-        exit 2
-    fi
-fi
-_vde_resolve_jobs
-
-# --- Timing (Signet #774): every run is timed, always ----------------------------------------
-# Each suite is announced with a wall-clock time and reports its duration; a SUITE TIMING table
-# (slowest first) is printed before the summary. The "containers" column is the number of
-# containers CREATED while the suite ran, read from `docker events` for the suite's time window
-# (it is "n/a" when docker is missing or the query fails, and never changes the exit code).
-# VDE_TEST_TIMING_FILE, when set, also receives one "<seconds> <containers> <suite>" line per row.
-zmodload zsh/datetime
-# Durations come from vde_test_now (lib/vde-test-env): monotonic where /proc/uptime exists, a wall-clock fallback
-# otherwise. EPOCHREALTIME is kept only for the wall-clock time of day and for the docker events window, and is
-# never subtracted.
-typeset -a TIMING_ROWS=()
-typeset -a TIMING_SORTED=()
-typeset -F TIMING_TOTAL=0
-# Set once the events query has timed out or failed: no later query is made in this run (F2).
-typeset -i DOCKER_EVENTS_BROKEN=0
-# The containers column of the last _vde_container_creates call. A global, because a command substitution
-# would run the call in a subshell and lose DOCKER_EVENTS_BROKEN.
-typeset VDE_CONTAINERS_RESULT=''
 
 # _vde_container_creates <t0> <t1>: sets VDE_CONTAINERS_RESULT to the container-create count for the epoch window,
 # or to n/a. The events history is bounded: the real daemon returns at most 256 events for a window (measured:
@@ -604,39 +432,6 @@ _vde_print_timing() {
     print -r -- "Total suite time: $(vde_test_fmt1 "${TIMING_TOTAL}")s (${#TIMING_ROWS} suites)"
 }
 
-# VDE_TEST_TIMING_FILE must be writable before anything runs (F4): a path that cannot take a file exits 2.
-if [[ -n "${VDE_TEST_TIMING_FILE:-}" ]]; then
-    typeset timing_probe=''
-    if ! timing_probe="$(mktemp "${VDE_TEST_TIMING_FILE:h}/.vde-timing-probe.XXXXXX" 2>/dev/null)"; then
-        print -u2 -r -- "ERROR: VDE_TEST_TIMING_FILE is not writable: ${VDE_TEST_TIMING_FILE}"
-        exit 2
-    fi
-    rm -f -- "${timing_probe}"
-fi
-
-# Mandatory Sovereign Audit (Rule A)
-_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-_vde_say "${BLUE}${BOLD}" "  VDE SOVEREIGN AUDIT (Rule A)"
-_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-typeset -F AUDIT_T0=$(vde_test_now)
-typeset AUDIT_E0="${EPOCHREALTIME}"
-typeset -i audit_rc=0
-"${VDE_ROOT_DIR}/bin/vde-enforce-uap.zsh" || audit_rc=$?
-typeset -F AUDIT_T1=$(vde_test_now)
-_vde_record_timing "sovereign-audit" $(( AUDIT_T1 - AUDIT_T0 )) "${AUDIT_E0}" "${EPOCHREALTIME}"
-if (( audit_rc == 0 )); then _vde_history_note "sovereign-audit" pass; else _vde_history_note "sovereign-audit" fail; fi
-if (( audit_rc != 0 )); then
-    _vde_print_timing
-    _vde_write_timing_file
-    _vde_write_junit_file
-    exit "${audit_rc}"
-fi
-
-# Initialize test counters
-TOTAL_PASSED=0
-TOTAL_FAILED=0
-FAILED_TESTS=()
-
 # _vde_note_result <suite name> <exit code> <duration text> [<first exit code>]: the result line and the counters,
 # shared by the serial and the parallel path so a suite is reported the same way in both. The exit code is the
 # one of the LAST run; a first exit code is given only when the suite was rerun. A pass on the rerun is FLAKY: it
@@ -676,12 +471,6 @@ _vde_note_result() {
     fi
 }
 
-# _vde_scratch_verdict <exit code variable> <suite TMPDIR> [<extra path>...]: the per-suite scratch and process check
-# (Signet #843). Prints the leftovers, if any, stops and removes them, and turns a passing exit code into 70 so a suite
-# that leaves something behind FAILS; a failing exit code stays as it is.
-typeset -gi VDE_SCRATCH_LEAK_RC=70
-# Set by _vde_scratch_verdict: 1 when the last check found a leftover. A suite that leaked is never rerun.
-typeset -gi _VDE_SCRATCH_LEAKED=0
 _vde_scratch_verdict() {
     local var="$1"
     shift
@@ -748,9 +537,6 @@ run_test_file() {
     dur="$(vde_test_fmt1 $(( t1 - t0 )))s"
     _vde_note_result "${test_name}" "${rc}" "${dur}" "${first_rc}"
 }
-
-# --- The parallel pool (Signet #774, step 2) --------------------------------------------------
-typeset UNIT_JOBS_DIR=''
 
 # _vde_launch_suite <suite path>: starts one suite in the background and returns at once. The suite runs in a fresh
 # zsh with its own HOME, and its output goes to a log, so concurrent suites never write into the same place. The
@@ -868,108 +654,6 @@ run_unit_pool() {
 }
 
 # =============================================================================
-# PHASE 1: Unit Tests
-# =============================================================================
-print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-_vde_say "${BLUE}${BOLD}" "  PHASE 1: Unit Tests"
-_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-
-JUNIT_PHASE=unit
-QUARANTINE_ACTIVE=1
-
-# Ensure test-tmp directory exists
-mkdir -p "${VDE_ROOT_DIR}/.test-tmp"
-
-discover_unit_tests || exit 1
-_vde_load_quarantine || exit 1
-for name in ${(ko)UNIT_EXCLUDED}; do
-    _vde_say "${YELLOW}" "⚠ Excluded from CI: ${name} :: ${UNIT_EXCLUDED[$name]}"
-done
-
-# With one job everything runs in discovery order, exactly as before. With more, the suites not listed in
-# tests/serial-unit-suites.txt run in the pool, and the listed ones run alone afterwards, in discovery order.
-typeset -a PARALLEL_TESTS=() SERIAL_TESTS=()
-if (( TEST_JOBS == 1 )); then
-    SERIAL_TESTS=( "${UNIT_TESTS[@]}" )
-else
-    for test in "${UNIT_TESTS[@]}"; do
-        if (( ${+UNIT_SERIAL[${test:t}]} )); then
-            SERIAL_TESTS+=( "${test}" )
-        else
-            PARALLEL_TESTS+=( "${test}" )
-        fi
-    done
-fi
-
-if (( ${#PARALLEL_TESTS} )); then
-    UNIT_JOBS_DIR="$(vde_test_env_dir)/jobs"
-    _vde_say "${YELLOW}" "Running ${#PARALLEL_TESTS} unit suites, ${TEST_JOBS} at a time; ${#SERIAL_TESTS} serial suites follow."
-    run_unit_pool "${PARALLEL_TESTS[@]}"
-fi
-
-for test in "${SERIAL_TESTS[@]}"; do
-    if [[ -f "${test}" ]]; then
-        run_test_file "${test}"
-    else
-        _vde_say "${RED}" "⚠ Missing test file: ${test}"
-        ((TOTAL_FAILED++))
-        FAILED_TESTS+=("$(basename ${test}) [MISSING]")
-        _vde_history_note "${test:t}[MISSING]" fail
-    fi
-done
-
-# =============================================================================
-# PHASE 2: Integration Tests (Sovereign-Safe)
-# =============================================================================
-print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-_vde_say "${BLUE}${BOLD}" "  PHASE 2: Integration Tests (Sovereign-Safe)"
-_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-
-JUNIT_PHASE=integration
-QUARANTINE_ACTIVE=0
-
-# Only run integration tests that don't call docker run/start
-INTEGRATION_TESTS=(
-    "${VDE_ROOT_DIR}/tests/integration/vm-lifecycle-integration.test.zsh"
-)
-
-# Set environment variable to signal we are in CI mode (skip container starts)
-export VDE_CI_MODE=1
-
-for test in "${INTEGRATION_TESTS[@]}"; do
-    if [[ -f "${test}" ]]; then
-        run_test_file "${test}"
-    fi
-done
-
-# =============================================================================
-# PHASE 3: BDD Feature Verification (Metadata Only)
-# =============================================================================
-print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-_vde_say "${BLUE}${BOLD}" "  PHASE 3: BDD Feature Verification (Metadata)"
-_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-
-JUNIT_PHASE=bdd
-# Verify all feature files follow the standard
-typeset -F BDD_T0=$(vde_test_now)
-if command -v grep &>/dev/null; then
-    MISSING_TAGS=$(grep -L "@" tests/features/core-infrastructure/*.feature)
-    if [[ -n "${MISSING_TAGS}" ]]; then
-        _vde_say "${RED}" "✗ The following features are missing tags:"
-        print -r -- "${MISSING_TAGS}"
-        ((TOTAL_FAILED++))
-        FAILED_TESTS+=("BDD-Metadata")
-        HIST_SECS=$(( $(vde_test_now) - BDD_T0 ))
-        _vde_history_note "BDD-Metadata" fail
-    else
-        _vde_say "${GREEN}" "✓ All core features are properly tagged."
-        ((TOTAL_PASSED++))
-        HIST_SECS=$(( $(vde_test_now) - BDD_T0 ))
-        _vde_history_note "BDD-Metadata" pass
-    fi
-fi
-
-# =============================================================================
 # SUITE TIMING + FINAL SUMMARY
 # =============================================================================
 # _vde_repeat_flake_gate: every suite that was FLAKY in this run is counted over this run (from memory) plus the
@@ -1032,7 +716,6 @@ _vde_repeat_flake_gate() {
         fi
     done
 }
-_vde_repeat_flake_gate
 
 # _vde_budget_gate: a unit suite over UNIT_SUITE_BUDGET_SECONDS fails the run unless tests/unit-budget-exceptions.txt
 # justifies it (Signet #779, TS-10 step 1). The judging is bin/vde-test-budget.zsh, which tests/unit/test-budget.test.zsh
@@ -1068,6 +751,7 @@ _vde_budget_gate() {
     fi
     rm -f -- "${tf}" ${bf:+"${bf}"}
 }
+
 # _vde_budget_fail MESSAGE: the run fails; the failure is also a JUnit case so the CI summary cannot say PASS
 _vde_budget_fail() {
     _vde_say "${RED}" "✗ unit suite time budget: ${1[1,200]}"
@@ -1075,36 +759,388 @@ _vde_budget_fail() {
     FAILED_TESTS+=("unit suite time budget")
     _vde_junit_add "unit suite time budget" fail 0 failure "${1[1,500]}"
 }
-_vde_budget_gate
 
-_vde_print_timing
-typeset -i timing_rc=0
-_vde_write_timing_file || timing_rc=1
-_vde_write_junit_file || timing_rc=1
+main() {
 
-print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-_vde_say "${BLUE}${BOLD}" "  VDE TEST SUMMARY"
-_vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    # Determine VDE root directory
+    VDE_ROOT_DIR="$(cd "$(dirname "${_VDE_RUNNER_SELF}")/.." && pwd)"
+    export VDE_ROOT_DIR
 
-if (( ${#QUARANTINED_FAILS} )); then
-    _vde_say "${YELLOW}${BOLD}" "WARNING: ${#QUARANTINED_FAILS} QUARANTINED suite(s) failed and are not failing the run. Each entry expires; fix the suite."
-    for flaky in "${QUARANTINED_FAILS[@]}"; do _vde_say "${YELLOW}" "  QUARANTINED: ${flaky}"; done
-fi
-if (( ${#FLAKY_TESTS} )); then
-    _vde_say "${YELLOW}${BOLD}" "WARNING: ${#FLAKY_TESTS} FLAKY suite(s): each failed, then passed on the rerun. A flaky test is a defect: fix it (docs/development/testing.md, Flake policy)."
-    for flaky in "${FLAKY_TESTS[@]}"; do _vde_say "${YELLOW}" "  FLAKY: ${flaky}"; done
-fi
+    # The suites run against their own scratch Projects base, never the caller's.
+    source "${VDE_ROOT_DIR}/lib/vde-test-env" || { echo "ERROR: cannot load lib/vde-test-env" >&2; exit 1; }
+    zmodload zsh/zselect
 
-if [[ ${TOTAL_FAILED} -eq 0 && ${timing_rc} -eq 0 ]]; then
-    _vde_say "${GREEN}${BOLD}" "PASS: ${TOTAL_PASSED} test suites completed successfully."
-    print; _vde_say "${GREEN}" "The Sovereign Baseline is intact."
-    exit 0
-else
-    (( timing_rc )) && _vde_say "${RED}${BOLD}" "FAIL: a VDE_TEST_TIMING_FILE or VDE_TEST_JUNIT_FILE could not be written (see above)."
-    _vde_say "${RED}${BOLD}" "FAIL: ${TOTAL_FAILED} test suites failed."
-    _vde_say "${YELLOW}" "Passed: ${TOTAL_PASSED}"
-    print; _vde_say "${RED}" "Failed Suites:"
-    # ZSH-native shibboleth: Newline joining
-    print -rl -- "${FAILED_TESTS[@]}"
-    exit 1
-fi
+    # --- Parallel unit suites (Signet #774, step 2) -----------------------------------------------
+    # The unit suites run VDE_TEST_JOBS at a time. 4 is the highest value that was measured (all suites, 145 s
+    # against 456 s serial, no failures), so it is the cap, the way Rule K caps running Spokes at 3. It equals
+    # TEST_PARALLEL_JOBS in tests/test-policy.conf; tests/unit/testing-policy-wiring.test.zsh pins that.
+    typeset -ri VDE_MAX_TEST_JOBS=4
+    typeset -i TEST_JOBS=1
+
+    # --- Flake control (Signet #779, step A) ------------------------------------------------------
+    # A suite that fails is rerun once. A pass on the rerun is reported FLAKY (never as a plain pass, listed in the
+    # summary with its first exit code) and the run still passes, with a loud warning; a failure on the rerun is a real
+    # failure. The default equals FLAKE_RERUN_ON_FAIL in tests/test-policy.conf (pinned by
+    # tests/unit/testing-policy-wiring.test.zsh); VDE_FLAKE_RERUN=0 turns the rerun off for debugging, =1 turns it on.
+    # The Proof of Life is not part of this runner and is never rerun, never quarantined, never reported FLAKY.
+    typeset -ri VDE_FLAKE_RERUN_DEFAULT=1
+    typeset -i FLAKE_RERUN=${VDE_FLAKE_RERUN_DEFAULT}
+    if [[ -n "${VDE_FLAKE_RERUN:-}" ]]; then
+        if [[ "${VDE_FLAKE_RERUN}" == (0|1) ]]; then
+            FLAKE_RERUN=${VDE_FLAKE_RERUN}
+        else
+            print -u2 -r -- "ERROR: VDE_FLAKE_RERUN must be 0 or 1, not '${VDE_FLAKE_RERUN}'"
+            exit 2
+        fi
+    fi
+    # One line per suite that failed and then passed: "<suite> (first run: exit code N)".
+    typeset -a FLAKY_TESTS=()
+    # The suite names of FLAKY_TESTS, for the repeat-flake check below.
+    typeset -a FLAKY_NAMES=()
+
+    # --- Repeat flakes and the quarantine (Signet #779, step C) -----------------------------------
+    # A suite that is FLAKY in this run and was FLAKY in FLAKE_FAIL_THRESHOLD or more of the last FLAKE_WINDOW_RUNS runs
+    # (this run counted from memory, the others from the history file) fails the run, until it is fixed (a run in
+    # which it does not flake is not judged) or quarantined. The defaults equal FLAKE_WINDOW_RUNS and
+    # FLAKE_FAIL_THRESHOLD in tests/test-policy.conf (pinned by tests/unit/testing-policy-wiring.test.zsh);
+    # VDE_FLAKE_WINDOW_RUNS and VDE_FLAKE_FAIL_THRESHOLD override them with a whole number from 1 to 9999, and the
+    # threshold may not exceed the window (such a pair could never fail). Only VDE_TEST_HISTORY_FILE=off skips the
+    # check; a missing or unavailable history (no git, a fixture copy) leaves just this run to count.
+    # tests/flaky-quarantine.txt lists "<suite> <owner> <#issue> <expiry YYYY-MM-DD> <reason>" per line. A quarantined
+    # suite still runs and reports; its failure is shown as QUARANTINED and does not fail the run. An entry with a
+    # missing field, a malformed issue or date, an expiry date in the past (UTC), or a suite that does not exist is an
+    # error before anything runs. Only unit suites can be named, so the Proof of Life can never be quarantined.
+    typeset -ri VDE_FLAKE_WINDOW_RUNS_DEFAULT=20
+    typeset -ri VDE_FLAKE_FAIL_THRESHOLD_DEFAULT=3
+    typeset -i FLAKE_WINDOW_RUNS=${VDE_FLAKE_WINDOW_RUNS_DEFAULT}
+    typeset -i FLAKE_FAIL_THRESHOLD=${VDE_FLAKE_FAIL_THRESHOLD_DEFAULT}
+    typeset _flake_var
+    for _flake_var in VDE_FLAKE_WINDOW_RUNS VDE_FLAKE_FAIL_THRESHOLD; do
+        [[ -n "${(P)_flake_var:-}" ]] || continue
+        if [[ "${(P)_flake_var}" == <-> ]] && (( 10#${(P)_flake_var} >= 1 && ${#${(P)_flake_var}} <= 4 )); then
+            typeset -i "${_flake_var#VDE_}=10#${(P)_flake_var}"
+        else
+            print -u2 -r -- "ERROR: ${_flake_var} must be a whole number from 1 to 9999, not '${(P)_flake_var}'"
+            exit 2
+        fi
+    done
+    unset _flake_var
+    if (( FLAKE_FAIL_THRESHOLD > FLAKE_WINDOW_RUNS )); then
+        print -u2 -r -- "ERROR: the flake threshold (${FLAKE_FAIL_THRESHOLD}) must not exceed the flake window (${FLAKE_WINDOW_RUNS} runs): such a pair could never fail"
+        exit 2
+    fi
+    typeset QUARANTINE_FILE="${VDE_ROOT_DIR}/tests/flaky-quarantine.txt"
+    # suite -> "<owner> <#issue> <expiry> <reason...>"
+    typeset -A QUARANTINE=()
+    # 1 only while the unit suites run: a quarantine entry names a unit suite, never the integration suite.
+    typeset -i QUARANTINE_ACTIVE=0
+    # Quarantined suites that failed, and suites the repeat-flake check failed, for the summary.
+    typeset -a QUARANTINED_FAILS=() REPEAT_FLAKERS=()
+
+    # --- Run history (Signet #779, step B) --------------------------------------------------------
+    # Every run appends one JSON line per suite, the moment the suite is reported, to an append-only local file in the
+    # git common directory (never tracked, never pushed): schema version, run id, UTC time, tree, dirty flag, suite,
+    # seconds (all runs of the suite, a dot decimal in any locale), containers created ("n/a" and "256+" are strings),
+    # result (pass, fail or flaky) and the flaky flag. One line per write keeps a killed run's earlier lines intact.
+    # VDE_TEST_HISTORY_FILE names another file, or "off" for none. By default the history is kept only when this runner
+    # is the one of the repository it sits in, so a fixture copy of the runner never writes into the real history.
+    zmodload zsh/datetime
+    typeset HISTORY_FILE='' HISTORY_RUN_ID='' HISTORY_TREE='' HISTORY_DIRTY=false
+    typeset -i HISTORY_WARNED=0
+    typeset -F HIST_SECS=0
+    typeset HIST_CONTAINERS=''
+
+
+
+    _vde_history_init
+
+    # --- JUnit XML results (Signet #784, step 1) --------------------------------------------------
+    # VDE_TEST_JUNIT_FILE=<path> makes the run write one JUnit XML file: a testsuite named vde-sovereign with one testcase
+    # per reported suite (the audit, each unit suite, the integration suite). A failure is a <failure>, a pass on the
+    # rerun a <flakyFailure> (counted as passed), a quarantined failure or an excluded suite a <skipped> with its reason.
+    # Times are dot decimals in any locale. The rows come from _vde_history_note, the one place every result passes
+    # through, so the file and the run history can never disagree. The file is written in one step (temp file, then mv).
+    typeset -a JUNIT_KIND=() JUNIT_SECS=() JUNIT_NAME=() JUNIT_MSG=() JUNIT_CLASS=()
+    typeset JUNIT_QUARANTINE_MSG=''
+    typeset JUNIT_PHASE=audit
+    typeset UNIT_PHASE_WALL=''
+
+
+
+    # Running workers: suite file name -> pid. A finished worker is removed, so a reused pid is never signalled.
+    typeset -A UNIT_PIDS=()
+
+    # Defined before the scratch base is entered: the library installs its own handlers only when none exist, and an
+    # interrupted run must stop its workers before the base they use is removed.
+    TRAPINT() { emulate -L zsh; _vde_kill_workers; vde_test_env_leave; exit 130 }
+    TRAPTERM() { emulate -L zsh; _vde_kill_workers; vde_test_env_leave; exit 143 }
+
+    vde_test_env_enter || { echo "ERROR: cannot create a scratch Projects base" >&2; exit 1; }
+
+    # Colors for high-fidelity output
+    RED='\033[0;31m'
+    GREEN='\033[0;32m'
+    YELLOW='\033[1;33m'
+    BLUE='\033[0;34m'
+    BOLD='\033[1m'
+    RESET='\033[0m'
+
+
+    _vde_reap_stale_scratch
+
+    # --- Unit suite discovery (Signet #630) -------------------------------------------------------
+    typeset EXCLUSIONS_FILE="${VDE_ROOT_DIR}/tests/ci-unit-exclusions.txt"
+    typeset SERIAL_FILE="${VDE_ROOT_DIR}/tests/serial-unit-suites.txt"
+    typeset -a UNIT_TESTS=()
+    typeset -A UNIT_EXCLUDED=()
+    typeset -A UNIT_SERIAL=()
+    typeset -A SUITE_LIST_RESULT=()
+
+
+
+
+    if [[ "${1:-}" == --list ]]; then
+        discover_unit_tests || exit 1
+        _vde_load_quarantine || exit 1
+        for f in "${UNIT_TESTS[@]}"; do print -r -- "run  ${f:t}"; done
+        for name in ${(ko)UNIT_EXCLUDED}; do print -r -- "skip ${name} :: ${UNIT_EXCLUDED[$name]}"; done
+        exit 0
+    fi
+
+    # VDE_TEST_JUNIT_FILE is checked before anything else runs (before the job count, the suite lists and every suite): it
+    # is made absolute (so a directory whose name starts with "-" is never read as an option), it may not be a directory or
+    # the same file as VDE_TEST_TIMING_FILE, its directory must take a file, and a file left by an earlier run is removed,
+    # checked. Any failure exits 2 with nothing run, so a caller can never read a stale file as this run's result. Only a
+    # run that reaches the audit-failure exit or the end writes a new one.
+    if [[ -n "${VDE_TEST_JUNIT_FILE:-}" ]]; then
+        typeset junit_orig="${VDE_TEST_JUNIT_FILE}" junit_probe=''
+        VDE_TEST_JUNIT_FILE="${VDE_TEST_JUNIT_FILE:A}"
+        if [[ -n "${VDE_TEST_TIMING_FILE:-}" && "${VDE_TEST_TIMING_FILE:A}" == "${VDE_TEST_JUNIT_FILE}" ]]; then
+            print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE and VDE_TEST_TIMING_FILE name the same file: ${junit_orig}"
+            exit 2
+        fi
+        if [[ -d "${VDE_TEST_JUNIT_FILE}" ]] || ! junit_probe="$(mktemp "${VDE_TEST_JUNIT_FILE:h}/.vde-junit-probe.XXXXXX" 2>/dev/null)"; then
+            print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE is not writable: ${junit_orig}"
+            exit 2
+        fi
+        rm -f -- "${junit_probe}"
+        if [[ -e "${VDE_TEST_JUNIT_FILE}" || -L "${VDE_TEST_JUNIT_FILE}" ]] && ! rm -f -- "${VDE_TEST_JUNIT_FILE}" 2>/dev/null; then
+            print -u2 -r -- "ERROR: VDE_TEST_JUNIT_FILE cannot be replaced: ${junit_orig}"
+            exit 2
+        fi
+    fi
+    _vde_resolve_jobs
+
+    # --- Timing (Signet #774): every run is timed, always ----------------------------------------
+    # Each suite is announced with a wall-clock time and reports its duration; a SUITE TIMING table
+    # (slowest first) is printed before the summary. The "containers" column is the number of
+    # containers CREATED while the suite ran, read from `docker events` for the suite's time window
+    # (it is "n/a" when docker is missing or the query fails, and never changes the exit code).
+    # VDE_TEST_TIMING_FILE, when set, also receives one "<seconds> <containers> <suite>" line per row.
+    zmodload zsh/datetime
+    # Durations come from vde_test_now (lib/vde-test-env): monotonic where /proc/uptime exists, a wall-clock fallback
+    # otherwise. EPOCHREALTIME is kept only for the wall-clock time of day and for the docker events window, and is
+    # never subtracted.
+    typeset -a TIMING_ROWS=()
+    typeset -a TIMING_SORTED=()
+    typeset -F TIMING_TOTAL=0
+    # Set once the events query has timed out or failed: no later query is made in this run (F2).
+    typeset -i DOCKER_EVENTS_BROKEN=0
+    # The containers column of the last _vde_container_creates call. A global, because a command substitution
+    # would run the call in a subshell and lose DOCKER_EVENTS_BROKEN.
+    typeset VDE_CONTAINERS_RESULT=''
+
+
+
+
+
+
+    # VDE_TEST_TIMING_FILE must be writable before anything runs (F4): a path that cannot take a file exits 2.
+    if [[ -n "${VDE_TEST_TIMING_FILE:-}" ]]; then
+        typeset timing_probe=''
+        if ! timing_probe="$(mktemp "${VDE_TEST_TIMING_FILE:h}/.vde-timing-probe.XXXXXX" 2>/dev/null)"; then
+            print -u2 -r -- "ERROR: VDE_TEST_TIMING_FILE is not writable: ${VDE_TEST_TIMING_FILE}"
+            exit 2
+        fi
+        rm -f -- "${timing_probe}"
+    fi
+
+    # Mandatory Sovereign Audit (Rule A)
+    _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    _vde_say "${BLUE}${BOLD}" "  VDE SOVEREIGN AUDIT (Rule A)"
+    _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    typeset -F AUDIT_T0=$(vde_test_now)
+    typeset AUDIT_E0="${EPOCHREALTIME}"
+    typeset -i audit_rc=0
+    "${VDE_ROOT_DIR}/bin/vde-enforce-uap.zsh" || audit_rc=$?
+    typeset -F AUDIT_T1=$(vde_test_now)
+    _vde_record_timing "sovereign-audit" $(( AUDIT_T1 - AUDIT_T0 )) "${AUDIT_E0}" "${EPOCHREALTIME}"
+    if (( audit_rc == 0 )); then _vde_history_note "sovereign-audit" pass; else _vde_history_note "sovereign-audit" fail; fi
+    if (( audit_rc != 0 )); then
+        _vde_print_timing
+        _vde_write_timing_file
+        _vde_write_junit_file
+        exit "${audit_rc}"
+    fi
+
+    # Initialize test counters
+    TOTAL_PASSED=0
+    TOTAL_FAILED=0
+    FAILED_TESTS=()
+
+
+    # _vde_scratch_verdict <exit code variable> <suite TMPDIR> [<extra path>...]: the per-suite scratch and process check
+    # (Signet #843). Prints the leftovers, if any, stops and removes them, and turns a passing exit code into 70 so a suite
+    # that leaves something behind FAILS; a failing exit code stays as it is.
+    typeset -gi VDE_SCRATCH_LEAK_RC=70
+    # Set by _vde_scratch_verdict: 1 when the last check found a leftover. A suite that leaked is never rerun.
+    typeset -gi _VDE_SCRATCH_LEAKED=0
+
+
+    # --- The parallel pool (Signet #774, step 2) --------------------------------------------------
+    typeset UNIT_JOBS_DIR=''
+
+
+
+
+    # =============================================================================
+    # PHASE 1: Unit Tests
+    # =============================================================================
+    print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    _vde_say "${BLUE}${BOLD}" "  PHASE 1: Unit Tests"
+    _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+    JUNIT_PHASE=unit
+    QUARANTINE_ACTIVE=1
+
+    # Ensure test-tmp directory exists
+    mkdir -p "${VDE_ROOT_DIR}/.test-tmp"
+
+    discover_unit_tests || exit 1
+    _vde_load_quarantine || exit 1
+    for name in ${(ko)UNIT_EXCLUDED}; do
+        _vde_say "${YELLOW}" "⚠ Excluded from CI: ${name} :: ${UNIT_EXCLUDED[$name]}"
+    done
+
+    # With one job everything runs in discovery order, exactly as before. With more, the suites not listed in
+    # tests/serial-unit-suites.txt run in the pool, and the listed ones run alone afterwards, in discovery order.
+    typeset -a PARALLEL_TESTS=() SERIAL_TESTS=()
+    if (( TEST_JOBS == 1 )); then
+        SERIAL_TESTS=( "${UNIT_TESTS[@]}" )
+    else
+        for test in "${UNIT_TESTS[@]}"; do
+            if (( ${+UNIT_SERIAL[${test:t}]} )); then
+                SERIAL_TESTS+=( "${test}" )
+            else
+                PARALLEL_TESTS+=( "${test}" )
+            fi
+        done
+    fi
+
+    if (( ${#PARALLEL_TESTS} )); then
+        UNIT_JOBS_DIR="$(vde_test_env_dir)/jobs"
+        _vde_say "${YELLOW}" "Running ${#PARALLEL_TESTS} unit suites, ${TEST_JOBS} at a time; ${#SERIAL_TESTS} serial suites follow."
+        run_unit_pool "${PARALLEL_TESTS[@]}"
+    fi
+
+    for test in "${SERIAL_TESTS[@]}"; do
+        if [[ -f "${test}" ]]; then
+            run_test_file "${test}"
+        else
+            _vde_say "${RED}" "⚠ Missing test file: ${test}"
+            ((TOTAL_FAILED++))
+            FAILED_TESTS+=("$(basename ${test}) [MISSING]")
+            _vde_history_note "${test:t}[MISSING]" fail
+        fi
+    done
+
+    # =============================================================================
+    # PHASE 2: Integration Tests (Sovereign-Safe)
+    # =============================================================================
+    print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    _vde_say "${BLUE}${BOLD}" "  PHASE 2: Integration Tests (Sovereign-Safe)"
+    _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+    JUNIT_PHASE=integration
+    QUARANTINE_ACTIVE=0
+
+    # Only run integration tests that don't call docker run/start
+    INTEGRATION_TESTS=(
+        "${VDE_ROOT_DIR}/tests/integration/vm-lifecycle-integration.test.zsh"
+    )
+
+    # Set environment variable to signal we are in CI mode (skip container starts)
+    export VDE_CI_MODE=1
+
+    for test in "${INTEGRATION_TESTS[@]}"; do
+        if [[ -f "${test}" ]]; then
+            run_test_file "${test}"
+        fi
+    done
+
+    # =============================================================================
+    # PHASE 3: BDD Feature Verification (Metadata Only)
+    # =============================================================================
+    print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    _vde_say "${BLUE}${BOLD}" "  PHASE 3: BDD Feature Verification (Metadata)"
+    _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+    JUNIT_PHASE=bdd
+    # Verify all feature files follow the standard
+    typeset -F BDD_T0=$(vde_test_now)
+    if command -v grep &>/dev/null; then
+        MISSING_TAGS=$(grep -L "@" tests/features/core-infrastructure/*.feature)
+        if [[ -n "${MISSING_TAGS}" ]]; then
+            _vde_say "${RED}" "✗ The following features are missing tags:"
+            print -r -- "${MISSING_TAGS}"
+            ((TOTAL_FAILED++))
+            FAILED_TESTS+=("BDD-Metadata")
+            HIST_SECS=$(( $(vde_test_now) - BDD_T0 ))
+            _vde_history_note "BDD-Metadata" fail
+        else
+            _vde_say "${GREEN}" "✓ All core features are properly tagged."
+            ((TOTAL_PASSED++))
+            HIST_SECS=$(( $(vde_test_now) - BDD_T0 ))
+            _vde_history_note "BDD-Metadata" pass
+        fi
+    fi
+
+    _vde_repeat_flake_gate
+
+    _vde_budget_gate
+
+    _vde_print_timing
+    typeset -i timing_rc=0
+    _vde_write_timing_file || timing_rc=1
+    _vde_write_junit_file || timing_rc=1
+
+    print; _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    _vde_say "${BLUE}${BOLD}" "  VDE TEST SUMMARY"
+    _vde_say "${BLUE}${BOLD}" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+    if (( ${#QUARANTINED_FAILS} )); then
+        _vde_say "${YELLOW}${BOLD}" "WARNING: ${#QUARANTINED_FAILS} QUARANTINED suite(s) failed and are not failing the run. Each entry expires; fix the suite."
+        for flaky in "${QUARANTINED_FAILS[@]}"; do _vde_say "${YELLOW}" "  QUARANTINED: ${flaky}"; done
+    fi
+    if (( ${#FLAKY_TESTS} )); then
+        _vde_say "${YELLOW}${BOLD}" "WARNING: ${#FLAKY_TESTS} FLAKY suite(s): each failed, then passed on the rerun. A flaky test is a defect: fix it (docs/development/testing.md, Flake policy)."
+        for flaky in "${FLAKY_TESTS[@]}"; do _vde_say "${YELLOW}" "  FLAKY: ${flaky}"; done
+    fi
+
+    if [[ ${TOTAL_FAILED} -eq 0 && ${timing_rc} -eq 0 ]]; then
+        _vde_say "${GREEN}${BOLD}" "PASS: ${TOTAL_PASSED} test suites completed successfully."
+        print; _vde_say "${GREEN}" "The Sovereign Baseline is intact."
+        exit 0
+    else
+        (( timing_rc )) && _vde_say "${RED}${BOLD}" "FAIL: a VDE_TEST_TIMING_FILE or VDE_TEST_JUNIT_FILE could not be written (see above)."
+        _vde_say "${RED}${BOLD}" "FAIL: ${TOTAL_FAILED} test suites failed."
+        _vde_say "${YELLOW}" "Passed: ${TOTAL_PASSED}"
+        print; _vde_say "${RED}" "Failed Suites:"
+        # ZSH-native shibboleth: Newline joining
+        print -rl -- "${FAILED_TESTS[@]}"
+        exit 1
+    fi
+
+}
+
+main "$@"
