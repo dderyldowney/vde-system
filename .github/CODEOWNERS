@@ -1,0 +1,47 @@
+# Code owners: who GitHub asks to review a change to these files (the last matching pattern wins).
+# @forge (Governance Sentinel)
+#
+# This file REQUESTS the owner's review and shows who owns what. It does not block a merge: no branch protection or ruleset rule
+# requires a code owner's approval, and the owner's merge approval is a project process outside GitHub. tests/unit/codeowners.test.zsh
+# keeps the file sound (every pattern matches a tracked file, only the owner is named, the critical files are covered).
+
+# The gate, the libraries it and the audit load, and the checks that decide what is accepted
+/githooks/                           @dderyldowney
+/lib/vde-gate-commits                @dderyldowney
+/lib/vde-gate-history                @dderyldowney
+/lib/vde-junit-timing                @dderyldowney
+/lib/vde-security-dir                 @dderyldowney
+/lib/vde-shibboleth                  @dderyldowney
+/lib/vde-test-env                    @dderyldowney
+/bin/vde-enforce-uap.zsh             @dderyldowney
+/bin/vde-test-budget.zsh             @dderyldowney
+/bin/vde-test-size.zsh               @dderyldowney
+/tests/run-sovereign-tests.zsh       @dderyldowney
+
+# The tests and mutation catalogues that guard the guards (weakening one weakens the check it judges)
+/tests/unit/codeowners.test.zsh      @dderyldowney
+/tests/unit/test-size.test.zsh       @dderyldowney
+/tests/unit/test-budget.test.zsh     @dderyldowney
+/tests/mutations/                    @dderyldowney
+
+# Exception, quarantine and exclusion lists, and the policy numbers
+/tests/unit-budget-exceptions.txt    @dderyldowney
+/tests/unit-size-exceptions.txt      @dderyldowney
+/tests/flaky-quarantine.txt          @dderyldowney
+/tests/ci-unit-exclusions.txt        @dderyldowney
+/tests/serial-unit-suites.txt        @dderyldowney
+/tests/test-policy.conf              @dderyldowney
+/docs/governance/shibboleth-baseline.txt @dderyldowney
+
+# Policy documents and agent rules
+/docs/development/testing.md         @dderyldowney
+/docs/governance/                    @dderyldowney
+/AGENTS.md                           @dderyldowney
+/CLAUDE.md                           @dderyldowney
+/.gemini/instructions.md             @dderyldowney
+/.gemini/RULES/                      @dderyldowney
+
+# CI workflows, templates and this file
+/.github/workflows/                  @dderyldowney
+/.github/PULL_REQUEST_TEMPLATE.md    @dderyldowney
+/.github/CODEOWNERS                  @dderyldowney
