@@ -298,7 +298,7 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 | TS-07 | Waiting | #881 (related) | not released |
 | TS-08 | Open | #879 phases 3 to 8 | the next #879 work, when the owner says so |
 | TS-09 | Waiting | #881 | not released |
-| TS-10 | Open (released) | #778, #779 | reopened and released 2026-12-09; PRs #883 and #884 are merged; not started (claim it here before work starts) |
+| TS-10 | In progress | #778, #779 | released 2026-12-09; step 1 (unit suite budget enforcement with the exceptions list, #779) on branch `feat/779-budget-enforcement`; steps 2 to 4 not started |
 | TS-11 | Waiting | none | owner approval to open an issue; not released |
 | TS-12 | Waiting | none | owner approval to open an issue; not released |
 | TS-13 | Waiting | none | owner approval to open an issue; not released |

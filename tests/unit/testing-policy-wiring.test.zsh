@@ -2,72 +2,17 @@
 # @forge (Governance Sentinel)
 # ZSH-native shibboleth (Rule 1)
 typeset _ZSH_PURE=${(%):-%x}
+
+# This script's own path, kept before main(): inside a function $0 is the function name.
+typeset -g _VDE_SELF="${0:A}"
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
-source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 
-# Wiring test for Signet #778: the testing policy is ONE source of truth. The policy
-# section in docs/development/testing.md, its numbers in tests/test-policy.conf, the agent
-# rule, the sub-agent preamble and every pointer to them must exist, must agree with each
-# other, and must match the tooling defaults.
-#
-# Read-only: it inspects tracked files with git and grep and never writes anywhere.
-# A missing file is a FAIL with a message, never a crash.
-
-if [[ -z "${VDE_ROOT_DIR}" ]]; then
-    export VDE_ROOT_DIR="${0:A:h:h:h}"
-fi
-
-typeset -i TESTS_PASSED=0 TESTS_FAILED=0
-if [[ -t 1 ]]; then
-    typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
-else
-    typeset GREEN='' RED='' YELLOW='' RESET=''
-fi
-test_start() { echo -e "${YELLOW}[TEST]${RESET} $1"; }
-test_pass()  { echo -e "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
-test_fail()  { echo -e "${RED}[FAIL]${RESET} $1: $2"; (( ++TESTS_FAILED )); }
-
-typeset -r DOC='docs/development/testing.md'
-typeset -r CONF_FILE='tests/test-policy.conf'
-typeset -r RULE='.gemini/RULES/testing.md'
-typeset -r PREAMBLE='.gemini/RULES/testing-preamble.md'
-typeset -r POLICY_HEADING='## Testing Policy (binding)'
-typeset -r GATE_HEADING='## 1. THE SUPREME GATE'
-typeset -r NUMBERS_HEADING='### Policy numbers'
-typeset -r LAYERS_HEADING='### Which layer enforces which rule'
-typeset -r SCOPE_HEADING='### Scope and authority'
-typeset -r SIZES_HEADING='### Test sizes'
-typeset -r DET_HEADING='### Determinism rules'
-typeset -r COVERAGE_HEADING='### Coverage'
-typeset -r LEGACY_EXEC='## 4. EXECUTION PROTOCOLS'
-typeset -r LEGACY_MANDATES='## 5. HARDENED MANDATES'
-typeset -r STAMP_FILE='lib/vde-pol-stamp'
-typeset -r SOVEREIGN_FILE='tests/run-sovereign-tests.zsh'
-typeset -r SERIAL_FILE='tests/serial-unit-suites.txt'
-typeset -r INSTRUCTIONS='.gemini/instructions.md'
-typeset -r RULE_K_LINE='K. The 3-VM Concurrent Limit'
-typeset -r AGENTS_FILE='AGENTS.md'
-typeset -r CLAUDE_FILE='CLAUDE.md'
-# Every file that names a sub-agent preamble (check 11).
-typeset -a PREAMBLE_FILES=("${RULE}" "${PREAMBLE}" "${AGENTS_FILE}" "${CLAUDE_FILE}" "${INSTRUCTIONS}")
-
-# The exact key set of tests/test-policy.conf (check 2).
-typeset -a POLICY_KEYS=(UNIT_SUITE_BUDGET_SECONDS FULL_TIER_BUDGET_SECONDS STAMP_TTL_SECONDS
-    DOCKER_EVENTS_TIMEOUT_SECONDS MAX_RUNNING_SPOKES TEST_PARALLEL_JOBS FLAKE_RERUN_ON_FAIL
-    FLAKE_WINDOW_RUNS FLAKE_FAIL_THRESHOLD)
-# Parsed conf: CONF[KEY]=value. Filled once by load_conf before the checks run.
-typeset -A CONF=()
-typeset -a CONF_MALFORMED=() CONF_DUPLICATE=()
-
-# tracked FILE: in git's index AND present, non-empty, in the working tree (a file
-# deleted from the worktree is still "tracked" until it is committed away).
-tracked() { git -C "${VDE_ROOT_DIR}" ls-files --error-unmatch -- "$1" >/dev/null 2>&1 && [[ -f "${VDE_ROOT_DIR}/$1" && -s "${VDE_ROOT_DIR}/$1" ]]; }
-# has FILE FIXED-STRING
-has() { grep -qF -- "$2" "${VDE_ROOT_DIR}/$1" 2>/dev/null; }
 # expect_has LABEL FILE FIXED-STRING
 expect_has() {
     if has "$2" "$3"; then test_pass "$1"; else test_fail "$1" "$2 does not contain [$3]"; fi
 }
+
 # cell_trim TEXT: strips the spaces and backticks around one table cell.
 cell_trim() {
     setopt localoptions extendedglob
@@ -77,6 +22,7 @@ cell_trim() {
     t="${t//\`/}"
     print -r -- "${t}"
 }
+
 # block HEADING FILE: the lines under HEADING, up to the next heading of the same or a
 # higher level (an H2 block ends at the next "## "; an H3 block at the next "## " or "### ").
 block() {
@@ -94,18 +40,21 @@ block() {
         print -r -- "${line}"
     done < "${file}"
 }
+
 # line_of EXACT FILE: line number of the first line equal to EXACT (empty if none).
 line_of() {
     local m
     m="$(grep -nxF -m1 -- "$1" "${VDE_ROOT_DIR}/$2" 2>/dev/null)"
     print -r -- "${m%%:*}"
 }
+
 # line_of_prefix TEXT FILE: line number of the first line containing TEXT (empty if none).
 line_of_prefix() {
     local m
     m="$(grep -nF -m1 -- "$1" "${VDE_ROOT_DIR}/$2" 2>/dev/null)"
     print -r -- "${m%%:*}"
 }
+
 # tooling_defaults FILE VAR: the N of EVERY `${VAR:-N}` in FILE, one per line (none if absent).
 tooling_defaults() {
     local m
@@ -114,6 +63,7 @@ tooling_defaults() {
         print -r -- "${m##*:-}"
     done
 }
+
 # line_has_all BLOCK NEEDLE...: 0 if one line of BLOCK contains every NEEDLE (fixed strings,
 # case-insensitive). A needle may hold spaces; each needle is one argument.
 line_has_all() {
@@ -128,6 +78,7 @@ line_has_all() {
     done <<< "${blk}"
     return 1
 }
+
 # first_pos TEXT NEEDLE...: the offset of the earliest NEEDLE in TEXT (empty if none).
 first_pos() {
     local text="$1" n pre
@@ -142,6 +93,7 @@ first_pos() {
     (( best < 0 )) && return 0
     print -r -- "${best}"
 }
+
 # layer_rows: one "Rule<TAB>Status" line per row of the layers table (cells[2] and cells[4]).
 layer_rows() {
     local line name st
@@ -155,6 +107,7 @@ layer_rows() {
         print -r -- "${name}"$'\t'"${st}"
     done <<< "$(block "${LAYERS_HEADING}" "${DOC}")"
 }
+
 # preamble_sentence_problem SENTENCE: a message (empty if none) when a lowercase sentence says a
 # prompt begins or starts with a preamble and the first preamble named after that phrase is
 # not the security one. Only the text after the phrase is inspected, so a later mention in the
@@ -174,6 +127,7 @@ preamble_sentence_problem() {
         fi
     done
 }
+
 # preamble_problems FILE: one message per sentence that breaks the preamble order (empty if
 # none). Each line is split into sentences at ". " and "; " (a leading markdown bullet marker
 # is dropped first). A sentence naming both preambles must name the security one first. A
@@ -364,6 +318,20 @@ test_tooling_defaults() {
             else
                 test_fail "DOCKER_EVENTS_TIMEOUT_SECONDS equals every ${SOVEREIGN_FILE} default" \
                     "conf [${CONF[DOCKER_EVENTS_TIMEOUT_SECONDS]:-<absent>}], tooling [${d}]"
+            fi
+        done
+    fi
+    dflts=("${(@f)$(tooling_defaults "${BUDGET_FILE}" VDE_UNIT_SUITE_BUDGET_SECONDS)}")
+    dflts=("${(@)dflts:#}")
+    if (( ${#dflts[@]} == 0 )); then
+        test_fail "${BUDGET_FILE} declares the VDE_UNIT_SUITE_BUDGET_SECONDS default (:-<seconds>)" "no such default"
+    else
+        for d in "${dflts[@]}"; do
+            if [[ "${CONF[UNIT_SUITE_BUDGET_SECONDS]:-}" == "${d}" ]]; then
+                test_pass "UNIT_SUITE_BUDGET_SECONDS equals the ${BUDGET_FILE} default (${d})"
+            else
+                test_fail "UNIT_SUITE_BUDGET_SECONDS equals every ${BUDGET_FILE} default" \
+                    "conf [${CONF[UNIT_SUITE_BUDGET_SECONDS]:-<absent>}], tooling [${d}]"
             fi
         done
     fi
@@ -772,7 +740,6 @@ test_coverage_exclusions() {
     fi
 }
 
-
 test_measurement_rule() {
     # Issue #874: a check that reports a measurement must be shown to measure. The Testing Policy states the rule, says the
     # output is judged by what it contains, requires the check to fail on an empty output, and names the case it came from.
@@ -890,6 +857,7 @@ step_lines() {
     [[ -f "${f}" ]] || return 0
     grep -E -- "^[[:space:]]*$2\\." "${f}" 2>/dev/null
 }
+
 # top_block KEY FILE: the lines of the top-level KEY: block of a workflow file (from the KEY:
 # line up to the next line that starts a top-level key).
 top_block() {
@@ -909,6 +877,7 @@ top_block() {
         fi
     done < "${VDE_ROOT_DIR}/$2"
 }
+
 # wf_env FILE: one KEY<TAB>VALUE line per entry of every env: block of a workflow file. The
 # entries of an env: block are the lines indented deeper than the env: key.
 wf_env() {
@@ -934,6 +903,7 @@ wf_env() {
         fi
     done < "${VDE_ROOT_DIR}/$1"
 }
+
 # wf_runs FILE: one BLOCK<TAB>LINE line per line of every run script of a workflow file. A
 # single-line run: value is one line; a run: | or run: > block ends at the next non-blank line
 # indented no deeper than its run: key.
@@ -974,6 +944,7 @@ wf_runs() {
         fi
     done < "${VDE_ROOT_DIR}/$1"
 }
+
 # wf_jobs FILE: the job ids under the top-level jobs: key of a workflow file, one per line.
 wf_jobs() {
     local line re_top='^[A-Za-z_][A-Za-z0-9_-]*:' re_job='^  ([A-Za-z0-9_-]+):[[:space:]]*$'
@@ -992,11 +963,6 @@ wf_jobs() {
         fi
     done < "${VDE_ROOT_DIR}/$1"
 }
-
-typeset -r REVIEWER='.gemini/SKILLS/reviewer.md'
-typeset -r PR_SCRIPT='bin/vde-check-pr-evidence.zsh'
-typeset -r PR_WF='.github/workflows/pr-evidence.yml'
-typeset -r PR_VERDICT='DRY: CLEAN | FAKE TESTS: NONE | SPEC: COMPLIANT | ZSH: COMPLIANT | TESTING: COMPLIANT | EVIDENCE: VERIFIED'
 
 test_reviewer_step() {
     test_start "19: (R1) the reviewer skill has a numbered step 6 for the Testing Policy, says Run all 7 review steps, and has the APPROVED verdict line with TESTING: COMPLIANT | EVIDENCE: VERIFIED"
@@ -1192,38 +1158,145 @@ test_layers_reviewer_pr_evidence() {
     (( hits == 0 )) && test_pass "no text in ${DOC} says the reviewer checklist or the pull request evidence check is Planned"
 }
 
-load_conf
-test_policy_section
-test_conf_keys
-test_numbers_table
-test_tooling_defaults
-test_parallel_jobs
-test_flake_rerun
-test_flake_repeat
-test_pointers
-test_links
-test_layers_table
-test_rule_restates_no_number
-test_new_section_prose
-test_timing_pins
-test_preamble_order
-test_layers_rows_policy
-test_coverage_exclusions
-test_measurement_rule
-test_legacy_deferral
-test_size_exceptions
-test_config_scope
-test_determinism_home
-test_determinism_obligations
-test_reviewer_step
-test_pr_workflow_exists
-test_pr_workflow_triggers
-test_pr_workflow_env
-test_pr_workflow_no_expression_in_run
-test_pr_workflow_last_command
-test_pr_script
-test_layers_reviewer_pr_evidence
+main() {
 
-echo ""
-echo "Results: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
-exit $(( TESTS_FAILED > 0 ? 1 : 0 ))
+    # Wiring test for Signet #778: the testing policy is ONE source of truth. The policy
+    # section in docs/development/testing.md, its numbers in tests/test-policy.conf, the agent
+    # rule, the sub-agent preamble and every pointer to them must exist, must agree with each
+    # other, and must match the tooling defaults.
+    #
+    # Read-only: it inspects tracked files with git and grep and never writes anywhere.
+    # A missing file is a FAIL with a message, never a crash.
+
+    if [[ -z "${VDE_ROOT_DIR}" ]]; then
+        export VDE_ROOT_DIR="${_VDE_SELF:A:h:h:h}"
+    fi
+
+    typeset -i TESTS_PASSED=0 TESTS_FAILED=0
+    if [[ -t 1 ]]; then
+        typeset GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
+    else
+        typeset GREEN='' RED='' YELLOW='' RESET=''
+    fi
+    test_start() { echo -e "${YELLOW}[TEST]${RESET} $1"; }
+    test_pass()  { echo -e "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
+    test_fail()  { echo -e "${RED}[FAIL]${RESET} $1: $2"; (( ++TESTS_FAILED )); }
+
+    typeset -r DOC='docs/development/testing.md'
+    typeset -r CONF_FILE='tests/test-policy.conf'
+    typeset -r RULE='.gemini/RULES/testing.md'
+    typeset -r PREAMBLE='.gemini/RULES/testing-preamble.md'
+    typeset -r POLICY_HEADING='## Testing Policy (binding)'
+    typeset -r GATE_HEADING='## 1. THE SUPREME GATE'
+    typeset -r NUMBERS_HEADING='### Policy numbers'
+    typeset -r LAYERS_HEADING='### Which layer enforces which rule'
+    typeset -r SCOPE_HEADING='### Scope and authority'
+    typeset -r SIZES_HEADING='### Test sizes'
+    typeset -r DET_HEADING='### Determinism rules'
+    typeset -r COVERAGE_HEADING='### Coverage'
+    typeset -r LEGACY_EXEC='## 4. EXECUTION PROTOCOLS'
+    typeset -r LEGACY_MANDATES='## 5. HARDENED MANDATES'
+    typeset -r STAMP_FILE='lib/vde-pol-stamp'
+    typeset -r SOVEREIGN_FILE='tests/run-sovereign-tests.zsh'
+    typeset -r BUDGET_FILE='bin/vde-test-budget.zsh'
+    typeset -r SERIAL_FILE='tests/serial-unit-suites.txt'
+    typeset -r INSTRUCTIONS='.gemini/instructions.md'
+    typeset -r RULE_K_LINE='K. The 3-VM Concurrent Limit'
+    typeset -r AGENTS_FILE='AGENTS.md'
+    typeset -r CLAUDE_FILE='CLAUDE.md'
+    # Every file that names a sub-agent preamble (check 11).
+    typeset -a PREAMBLE_FILES=("${RULE}" "${PREAMBLE}" "${AGENTS_FILE}" "${CLAUDE_FILE}" "${INSTRUCTIONS}")
+
+    # The exact key set of tests/test-policy.conf (check 2).
+    typeset -a POLICY_KEYS=(UNIT_SUITE_BUDGET_SECONDS FULL_TIER_BUDGET_SECONDS STAMP_TTL_SECONDS
+        DOCKER_EVENTS_TIMEOUT_SECONDS MAX_RUNNING_SPOKES TEST_PARALLEL_JOBS FLAKE_RERUN_ON_FAIL
+        FLAKE_WINDOW_RUNS FLAKE_FAIL_THRESHOLD)
+    # Parsed conf: CONF[KEY]=value. Filled once by load_conf before the checks run.
+    typeset -A CONF=()
+    typeset -a CONF_MALFORMED=() CONF_DUPLICATE=()
+
+    # tracked FILE: in git's index AND present, non-empty, in the working tree (a file
+    # deleted from the worktree is still "tracked" until it is committed away).
+    tracked() { git -C "${VDE_ROOT_DIR}" ls-files --error-unmatch -- "$1" >/dev/null 2>&1 && [[ -f "${VDE_ROOT_DIR}/$1" && -s "${VDE_ROOT_DIR}/$1" ]]; }
+    # has FILE FIXED-STRING
+    has() { grep -qF -- "$2" "${VDE_ROOT_DIR}/$1" 2>/dev/null; }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    typeset -r REVIEWER='.gemini/SKILLS/reviewer.md'
+    typeset -r PR_SCRIPT='bin/vde-check-pr-evidence.zsh'
+    typeset -r PR_WF='.github/workflows/pr-evidence.yml'
+    typeset -r PR_VERDICT='DRY: CLEAN | FAKE TESTS: NONE | SPEC: COMPLIANT | ZSH: COMPLIANT | TESTING: COMPLIANT | EVIDENCE: VERIFIED'
+
+
+
+
+
+
+
+
+
+    load_conf
+    test_policy_section
+    test_conf_keys
+    test_numbers_table
+    test_tooling_defaults
+    test_parallel_jobs
+    test_flake_rerun
+    test_flake_repeat
+    test_pointers
+    test_links
+    test_layers_table
+    test_rule_restates_no_number
+    test_new_section_prose
+    test_timing_pins
+    test_preamble_order
+    test_layers_rows_policy
+    test_coverage_exclusions
+    test_measurement_rule
+    test_legacy_deferral
+    test_size_exceptions
+    test_config_scope
+    test_determinism_home
+    test_determinism_obligations
+    test_reviewer_step
+    test_pr_workflow_exists
+    test_pr_workflow_triggers
+    test_pr_workflow_env
+    test_pr_workflow_no_expression_in_run
+    test_pr_workflow_last_command
+    test_pr_script
+    test_layers_reviewer_pr_evidence
+
+    echo ""
+    echo "Results: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
+    exit $(( TESTS_FAILED > 0 ? 1 : 0 ))
+}
+
+main "$@"
+exit $?

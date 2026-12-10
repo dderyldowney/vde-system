@@ -204,7 +204,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner]
+        catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner, test-budget]
     permissions:
       contents: read
       checks: read

@@ -1,0 +1,19 @@
+# Unit suites allowed to exceed the unit suite time budget (Signet #779, TS-10 step 1).
+# @forge (Governance Sentinel)
+#
+# bin/vde-test-budget.zsh judges every unit suite of a run against UNIT_SUITE_BUDGET_SECONDS (tests/test-policy.conf) and
+# fails the run for a suite over it, unless the suite is listed here. A listed suite may exceed the budget but never its
+# own cap. This is a short, owned, dated exception, not a place to leave a slow suite: make the suite fast and delete
+# the entry. One entry per line:
+#     <suite file name> <cap seconds> <owner> <#issue> <expiry YYYY-MM-DD> <reason>
+# The suite file name ends in .test.zsh and names a file directly under tests/unit/ (no path). Every field is mandatory.
+# An entry with a missing field, a cap that is not a whole number, a cap not above the budget, an issue not written
+# #<number>, a date that is not a real YYYY-MM-DD date, an expiry in the past (UTC), a suite that does not exist, or a
+# suite listed twice is an error. Caps only go down: with a base list, a cap higher than the base's cap is an error.
+# Blank lines and # comments are ignored.
+#
+# Measured in CI on PR #883 (Sovereign Tests job): git-fixture-isolation 400.4 s and shibboleth-check 212.7 s. Each cap
+# is the measured time plus headroom for a slower runner; the plan (TS-10 step 3) is to make both suites fast and delete
+# these entries.
+git-fixture-isolation.test.zsh 500 dderyldowney #779 2027-01-31 runs other suites in many variants; 400.4 s in CI (PR #883); to be made fast (TS-10 step 3)
+shibboleth-check.test.zsh 300 dderyldowney #779 2027-01-31 sweeps many fixture trees; 212.7 s in CI (PR #883); to be made fast (TS-10 step 3)
