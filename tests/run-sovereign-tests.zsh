@@ -1034,6 +1034,27 @@ _vde_repeat_flake_gate() {
 }
 _vde_repeat_flake_gate
 
+# _vde_budget_gate: a unit suite over UNIT_SUITE_BUDGET_SECONDS fails the run unless tests/unit-budget-exceptions.txt
+# justifies it (Signet #779, TS-10 step 1). The judging is bin/vde-test-budget.zsh, which tests/unit/test-budget.test.zsh
+# pins; a root without the tool (the stub roots of the runner suites) has no budget to enforce.
+_vde_budget_gate() {
+    local tool="${VDE_ROOT_DIR}/bin/vde-test-budget.zsh" tf out row
+    [[ -f "${tool}" ]] || return 0
+    (( ${#TIMING_ROWS} )) || return 0
+    tf="$(mktemp "${TMPDIR:-/tmp}/vde-budget.XXXXXX")" || { _vde_say "${RED}" "✗ budget check: cannot make a scratch file"; ((TOTAL_FAILED++)); FAILED_TESTS+=("unit suite time budget"); return 0; }
+    for row in "${TIMING_ROWS[@]}"; do print -r -- "${row%%|*} ${row##*|} ${${row#*|}%%|*}"; done >| "${tf}"
+    if out="$(zsh "${tool}" --timing "${tf}" --root "${VDE_ROOT_DIR}" 2>&1)"; then
+        _vde_say "${GREEN}" "✓ ${out}"
+    else
+        _vde_say "${RED}" "✗ unit suite time budget:"
+        print -r -- "${out}"
+        ((TOTAL_FAILED++))
+        FAILED_TESTS+=("unit suite time budget")
+    fi
+    rm -f -- "${tf}"
+}
+_vde_budget_gate
+
 _vde_print_timing
 typeset -i timing_rc=0
 _vde_write_timing_file || timing_rc=1

@@ -1,0 +1,23 @@
+# Mutants for bin/vde-test-budget.zsh (Signet #779, TS-10 step 1; phase of #879). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+# One catalogue per CI matrix entry. Each mutant removes or weakens one rule of the budget check; the suite must notice.
+TB-BUDGET-IGNORED	bin/vde-test-budget.zsh	if (( seconds <= BUDGET )); then	if (( seconds <= BUDGET + 99999 )); then	tests/unit/test-budget.test.zsh
+TB-CAP-UNENFORCED	bin/vde-test-budget.zsh	if (( seconds > CAP[${name}] )); then	if false; then	tests/unit/test-budget.test.zsh
+TB-CAP-NOT-ABOVE-BUDGET-OK	bin/vde-test-budget.zsh	if (( capn <= BUDGET )); then ERRORS+=	if false; then ERRORS+=	tests/unit/test-budget.test.zsh
+TB-EXPIRY-IGNORED	bin/vde-test-budget.zsh	if [[ "${expiry}" < "${TODAY}" ]]; then	if false; then	tests/unit/test-budget.test.zsh
+TB-EXPIRES-TODAY-FAILS	bin/vde-test-budget.zsh	if [[ "${expiry}" < "${TODAY}" ]]; then	if [[ "${expiry}" < "${TODAY}" || "${expiry}" == "${TODAY}" ]]; then	tests/unit/test-budget.test.zsh
+TB-FIELDS-NOT-CHECKED	bin/vde-test-budget.zsh	if (( ${#w} < 6 )); then	if false; then	tests/unit/test-budget.test.zsh
+TB-CAP-NOT-NUMERIC-OK	bin/vde-test-budget.zsh	if [[ "${capn}" != <-> ]]; then	if false; then	tests/unit/test-budget.test.zsh
+TB-ISSUE-FORMAT-IGNORED	bin/vde-test-budget.zsh	if [[ "${issue}" != '#'<-> ]]; then	if false; then	tests/unit/test-budget.test.zsh
+TB-DATE-SHAPE-IGNORED	bin/vde-test-budget.zsh	if ! is_real_date "${expiry}"; then	if false; then	tests/unit/test-budget.test.zsh
+TB-DATE-LENIENT	bin/vde-test-budget.zsh	[[ "$(TZ=UTC strftime '%Y-%m-%d' "${epoch}")" == "${d}" ]]	true	tests/unit/test-budget.test.zsh
+TB-NAME-PATH-OK	bin/vde-test-budget.zsh	if [[ "${name}" == */* || "${name}" != *.test.zsh ]]; then	if false; then	tests/unit/test-budget.test.zsh
+TB-STALE-SUITE-OK	bin/vde-test-budget.zsh	if [[ ! -f "${ROOT}/tests/unit/${name}" ]]; then ERRORS+=("${name}: no such	if false; then ERRORS+=("${name}: no such	tests/unit/test-budget.test.zsh
+TB-DUPLICATE-OK	bin/vde-test-budget.zsh	if (( ${+CAP[${name}]} )); then ERRORS+=("${name}: duplicate entry"); continue; fi	:	tests/unit/test-budget.test.zsh
+TB-COMMA-SECONDS-UNREAD	bin/vde-test-budget.zsh	secs="${secs//,/.}"	:	tests/unit/test-budget.test.zsh
+TB-NON-UNIT-JUDGED	bin/vde-test-budget.zsh	[[ -f "${ROOT}/tests/unit/${name}" ]] || continue	:	tests/unit/test-budget.test.zsh
+TB-RATCHET-OFF	bin/vde-test-budget.zsh	if (( ${+BASECAP[${name}]} )) && (( capn > BASECAP[${name}] )); then	if false; then	tests/unit/test-budget.test.zsh
+TB-RATCHET-EQUAL-FAILS	bin/vde-test-budget.zsh	(( capn > BASECAP[${name}] ))	(( capn >= BASECAP[${name}] ))	tests/unit/test-budget.test.zsh
+TB-POLICY-BUDGET-IGNORED	bin/vde-test-budget.zsh	BUDGET="${match[1]}"; break	BUDGET=99999; break	tests/unit/test-budget.test.zsh
+TB-COMMENTS-JUDGED	bin/vde-test-budget.zsh	[[ "${raw}" =~ '^[[:space:]]*(#|$)' ]] && continue	false && continue	tests/unit/test-budget.test.zsh
+TB-ERRORS-EXIT-ZERO	bin/vde-test-budget.zsh	    exit 1	    exit 0	tests/unit/test-budget.test.zsh
