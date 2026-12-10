@@ -12,8 +12,5 @@
 # suite listed twice is an error. Caps only go down: with a base list, a cap higher than the base's cap is an error.
 # Blank lines and # comments are ignored.
 #
-# Measured in CI on PR #883 (Sovereign Tests job): git-fixture-isolation 400.4 s and shibboleth-check 212.7 s. Each cap
-# is the measured time plus headroom for a slower runner; the plan (TS-10 step 3) is to make both suites fast and delete
-# these entries.
-git-fixture-isolation.test.zsh 500 dderyldowney #779 2027-01-31 runs other suites in many variants; 400.4 s in CI (PR #883); to be made fast (TS-10 step 3)
-shibboleth-check.test.zsh 300 dderyldowney #779 2027-01-31 sweeps many fixture trees; 212.7 s in CI (PR #883); to be made fast (TS-10 step 3)
+# The two suites that were listed here (git-fixture-isolation 400.4 s and shibboleth-check 212.7 s in CI on PR #883) are
+# fast now (TS-10 step 3) and their entries are deleted. The list is empty until a suite needs one again.

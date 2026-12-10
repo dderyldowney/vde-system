@@ -298,7 +298,7 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 | TS-07 | Waiting | #881 (related) | not released |
 | TS-08 | Open | #879 phases 3 to 8 | the next #879 work, when the owner says so |
 | TS-09 | Waiting | #881 | not released |
-| TS-10 | In progress | #778, #779 | released 2026-12-09; step 1 (unit suite budget enforcement with the exceptions list, #779) merged in #889; step 2a (full-tier budget in the pre-push gate, #779) on branch `feat/779-full-tier-budget`; the size and determinism checker (#778), the two slow suites and the CI run history not started |
+| TS-10 | In progress | #778, #779 | released 2026-12-09; step 1 (unit suite budget enforcement with the exceptions list, #779) merged in #889; step 2a (full-tier budget in the pre-push gate, #779) merged in #892; step 2b (the size and determinism checker, #778) in review as PR #893; step 3 (the two slow suites made fast, their budget-list entries deleted) on branch `perf/778-fast-git-fixture-isolation`: the throwaway forge copies 115 files, not the whole tree (shibboleth-check 87.7 s to 16.8 s, git-fixture-isolation 101.6 s to 16.9 s locally, same checks passing); the CI run history not started |
 | TS-11 | Waiting | none | owner approval to open an issue; not released |
 | TS-12 | Waiting | none | owner approval to open an issue; not released |
 | TS-13 | Waiting | none | owner approval to open an issue; not released |
