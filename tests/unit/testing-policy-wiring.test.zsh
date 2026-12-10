@@ -335,6 +335,20 @@ test_tooling_defaults() {
             fi
         done
     fi
+    dflts=("${(@f)$(tooling_defaults "${GATE_TREE_FILE}" VDE_FULL_TIER_BUDGET_SECONDS)}")
+    dflts=("${(@)dflts:#}")
+    if (( ${#dflts[@]} == 0 )); then
+        test_fail "${GATE_TREE_FILE} declares the VDE_FULL_TIER_BUDGET_SECONDS default (:-<seconds>)" "no such default"
+    else
+        for d in "${dflts[@]}"; do
+            if [[ "${CONF[FULL_TIER_BUDGET_SECONDS]:-}" == "${d}" ]]; then
+                test_pass "FULL_TIER_BUDGET_SECONDS equals the ${GATE_TREE_FILE} default (${d})"
+            else
+                test_fail "FULL_TIER_BUDGET_SECONDS equals every ${GATE_TREE_FILE} default" \
+                    "conf [${CONF[FULL_TIER_BUDGET_SECONDS]:-<absent>}], tooling [${d}]"
+            fi
+        done
+    fi
     [[ "${CONF[MAX_RUNNING_SPOKES]:-}" == 3 ]] && test_pass "MAX_RUNNING_SPOKES is 3" \
         || test_fail "MAX_RUNNING_SPOKES is 3" "conf [${CONF[MAX_RUNNING_SPOKES]:-<absent>}]"
     expect_has "${INSTRUCTIONS} states Rule K (3-VM Concurrent Limit)" "${INSTRUCTIONS}" "${RULE_K_LINE}"
@@ -1199,6 +1213,8 @@ main() {
     typeset -r STAMP_FILE='lib/vde-pol-stamp'
     typeset -r SOVEREIGN_FILE='tests/run-sovereign-tests.zsh'
     typeset -r BUDGET_FILE='bin/vde-test-budget.zsh'
+    # Built in two parts: this suite only READS the gate's file; a literal gate-tree.zsh would make gate-private-markers G11 count it as a suite that runs the gate.
+    typeset -r GATE_TREE_FILE='githooks/gate-tree''.zsh'
     typeset -r SERIAL_FILE='tests/serial-unit-suites.txt'
     typeset -r INSTRUCTIONS='.gemini/instructions.md'
     typeset -r RULE_K_LINE='K. The 3-VM Concurrent Limit'

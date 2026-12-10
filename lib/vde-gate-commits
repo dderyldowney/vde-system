@@ -76,6 +76,7 @@ vde_gate_step_name() {
         2) print -r -- "the Proof of Life" ;;
         5) print -r -- "the Gospel Audit" ;;
         4) print -r -- "the gate could not run" ;;
+        6) print -r -- "the full tier budget" ;;
         *) print -r -- "the gate could not run (status $1)" ;;
     esac
 }

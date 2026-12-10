@@ -15,7 +15,7 @@
 #         its own test does). It never runs the full suite, the Proof of Life or the Spoke smoke matrix.
 #   full  Sovereign Audit, Sovereign suite, Proof of Life, Gospel Audit.
 #
-# Exit codes: 0 pass, 1 audit, 3 suite, 2 Proof of Life, 5 Gospel, 4 could not run.
+# Exit codes: 0 pass, 1 audit, 3 suite, 2 Proof of Life, 5 Gospel, 4 could not run, 6 full tier over FULL_TIER_BUDGET_SECONDS.
 typeset _ZSH_PURE=${(%):-%x}
 
 # Timing (Signet #774): every run is timed. Each step announces itself with a wall-clock time and, when it
@@ -306,8 +306,38 @@ _gate_fast_suites() {
     return 0
 }
 
+# _gate_load_budget: the full tier's time budget (issue #779). Sets _FULL_BUDGET (whole seconds) to
+# ${VDE_FULL_TIER_BUDGET_SECONDS:-1500}. The default is the tooling default that FULL_TIER_BUDGET_SECONDS in
+# tests/test-policy.conf mirrors (tests/unit/testing-policy-wiring.test.zsh pins the two equal); the gate does not read
+# the policy file. The fast tier has no budget. A value that is not a whole number above zero cannot be used: 4.
+typeset -g _FULL_BUDGET=""
+_gate_load_budget() {
+    [[ "${_TIER}" == full ]] || return 0
+    typeset _val="${VDE_FULL_TIER_BUDGET_SECONDS:-1500}"
+    if [[ ! "${_val}" =~ '^[1-9][0-9]*$' ]]; then
+        echo -e "${RED}[ERROR] VDE_FULL_TIER_BUDGET_SECONDS is not a whole number above zero (got [${_val}]). The gate could not run. Push blocked.${RESET}"
+        return 4
+    fi
+    _FULL_BUDGET="${_val}"
+    return 0
+}
+
+# _gate_judge_budget <seconds>: a full tier that passed every step must also fit its budget. 6 = over the budget.
+_gate_judge_budget() {
+    [[ -n "${_FULL_BUDGET}" ]] || return 0
+    typeset -F _secs="$1"
+    if (( _secs > _FULL_BUDGET )); then
+        echo -e "${RED}[ERROR] The full tier took $(vde_test_fmt1 ${_secs})s, over the budget of ${_FULL_BUDGET}s (FULL_TIER_BUDGET_SECONDS, default 1500). Push blocked.${RESET}"
+        echo "  Make the slow step faster; the budget is never raised to hide a slow step (docs/development/testing.md)."
+        return 6
+    fi
+    print -r -- "[gate] full tier within the budget of ${_FULL_BUDGET}s"
+    return 0
+}
+
 # main: the steps of the chosen tier, stopping at the first failure. Returns that step's exit code.
 main() {
+    _gate_load_budget || return $?
     _gate_timed "Sovereign Audit" _gate_audit || return $?
     if [[ "${_TIER}" == full ]]; then
         _gate_timed "Sovereign suite" _gate_full_suite || return $?
@@ -326,5 +356,6 @@ _gate_t0=$(vde_test_now)
 main "$@" || _gate_rc=$?
 _gate_t1=$(vde_test_now)
 print -r -- "[gate] ${_TIER} tier finished in $(vde_test_fmt1 $(( _gate_t1 - _gate_t0 )))s"
+(( _gate_rc == 0 )) && { _gate_judge_budget $(( _gate_t1 - _gate_t0 )) || _gate_rc=$?; }
 vde_test_env_leave
 exit ${_gate_rc}
