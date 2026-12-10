@@ -168,6 +168,8 @@ typeset -a STALE_MARKERS=(
     'State snapshot: 2026-12-04'
     # Issue #887: the 2026-12-06 snapshot wording that knew nothing of #882, #883, #884 and #886.
     'State snapshot: 2026-12-06'
+    # Issue #887 (review of PR #888): #865 fixed the ninth leak and closed #843; the old wording called it open.
+    'is the open follow-up)'
     '# VDE Session Handover: 2026-12-06'
     '# VDE Session Handover: 2026-12-04'
     'then #830, #833, #836; #859 is open and held'

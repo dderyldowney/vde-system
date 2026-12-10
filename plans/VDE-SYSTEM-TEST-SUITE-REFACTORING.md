@@ -312,9 +312,9 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 
 ## 7. Suggested order
 
-1. PR #883 and PR #884 are merged (`be0cfa70`, `f7c1a957`). Refresh this board whenever a pull request that changes it merges (rule 12).
+1. PR #883 and PR #884 are merged (`be0cfa70`, `f7c1a957`). A pull request that changes this board refreshes it in the same pull request, immediately before it merges, and again after a parallel pull request merges (rule 12).
 2. **Released by the owner (2026-12-09): TS-10, that is #778 and #779.** Start them in the order given under TS-10.
-3. The standing instruction remains: work only on #879 until it is complete. Everything marked Waiting stays there until the owner releases it. The order the owner is expected to use, when releasing: Wave 1 (TS-01 and TS-02 first, because they make the existing targets honest, then TS-03, TS-04, TS-05), TS-07 (the gap matrix, read-only, unblocks scoping) in parallel with Wave 1, TS-19 and TS-20 early in Wave 2, then Wave 2 and Wave 3 (TS-08 and TS-12 benefit most from TS-07), TS-18 whenever a person has repository admin access, and TS-22 last: this file and its pointers are removed.
+3. The standing instruction remains: work only on #879 until it is complete, except TS-10 (#778, #779), which the owner released and which therefore may start now. Everything marked Waiting stays there until the owner releases it. The order the owner is expected to use, when releasing: Wave 1 (TS-01 and TS-02 first, because they make the existing targets honest, then TS-03, TS-04, TS-05), TS-07 (the gap matrix, read-only, unblocks scoping) in parallel with Wave 1, TS-19 and TS-20 early in Wave 2, then Wave 2 and Wave 3 (TS-08 and TS-12 benefit most from TS-07), TS-18 whenever a person has repository admin access, and TS-22 last: this file and its pointers are removed.
 
 ## 8. Definition of done for "full and professional"
 
