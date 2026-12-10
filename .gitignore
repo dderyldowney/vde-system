@@ -71,6 +71,7 @@ tests/test-logs/
 !tests/serial-unit-suites.txt
 !tests/flaky-quarantine.txt
 !tests/unit-budget-exceptions.txt
+!tests/unit-size-exceptions.txt
 !scripts/setup/*.zsh
 !plans/scripts/**/*.log
 !plans/scripts/**/*.txt

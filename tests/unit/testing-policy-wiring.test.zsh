@@ -676,10 +676,9 @@ test_preamble_order() {
 }
 
 test_layers_rows_policy() {
-    test_start "12: (F) the layers table has a suite discovery row Implemented, a test-size and determinism row Planned (#778), and no Implemented claim for test sizes or determinism"
+    test_start "12: (F) the layers table has a suite discovery row Implemented, a test-size and determinism row Implemented (#778, TS-10 step 2b)"
     local line name st lname
     local -i discovery_ok=0 planned_ok=0
-    local bad_rows=""
     for line in "${(@f)$(layer_rows)}"; do
         name="${line%%$'\t'*}"
         st="${line#*$'\t'}"
@@ -687,11 +686,8 @@ test_layers_rows_policy() {
         if [[ "${lname}" == *'suite discovery'* && "${lname}" == *exclusions* && "${st}" == Implemented ]]; then
             discovery_ok=1
         fi
-        if [[ "${lname}" == *size* && "${lname}" == *determinism* && "${st}" == 'Planned (#778)' ]]; then
+        if [[ "${lname}" == *size* && "${lname}" == *determinism* && "${st}" == Implemented ]]; then
             planned_ok=1
-        fi
-        if [[ "${st}" == Implemented && ( "${lname}" == *size* || "${lname}" == *determinism* ) ]]; then
-            bad_rows+="[${name}] "
         fi
     done
     if (( discovery_ok )); then
@@ -700,14 +696,9 @@ test_layers_rows_policy() {
         test_fail "a layers row names suite discovery and exclusions, Implemented" "no such row"
     fi
     if (( planned_ok )); then
-        test_pass "a layers row names the test-size and determinism checks, Planned (#778)"
+        test_pass "a layers row names the test-size and determinism checks, Implemented"
     else
-        test_fail "a layers row names the test-size and determinism checks, Planned (#778)" "no such row"
-    fi
-    if [[ -z "${bad_rows}" ]]; then
-        test_pass "no layers row claims Implemented for test sizes or determinism"
-    else
-        test_fail "no layers row claims Implemented for test sizes or determinism" "rows ${bad_rows}"
+        test_fail "a layers row names the test-size and determinism checks, Implemented" "no such row"
     fi
 }
 
@@ -788,14 +779,14 @@ test_legacy_deferral() {
 }
 
 test_size_exceptions() {
-    test_start "15: (I) the Test sizes subsection names vde-agent-sock.test.zsh and spine-git-env-isolation.test.zsh as small-tier exceptions with Status Planned for moving them"
+    test_start "15: (I) the Test sizes subsection names the checker, its exceptions list and the listed suite vde-agent-sock.test.zsh"
     local sz s
     sz="$(block "${SIZES_HEADING}" "${DOC}")"
-    for s in vde-agent-sock.test.zsh spine-git-env-isolation.test.zsh; do
-        if line_has_all "${sz}" "${s}" 'exception' 'Planned'; then
-            test_pass "the Test sizes subsection names ${s} as an exception, Planned"
+    for s in bin/vde-test-size.zsh tests/unit-size-exceptions.txt vde-agent-sock.test.zsh; do
+        if line_has_all "${sz}" "${s}"; then
+            test_pass "the Test sizes subsection names ${s}"
         else
-            test_fail "the Test sizes subsection names ${s} as an exception, Planned" "no line names it with exception and Planned"
+            test_fail "the Test sizes subsection names ${s}" "no line names it"
         fi
     done
 }
