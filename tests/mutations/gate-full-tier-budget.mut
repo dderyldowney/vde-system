@@ -1,0 +1,11 @@
+# Mutants for the full tier time budget of githooks/gate-tree.zsh (Signet #779, TS-10 step 2a; phase of #879). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+# One catalogue per CI matrix entry. Each mutant removes or weakens one guard of the full tier budget; the suite named for it must notice.
+FB-BUDGET-IGNORED	githooks/gate-tree.zsh	    if (( _secs > _FULL_BUDGET )); then	    if (( _secs > _FULL_BUDGET + 99999 )); then	tests/unit/gate-full-tier-budget.test.zsh
+FB-JUDGE-SKIPPED	githooks/gate-tree.zsh	(( _gate_rc == 0 )) && { _gate_judge_budget	(( _gate_rc == 99 )) && { _gate_judge_budget	tests/unit/gate-full-tier-budget.test.zsh
+FB-JUDGES-FAILED-STEP	githooks/gate-tree.zsh	(( _gate_rc == 0 )) && { _gate_judge_budget	true && { _gate_judge_budget	tests/unit/gate-full-tier-budget.test.zsh
+FB-FAST-JUDGED	githooks/gate-tree.zsh	    [[ "${_TIER}" == full ]] || return 0	    true || return 0	tests/unit/gate-full-tier-budget.test.zsh
+FB-BAD-VALUE-ACCEPTED	githooks/gate-tree.zsh	    if [[ ! "${_val}" =~ '^[1-9][0-9]*$' ]]; then	    if false; then	tests/unit/gate-full-tier-budget.test.zsh
+FB-ZERO-ACCEPTED	githooks/gate-tree.zsh	'^[1-9][0-9]*$'	'^[0-9]+$'	tests/unit/gate-full-tier-budget.test.zsh
+FB-DEFAULT-DRIFT	githooks/gate-tree.zsh	typeset _val="${VDE_FULL_TIER_BUDGET_SECONDS:-1500}"	typeset _val="${VDE_FULL_TIER_BUDGET_SECONDS:-1501}"	tests/unit/gate-full-tier-budget.test.zsh
+FB-STEP-6-UNNAMED	lib/vde-gate-commits	        6) print -r -- "the full tier budget" ;;	        6) print -r -- "the gate could not run (status 6)" ;;	tests/unit/gate-full-tier-budget.test.zsh

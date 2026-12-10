@@ -306,23 +306,16 @@ _gate_fast_suites() {
     return 0
 }
 
-# _gate_load_budget: the full tier's time budget (issue #779). Sets _FULL_BUDGET (whole seconds) from the line
-# FULL_TIER_BUDGET_SECONDS=<n> of tests/test-policy.conf in the tree being certified. The fast tier has no budget.
-# A tree without the file is not judged (a NOTICE says so; the real tree always has it, pinned by
-# tests/unit/testing-policy-wiring.test.zsh). A value that is not a whole number above zero cannot be used: 4.
+# _gate_load_budget: the full tier's time budget (issue #779). Sets _FULL_BUDGET (whole seconds) to
+# ${VDE_FULL_TIER_BUDGET_SECONDS:-1500}. The default is the tooling default that FULL_TIER_BUDGET_SECONDS in
+# tests/test-policy.conf mirrors (tests/unit/testing-policy-wiring.test.zsh pins the two equal); the gate does not read
+# the policy file. The fast tier has no budget. A value that is not a whole number above zero cannot be used: 4.
 typeset -g _FULL_BUDGET=""
 _gate_load_budget() {
     [[ "${_TIER}" == full ]] || return 0
-    typeset _conf="${VDE_ROOT_DIR}/tests/test-policy.conf" _line _val=""
-    if [[ ! -f "${_conf}" ]]; then
-        print -r -- "NOTICE: full tier budget not enforced (no tests/test-policy.conf in the tree being certified)." >&2
-        return 0
-    fi
-    for _line in "${(@f)$(<"${_conf}")}"; do
-        [[ "${_line}" == FULL_TIER_BUDGET_SECONDS=* ]] && _val="${_line#FULL_TIER_BUDGET_SECONDS=}"
-    done
+    typeset _val="${VDE_FULL_TIER_BUDGET_SECONDS:-1500}"
     if [[ ! "${_val}" =~ '^[1-9][0-9]*$' ]]; then
-        echo -e "${RED}[ERROR] FULL_TIER_BUDGET_SECONDS in tests/test-policy.conf is not a whole number above zero (got [${_val}]). The gate could not run. Push blocked.${RESET}"
+        echo -e "${RED}[ERROR] VDE_FULL_TIER_BUDGET_SECONDS is not a whole number above zero (got [${_val}]). The gate could not run. Push blocked.${RESET}"
         return 4
     fi
     _FULL_BUDGET="${_val}"
@@ -334,7 +327,7 @@ _gate_judge_budget() {
     [[ -n "${_FULL_BUDGET}" ]] || return 0
     typeset -F _secs="$1"
     if (( _secs > _FULL_BUDGET )); then
-        echo -e "${RED}[ERROR] The full tier took $(vde_test_fmt1 ${_secs})s, over the budget of ${_FULL_BUDGET}s (FULL_TIER_BUDGET_SECONDS in tests/test-policy.conf). Push blocked.${RESET}"
+        echo -e "${RED}[ERROR] The full tier took $(vde_test_fmt1 ${_secs})s, over the budget of ${_FULL_BUDGET}s (FULL_TIER_BUDGET_SECONDS, default 1500). Push blocked.${RESET}"
         echo "  Make the slow step faster; the budget is never raised to hide a slow step (docs/development/testing.md)."
         return 6
     fi
