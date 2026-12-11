@@ -148,10 +148,43 @@ jobs:
         shell: zsh {0}
         run: bin/vde-enforce-uap.zsh
 
+      # The run history (#779): the runner appends one JSON line per suite to this file. A CI checkout is fresh, so the file is
+      # restored from the newest cache saved under the key prefix test-history- (a cache saved on the default branch is readable
+      # by every pull request; a pull request's own cache is visible only to itself) before the runner, and saved and uploaded
+      # again after it. tests/unit/ci-run-history.test.zsh pins the wiring.
+      - name: Restore test run history
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vde-test-history.jsonl
+          key: test-history-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            test-history-
+
+      # Bind the carried file BEFORE the run, by bytes and by lines: at most the last 4 MiB (its first line may be cut, so it is dropped), no
+      # line over 600 characters (a v1 line is about 250), then the last 7000 lines (about 60 runs; a run writes about 115). The line count
+      # before the run is kept so that only this run's lines are uploaded. The size is checked again after the run (below).
+      - name: Trim test run history
+        shell: zsh {0}
+        env:
+          VDE_TEST_HISTORY_FILE: ${{ runner.temp }}/vde-test-history.jsonl
+        run: |
+          typeset f="${VDE_TEST_HISTORY_FILE}" line
+          typeset -i before=0 size=0 cap=4194304 maxline=600
+          if [[ -s "${f}" ]]; then
+            size=$(wc -c < "${f}")
+            if (( size > cap )); then tail -c "${cap}" "${f}" | tail -n +2 > "${f}.cut"; else cp -- "${f}" "${f}.cut"; fi
+            { while IFS= read -r line || [[ -n "${line}" ]]; do (( ${#line} <= maxline )) && print -r -- "${line}"; done < "${f}.cut"; } > "${f}.kept"
+            tail -n 7000 "${f}.kept" > "${f}"
+            rm -f -- "${f}.cut" "${f}.kept"
+            before=$(wc -l < "${f}")
+          fi
+          print -r -- "VDE_HISTORY_LINES_BEFORE=${before}" >> "${GITHUB_ENV}"
+
       - name: Run Sovereign Test Runner
         shell: zsh {0}
         env:
           VDE_TEST_JUNIT_FILE: ${{ runner.temp }}/sovereign-results.xml
+          VDE_TEST_HISTORY_FILE: ${{ runner.temp }}/vde-test-history.jsonl
         run: |
           chmod +x tests/run-sovereign-tests.zsh
           ./tests/run-sovereign-tests.zsh
@@ -183,6 +216,67 @@ jobs:
             bin/vde-test-summary.zsh --junit "${VDE_TEST_JUNIT_FILE}" >> "${GITHUB_STEP_SUMMARY}"
           else
             print -r -- "No results file was written: the runner stopped before it could." >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      # Saved and uploaded even when the tests failed (if: always()): a failing run's lines are the ones the repeat-flake rule and the
+      # report most need. The cache carries the cumulative file to the next run; the artifact holds only THIS run's lines, the durable
+      # per-run record (90 days), so the whole history is not stored again for every run.
+      - name: Extract this run test history
+        if: always()
+        shell: zsh {0}
+        env:
+          VDE_TEST_HISTORY_FILE: ${{ runner.temp }}/vde-test-history.jsonl
+        run: |
+          if [[ -s "${VDE_TEST_HISTORY_FILE}" ]]; then
+            tail -n +"$(( VDE_HISTORY_LINES_BEFORE + 1 ))" "${VDE_TEST_HISTORY_FILE}" > "${{ runner.temp }}/vde-test-history-this-run.jsonl"
+          fi
+
+      # The size is verified, not assumed: a file over 5 MiB (the trim leaves at most 4 MiB, a run adds about 30 KB) fails the job loudly and
+      # keeps it out of the cache and the artifact, so an oversized file is never carried forward.
+      - name: Check test run history size
+        id: history-size
+        if: always()
+        shell: zsh {0}
+        env:
+          VDE_TEST_HISTORY_FILE: ${{ runner.temp }}/vde-test-history.jsonl
+        run: |
+          typeset -i size=0 cap=5242880
+          [[ -f "${VDE_TEST_HISTORY_FILE}" ]] && size=$(wc -c < "${VDE_TEST_HISTORY_FILE}")
+          print -r -- "test run history: ${size} bytes (limit ${cap})" | tee -a "${GITHUB_STEP_SUMMARY}"
+          if (( size > cap )); then
+            print -r -- "::error::the test run history is ${size} bytes, above the limit of ${cap}"
+            exit 1
+          fi
+
+      - name: Save test run history
+        if: always() && steps.history-size.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vde-test-history.jsonl
+          key: test-history-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload test run history
+        if: always() && steps.history-size.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-run-history-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vde-test-history-this-run.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Test run history report
+        if: always()
+        shell: zsh {0}
+        env:
+          VDE_TEST_HISTORY_FILE: ${{ runner.temp }}/vde-test-history.jsonl
+        run: |
+          if [[ -s "${VDE_TEST_HISTORY_FILE}" ]]; then
+            {
+              print -r -- '### Test run history'
+              print -r -- '```text'
+              bin/vde-test-report.zsh --file "${VDE_TEST_HISTORY_FILE}"
+              print -r -- '```'
+            } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
   # =============================================================================
