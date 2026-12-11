@@ -436,6 +436,54 @@ h12_status=0
 if (( bad_ok != 1 || one_ok != 1 || pol_step_fail != 1 || audit_step_pass != 1 )); then h12_status=1; fi
 check "H12 pol: Scenario bad is fail, pol: Scenario one is pass, the failed Proof of Life step is fail and the Sovereign Audit step is pass" "${h12_detail}" ${h12_status}
 
+# H14 (the Proof of Life cache reading): the gate records the size of Docker's build cache just before and just after the Proof of Life,
+# so a slow Proof of Life can be told apart from a cold cache. The reading is the library's read-only vde_build_cache_size.
+#   H14a  with the library and a docker that reports a size: one line "pol-cache before: <size>" and one "pol-cache after: <size>", both pass
+#   H14b  a docker that cannot report: the lines say unknown, and the gate's status and printed [gate] lines do not change
+#   H14c  without the library the gate records no cache line and runs as before
+h14_run() {  # h14_run DIR HIST DOCKERBODY WITHLIB: runs the full tier in a copy of the fixture; sets H14RC
+    typeset dir="$1" hist="$2" body="$3" withlib="$4"
+    rm -rf -- "${dir}" && cp -R -- "${GFIX}" "${dir}" || exit 1
+    if [[ "${withlib}" == yes ]]; then cp -- "${ROOT}/lib/vde-build-cache" "${dir}/lib/" || exit 1; fi
+    print -rl -- '#!/usr/bin/env zsh' "${body}" > "${dir}/stubs/docker"
+    chmod +x "${dir}/stubs/docker" || exit 1
+    rm -f -- "${hist}"
+    ( cd -- "${dir}" && env -i HOME="${dir}/callerhome" PATH="${dir}/stubs:${PATH}" TMPDIR="${SCRATCH}" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null VDE_GATE_HISTORY_FILE="${hist}" \
+        zsh githooks/gate-tree.zsh full < /dev/null > "${dir}.out" 2>&1 )
+    H14RC=$?
+}
+h14_count() {  # h14_count HIST NEEDLE...: lines holding every needle
+    typeset hist="$1" l n ok; typeset -i c=0
+    shift
+    for l in "${(@f)$(<"${hist}" 2>/dev/null)}"; do
+        ok=1; for n in "$@"; do [[ "${l}" == *"${n}"* ]] || ok=0; done
+        (( ok )) && c+=1
+    done
+    REPLY=${c}
+}
+test_start "H14a a docker that reports a build cache size: pol-cache before and after are recorded"
+h14_run "${SCRATCH}/gate-h14a" "${SCRATCH}/gate-h14a.jsonl" 'print -r -- "Build Cache|4.855GB"' yes
+h14_count "${SCRATCH}/gate-h14a.jsonl" '"step":"pol-cache before: 4.855GB"' '"result":"pass"'; h14a_b=${REPLY}
+h14_count "${SCRATCH}/gate-h14a.jsonl" '"step":"pol-cache after: 4.855GB"' '"result":"pass"'; h14a_a=${REPLY}
+check "H14a one before line and one after line (rc ${H14RC}; before ${h14a_b}, after ${h14a_a})" "before ${h14a_b}, after ${h14a_a}, rc ${H14RC}; steps: ${(j: | :)${(@)${(@f)$(<"${SCRATCH}/gate-h14a.jsonl" 2>/dev/null)}##*\"step\":\"}}" $(( h14a_b == 1 && h14a_a == 1 && H14RC == 0 ? 0 : 1 ))
+test_start "H14b a docker that cannot report: the lines say unknown and the gate still passes"
+h14_run "${SCRATCH}/gate-h14b" "${SCRATCH}/gate-h14b.jsonl" 'exit 1' yes
+h14_count "${SCRATCH}/gate-h14b.jsonl" '"step":"pol-cache before: unknown"'; h14b_b=${REPLY}
+h14_count "${SCRATCH}/gate-h14b.jsonl" '"step":"pol-cache after: unknown"'; h14b_a=${REPLY}
+check "H14b unknown before and after, gate status 0 (rc ${H14RC})" "before ${h14b_b}, after ${h14b_a}, rc ${H14RC}" $(( h14b_b == 1 && h14b_a == 1 && H14RC == 0 ? 0 : 1 ))
+test_start "H14c without the library the gate records no cache line"
+h14_run "${SCRATCH}/gate-h14c" "${SCRATCH}/gate-h14c.jsonl" 'print -r -- "Build Cache|4.855GB"' no
+h14_count "${SCRATCH}/gate-h14c.jsonl" 'pol-cache'; h14c_n=${REPLY}
+check "H14c no pol-cache line, gate status 0 (rc ${H14RC})" "${h14c_n} pol-cache lines, rc ${H14RC}" $(( h14c_n == 0 && H14RC == 0 ? 0 : 1 ))
+test_start "H14d the printed [gate] lines are the same with and without the reading"
+gate_lines "$(<"${SCRATCH}/gate-h14a.out")"; h14_with="${REPLY}"
+gate_lines "$(<"${SCRATCH}/gate-h14c.out")"; h14_without="${REPLY}"
+norm_times "${h14_with}"; h14_with="${REPLY}"; norm_times "${h14_without}"; h14_without="${REPLY}"
+typeset -i h14d_status=1
+[[ -n "${h14_with}" && "${h14_with}" == "${h14_without}" ]] && h14d_status=0
+check "H14d [gate] lines identical" "with: ${h14_with[1,160]} | without: ${h14_without[1,160]}" ${h14d_status}
+
 # ---------------------------------------------------------------------------------------------------- H11
 test_start "H11 the gate does not depend on the history library: without it the gate behaves the same"
 # h11_fixture DIR WITH_LIB FAIL_SUITE: a copy of the H6 gate fixture in DIR; lib/vde-gate-history is removed unless WITH_LIB is 1;

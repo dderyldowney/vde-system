@@ -83,6 +83,11 @@ if ! source "${0:A:h:h}/lib/vde-gate-history" 2>/dev/null; then
     vde_gate_history_init() { return 0; }
     vde_gate_history_note() { return 0; }
 fi
+# The Proof of Life cache reading: the size of Docker's build cache before and after the Proof of Life goes into the step
+# history, so a slow Proof of Life can be told apart from a cold cache. It is optional: without lib/vde-build-cache the gate
+# records no cache line, and the reading never changes a step's status.
+typeset -i _GATE_HAS_CACHE_LIB=0
+source "${0:A:h:h}/lib/vde-build-cache" 2>/dev/null && _GATE_HAS_CACHE_LIB=1
 vde_test_env_enter || { echo "[ERROR] cannot create a scratch Projects base"; exit 4; }
 vde_gate_history_init
 
@@ -189,6 +194,16 @@ _gate_full_suite() {
     return 0
 }
 
+# _gate_cache_note <before|after>: one history line, "pol-cache <phase>: <size>" ("unknown" when Docker cannot say). Read-only.
+_gate_cache_note() {
+    (( _GATE_HAS_CACHE_LIB )) || return 0
+    typeset _size
+    _size="$(vde_build_cache_size 2>/dev/null)"
+    [[ -n "${_size}" ]] || _size=unknown
+    vde_gate_history_note "${_TIER}" "pol-cache $1: ${_size}" 0 pass || :
+    return 0
+}
+
 # _gate_behave: the Proof of Life (Mandate L). 4 = behave unavailable, 2 = the contract failed.
 _gate_behave() {
     echo "[${_SENTINEL}] [$(_gate_ts)] Running Proof of Life (Mandate L) Validation..."
@@ -207,7 +222,9 @@ _gate_behave() {
         echo -e "${RED}[ERROR] cannot create the JUnit directory for the timing report. The gate could not run. Push blocked.${RESET}"
         return 4
     }
+    _gate_cache_note before
     python3 -m behave "${VDE_ROOT_DIR}/tests/features/core-infrastructure/proof-of-life-the-contract.feature" --quiet --no-summary --junit --junit-directory "${_junit_dir}" || _behave_rc=$?
+    _gate_cache_note after
     # The gate shows every scenario, not just the library's default top 10.
     vde_junit_timing_report "${_junit_dir}" 100000
     # History (Signet #837): one line per scenario, from the same JUnit rows the table above prints. Each row is
