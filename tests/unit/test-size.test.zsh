@@ -255,16 +255,22 @@ print -r -- done'
     # sub-second timing edge. Assert with a margin.")
     local -a second_hits=( '(( elapsed == 5 ))' '[[ "${secs}" == 3 ]]' '[[ ${RUN_SECS} -eq 2 ]]' '(( took != 1 ))' '(( 5 == elapsed ))'
         '(( duration < 0.5 ))' '(( elapsed < .5 ))' '(( took -le 0.3 ))' '(( RUN_SECS <= 0.9 ))' '(( RUN_SECS == 2.5 ))' 'if (( SECONDS == 10 )); then' '[[ "${total_seconds}" -ne 4 ]]' '(( ELAPSED_MS == 250 ))'
-        'x=$(( run_secs == 3 ))' '[[ -n "${a}" && "${secs}" == 7 ]]' )
+        'x=$(( run_secs == 3 ))' '[[ -n "${a}" && "${secs}" == 7 ]]'
+        '[[ "$secs" == "3" ]]' "[[ \"\$elapsed\" == '3' ]]" '[[ "$elapsed" = 5 ]]' '(( 0.5 > elapsed ))' '(( .5 >= took ))' '(( 0.5 -gt duration ))' '(( elapsed < 0 ))' '(( elapsed <= 0.0 ))'
+        '(( elapsed < 10 )); (( took == 5 ))' '(( elapsed + aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa == 5 ))' )
     for c in "${second_hits[@]}"; do
         fresh; suite w.test.zsh $'#!/usr/bin/env zsh\n'"${c}"; run_tool ""
         expect "Z28 exact-second or sub-second assertion: ${c}" 1 "w.test.zsh" "second" "line 2"
     done
+    fresh; suite w.test.zsh $'#!/usr/bin/env zsh\n(( elapsed == 5 ))'; run_tool ""
+    expect "Z28 the message names the timing rule, not containers" 1 "assert with a margin"
     # not flagged: a margin, a count, other names, quoted fixture text, a comment, a message that only mentions seconds
     local -a second_ok=( '(( elapsed < 10 ))' '(( RUN_SECS <= 7 ))' '(( secs >= 2 ))' '(( retries == 3 ))' '[[ "${name}" == 3 ]]' '(( count != 1 ))'
         'print -r -- "took ${secs} seconds"' "print -r -- '(( elapsed == 5 ))'" '# (( elapsed == 5 ))' '[[ "${status}" == 0 ]]' '(( elapsed > limit ))'
         '(( bsecs >= 0.9 ))' '(( elapsed > 0.5 ))' '(( secs >= 1.5 ))' '(( elapsed < 10 ))' '(( took < 600 ))' '(( ELAPSED14 < 120.0 ))' '(( elapsed < 2.5 ))' '(( elapsed <= 1.0 ))'
-        '(( elapsed < 10 && retries == 3 ))' '[[ "${elapsed}" -gt 0 || "${count}" -eq 5 ]]' )
+        '(( elapsed < 10 && retries == 3 ))' '[[ "${elapsed}" -gt 0 || "${count}" -eq 5 ]]'
+        'print -r -- ok  # elapsed == 5' 'print -r -- took; [[ "${a}" == 5 ]]' '(( elapsed > 9 )) && (( retries == 5 ))' '[[ ${elapsed} -gt 99 ]]; [[ ${n} -eq 3 ]]' '(( 5 > elapsed ))' '(( 1.5 > elapsed ))'
+        'x=5' 'secs=5' )
     for c in "${second_ok[@]}"; do
         fresh; suite w.test.zsh $'#!/usr/bin/env zsh\n'"${c}"; run_tool ""
         expect "Z28 not an exact-second assertion: ${c}" 0
