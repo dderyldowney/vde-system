@@ -79,8 +79,9 @@ main() {
     typeset -r RULE_FILE='.gemini/RULES/project-isolation.md'
     typeset -a RULE_FRAGS=(
         'scoped exclusively'
-        'owner deleted the public "VDE System" project on 2026-12-10'
-        'a project with that name is not in scope'
+        'owner deleted the public GitHub Project board named "VDE System" on 2026-12-10'
+        'a GitHub Project with that name is not in scope'
+        'the software project of the same name'
         'private "VDE Developer Project"'
         'never read, write, list or mention any other project'
         'id, the title, the owner and the privacy'
@@ -91,13 +92,15 @@ main() {
         'sub-agent'
     )
 
-    # names_public_in_scope TEXT: some line of TEXT names the "VDE System" project without saying it was deleted. The public
-    # project no longer exists (2026-12-10), so every mention must be the statement that it was deleted and is not in scope; a
-    # mention in any other wording or order (both projects listed, the private one first, no word "public") is stale scope guidance.
+    # names_public_in_scope TEXT: some line of TEXT talks about the GitHub Project board named "VDE System" without saying it was deleted.
+    # "VDE System" is also the name of the software project, so a line counts only when it speaks of a project or board AND does not
+    # say the board was deleted AND is not about the software project. Since 2026-12-10 the only valid mention of the board is the
+    # statement that it was deleted and is not in scope; both boards listed as in scope, in any wording or order, is stale guidance.
     names_public_in_scope() {
         local line
         for line in "${(@f)1}"; do
-            [[ "${line}" == *'"VDE System"'* && "${line}" != *deleted* ]] && return 0
+            [[ "${line}" == *'"VDE System"'* && ( "${line}" == *[Pp]roject* || "${line}" == *board* ) \
+               && "${line}" != *deleted* && "${line}" != *software* ]] && return 0
         done
         return 1
     }
@@ -107,10 +110,10 @@ main() {
 
     expect_frags "P0 the rule file exists and states the rule" "${RULE_FILE}" "${RULE_FRAGS[@]}"
     expect_frags "P1 the security preamble (read by every sub-agent) carries the rule" .gemini/RULES/security-preamble.md \
-        'GitHub Projects' 'other project' 'project-isolation.md' 'was deleted on 2026-12-10'
-    expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation' 'was deleted on 2026-12-10'
-    expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation' 'was deleted on 2026-12-10'
-    expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md' 'was deleted on 2026-12-10'
+        'GitHub Projects' 'other project' 'project-isolation.md' 'was deleted on 2026-12-10' 'GitHub Project board' 'software project'
+    expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation' 'was deleted on 2026-12-10' 'GitHub Project board' 'software project'
+    expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation' 'was deleted on 2026-12-10' 'GitHub Project board' 'software project'
+    expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md' 'was deleted on 2026-12-10' 'GitHub Project board' 'software project'
 
     # P5-P9: the lifecycle (issue #885): where the Strike steps record work in the owner's private Project.
     expect_frags "P5 CLAUDE.md Strike steps: item at the Signet, Waiting on at the halt, Done at the merge" CLAUDE.md \
@@ -159,6 +162,9 @@ main() {
     ! names_public_in_scope 'scoped exclusively to the owner'"'"'s GitHub Project for VDE (the private "VDE Developer Project"; the public "VDE System" project was deleted on 2026-12-10 and is not in scope)' || why17+="[new wording flagged] "
     ! names_public_in_scope 'The owner deleted the public "VDE System" project on 2026-12-10; a project with that name is not in scope.' || why17+="[rule wording flagged] "
     ! names_public_in_scope 'no mention of the old board at all' || why17+="[no mention flagged] "
+    ! names_public_in_scope 'the "VDE System" documentation describes the Spokes' || why17+="[product mention flagged] "
+    ! names_public_in_scope 'the "VDE System" software project is unaffected by the deleted board' || why17+="[software project flagged] "
+    ! names_public_in_scope 'The VDE System software project of the same name is unaffected.' || why17+="[unquoted software mention flagged] "
     [[ -z "${why17}" ]] && test_pass "P17b" || test_fail "P17b" "the scan got these wrong: ${why17}"
 
     # P4: the checker bites. A text that lacks a statement is reported; a complete sample is clean; the substitution really changed the text.
