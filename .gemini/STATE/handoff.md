@@ -1,9 +1,9 @@
 # Agent Handoff
 <!-- @shared-law (Forge Component) -->
 
-Written 2026-11-21 and refreshed 2026-12-09 (Signet #887; prior refreshes Signet #870, #866, #862 and #860) at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
+Written 2026-11-21 and refreshed 2026-12-09 (Signet #887; prior refreshes Signet #870, #866, #862 and #860) and again on 2026-12-11 at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
 
-State snapshot: 2026-12-09
+State snapshot: 2026-12-11
 
 ## 1. Start here
 
@@ -44,7 +44,7 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 - `.github/workflows/update-stable-alias.yml` updates `stable` to `main` on pushes to `main`. So after a release `stable` equals `main`; a roll without a release leaves `stable` ahead of `main` until the next release. (A parked workflow hardening item is queued for 1.5.8; details stay out of public state files until shipped.)
 - The Release body is built from the approved format in section 6.
 
-## 4. What happened (as of 2026-12-09)
+## 4. What happened (as of 2026-12-11)
 
 - **1.5.7 is released** (tag `1.5.7` on `main`, GitHub Release live), the baseline of record. `develop` has moved on; read its tip with `git log -1 origin/develop`.
 - Test infrastructure (umbrella #782, still open) is largely in place: parallel unit suites, flake rerun and history, JUnit and CI job summary, delivery-health report, and a two-tier pre-push gate. What is still planned (SARIF output, a pinned test environment, mutation checks; zsh coverage is not measured and nothing is planned for it: kcov does not support zsh, and the coverage job was retired in #875) is listed with its status in the layer table of `docs/development/testing.md`.
@@ -57,7 +57,9 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 - 2026-12-05 and 2026-12-06: #859 (issue #857, closed) is merged: Mandate E reads one file per step by the main agent, a swarm only when each edit is worth its measured cost, and the rest of the rule documents (AGENTS.md, the planner, supervisor and rule-enforcer skills, `vde-plan`, the MCP rules) say the same, pinned by `tests/unit/mandate-e-wording.test.zsh`. #869 (issue #868, closed) replaced the invalid `synchronized` pull-request event type with `synchronize` in `auto-label-pr.yml` and `verify-pr-title.yml`, and added `bin/vde-check-workflow-types.zsh`, which `tests/unit/workflow-pr-types.test.zsh` runs against the workflow files. The state files were refreshed in Signet #870.
 - 2026-12-07 to 2026-12-09: #877 removed the remaining coverage claims from these state files; #878 made the pull request report name which review sentinels reviewed the current head; #882 added the mutation harness and proved it on its own suite and the sentinel report; #883 put the gate and the runner timing code under it; #884 adopted `plans/VDE-SYSTEM-TEST-SUITE-REFACTORING.md` as the one work order for the testing refactoring; #886 (closes #885) put the Project lifecycle into the Strike steps (item at the Signet, the PR added to it, Waiting on = You before the halt, Done at the merge). Read the refactoring plan before any work on tests, the gate or the CI test jobs.
 
-## 5. What comes next, in order (as of 2026-12-09)
+- 2026-12-10 to 2026-12-11: #889 enforces the unit suite time budget (150 s) with a justification list and #892 the full tier budget (1500 s) in the pre-push gate; #893 added the size checker `bin/vde-test-size.zsh` (containers, network, sleeps) with a shrink-only exceptions list; #894 and #898 made `shibboleth-check` and `git-fixture-isolation` fast (CI 212.8 s to about 21 s and 397 to 538 s to about 101 s) and emptied the budget exceptions list; #900 carries the test run history between CI runs (`bin/vde-test-history.zsh`, bounded and size-checked) and with it #779 is closed. #891 is one terminology rule for every agent; #896 names the owner as code owner (`.github/CODEOWNERS`, closing #826); #897 is the GitHub writes rule (edits and comments through the REST API, reads with `--json`, because the installed `gh` 2.45.0 fails on whole-item loads); #899 recovers the CI zsh install when apt shows no install candidate; #901 and the 2026-12-10 deletion of the public GitHub Project board leave the private Project as the only project in scope. PR #902 (open when this was written, Refs #778) adds the exact-second and sub-second upper-bound kind to the size checker; #778 stays open for the enforcer rows of the other determinism rules and the layer-removal proof.
+
+## 5. What comes next, in order (as of 2026-12-11)
 
 Pull requests in flight are listed by `gh pr list`. The order of work, which the User sets (ask before changing it; each item is its own Strike and starts only with the User's go-ahead):
 
@@ -68,7 +70,7 @@ Pull requests in flight are listed by `gh pr list`. The order of work, which the
 5. **A general private-information scan** (its own Strike, right after #834) covering every commit of a push range, message and diff, not only the tip.
 6. **A change of evidence format** (its own Strike): commits and pull requests carry the behaviour story per check (a table of the behaviour, RED and GREEN) and the full literal output sits in the pull request in a collapsed block.
 7. **#823**, the standards map, built as a system diagram: practice area, standard, where it is wired, enforced or memory-dependent, open loops; the yardstick is the classroom and onboarding use.
-8. **One pull request that conforms the community files to where the community looks for them**, one commit per item: #824 CONTRIBUTING, #825 CODE_OF_CONDUCT.md, #826 CODEOWNERS, #827 a root CHANGELOG.md. "Require review from Code Owners" is a repository setting (outward): confirm with the User first.
+8. **One pull request that conforms the community files to where the community looks for them**, one commit per item: #824 CONTRIBUTING, #825 CODE_OF_CONDUCT.md, #827 a root CHANGELOG.md (#826 CODEOWNERS is done in #896; no ruleset requires code-owner review yet, so it is a review request only). "Require review from Code Owners" is a repository setting (outward): confirm with the User first.
 9. **#815 the threat model** and **#801 the scanner and vulnerability scanning standard**, each in its OWN new session: their documents and output are private; issues and pull requests stay neutral.
 10. **#802** PRs 3 and 4, **#777** step 3 (the last pull request on it says `Closes`), **#814**, then the **#804** umbrella.
 11. **Roadmap:** 1.5.8 is the SECURITY release (its fixes resume only after the security preflight passes; nothing about them goes in public text before they ship), 1.5.9 the DOCS release (scope in `.gemini/STATE/session_handover.md`), 1.6.0 a major refactor, 1.6.x the rest, then VDE2, a complete rewrite in Rust with VDE1 as the reference and test oracle. Conforming to industry standards is a primary goal.
