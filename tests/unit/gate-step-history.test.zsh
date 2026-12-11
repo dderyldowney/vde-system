@@ -3,6 +3,7 @@
 # ZSH-native shibboleth (Rule 1)
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+zmodload zsh/datetime
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 # The gate exports the private word list path and the maintainer may set the require flag; this suite builds its own fixtures.
 vde_test_env_clear_private_list
@@ -442,14 +443,14 @@ check "H12 pol: Scenario bad is fail, pol: Scenario one is pass, the failed Proo
 #   H14b  a docker that cannot report: the lines say unknown, and the gate's status and printed [gate] lines do not change
 #   H14c  without the library the gate records no cache line and runs as before
 h14_run() {  # h14_run DIR HIST DOCKERBODY WITHLIB: runs the full tier in a copy of the fixture; sets H14RC
-    typeset dir="$1" hist="$2" body="$3" withlib="$4"
+    typeset dir="$1" hist="$2" body="$3" withlib="$4" extra="${5:-VDE_FIXTURE_NONE=1}"
     rm -rf -- "${dir}" && cp -R -- "${GFIX}" "${dir}" || exit 1
     if [[ "${withlib}" == yes ]]; then cp -- "${ROOT}/lib/vde-build-cache" "${dir}/lib/" || exit 1; fi
     print -rl -- '#!/usr/bin/env zsh' "${body}" > "${dir}/stubs/docker"
     chmod +x "${dir}/stubs/docker" || exit 1
     rm -f -- "${hist}"
     ( cd -- "${dir}" && env -i HOME="${dir}/callerhome" PATH="${dir}/stubs:${PATH}" TMPDIR="${SCRATCH}" \
-        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null VDE_GATE_HISTORY_FILE="${hist}" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null VDE_GATE_HISTORY_FILE="${hist}" "${extra}" \
         zsh githooks/gate-tree.zsh full < /dev/null > "${dir}.out" 2>&1 )
     H14RC=$?
 }
@@ -463,15 +464,25 @@ h14_count() {  # h14_count HIST NEEDLE...: lines holding every needle
     REPLY=${c}
 }
 test_start "H14a a docker that reports a build cache size: pol-cache before and after are recorded"
-h14_run "${SCRATCH}/gate-h14a" "${SCRATCH}/gate-h14a.jsonl" 'print -r -- "Build Cache|4.855GB"' yes
+h14_run "${SCRATCH}/gate-h14a" "${SCRATCH}/gate-h14a.jsonl" 'typeset f="${0:A:h}/calls"; print -r -- x >> "${f}"; typeset -i n=$(wc -l < "${f}"); if (( n == 1 )); then print -r -- "Build Cache|4.855GB"; else print -r -- "Build Cache|5.100GB"; fi' yes
 h14_count "${SCRATCH}/gate-h14a.jsonl" '"step":"pol-cache before: 4.855GB"' '"result":"pass"'; h14a_b=${REPLY}
-h14_count "${SCRATCH}/gate-h14a.jsonl" '"step":"pol-cache after: 4.855GB"' '"result":"pass"'; h14a_a=${REPLY}
+h14_count "${SCRATCH}/gate-h14a.jsonl" '"step":"pol-cache after: 5.100GB"' '"result":"pass"'; h14a_a=${REPLY}
 check "H14a one before line and one after line (rc ${H14RC}; before ${h14a_b}, after ${h14a_a})" "before ${h14a_b}, after ${h14a_a}, rc ${H14RC}; steps: ${(j: | :)${(@)${(@f)$(<"${SCRATCH}/gate-h14a.jsonl" 2>/dev/null)}##*\"step\":\"}}" $(( h14a_b == 1 && h14a_a == 1 && H14RC == 0 ? 0 : 1 ))
 test_start "H14b a docker that cannot report: the lines say unknown and the gate still passes"
 h14_run "${SCRATCH}/gate-h14b" "${SCRATCH}/gate-h14b.jsonl" 'exit 1' yes
 h14_count "${SCRATCH}/gate-h14b.jsonl" '"step":"pol-cache before: unknown"'; h14b_b=${REPLY}
 h14_count "${SCRATCH}/gate-h14b.jsonl" '"step":"pol-cache after: unknown"'; h14b_a=${REPLY}
 check "H14b unknown before and after, gate status 0 (rc ${H14RC})" "before ${h14b_b}, after ${h14b_a}, rc ${H14RC}" $(( h14b_b == 1 && h14b_a == 1 && H14RC == 0 ? 0 : 1 ))
+test_start "H14e a docker that stalls: the reading gives up at the deadline (unknown) and the gate does not wait for it"
+typeset -F h14e_t0 h14e_t1
+h14e_t0=${EPOCHREALTIME}
+h14_run "${SCRATCH}/gate-h14e" "${SCRATCH}/gate-h14e.jsonl" 'zmodload zsh/zselect; zselect -t 900; print -r -- "Build Cache|4.855GB"' yes "VDE_GATE_CACHE_READ_SECONDS=1"
+h14e_t1=${EPOCHREALTIME}
+h14_count "${SCRATCH}/gate-h14e.jsonl" '"step":"pol-cache before: unknown"'; h14e_b=${REPLY}
+h14_count "${SCRATCH}/gate-h14e.jsonl" '"step":"pol-cache after: unknown"'; h14e_a=${REPLY}
+typeset -i h14e_stray=0
+pgrep -f "${SCRATCH}/gate-h14e/stubs/docker" >/dev/null 2>&1 && h14e_stray=1
+check "H14e unknown before and after, gate status 0, no stalled docker left behind (rc ${H14RC}, $(( h14e_t1 - h14e_t0 )) s)" "before ${h14e_b}, after ${h14e_a}, rc ${H14RC}, stray ${h14e_stray}" $(( h14e_b == 1 && h14e_a == 1 && H14RC == 0 && h14e_stray == 0 && (h14e_t1 - h14e_t0) < 60 ? 0 : 1 ))
 test_start "H14c without the library the gate records no cache line"
 h14_run "${SCRATCH}/gate-h14c" "${SCRATCH}/gate-h14c.jsonl" 'print -r -- "Build Cache|4.855GB"' no
 h14_count "${SCRATCH}/gate-h14c.jsonl" 'pol-cache'; h14c_n=${REPLY}
@@ -996,6 +1007,20 @@ fi
 check "H18 same-second runs: window and trend follow file order" "${h18_detail}" ${h18_status}
 
 # ---------------------------------------------------------------------------------------------------- H19
+test_start "H22 the report does not list the cache readings as timed steps (and does not build a trend for them)"
+GH22="${SCRATCH}/gate-h20.jsonl"
+{
+    mkrun 1; gtier full "${RID}" "${RTS}" "Proof of Life" 300.0 pass; gtier full "${RID}" "${RTS}" "pol-cache before: 1.5GB" 0.0 pass; gtier full "${RID}" "${RTS}" "pol-cache after: 1.9GB" 0.0 pass
+    mkrun 2; gtier full "${RID}" "${RTS}" "Proof of Life" 310.0 pass; gtier full "${RID}" "${RTS}" "pol-cache before: 2.5GB" 0.0 pass; gtier full "${RID}" "${RTS}" "pol-cache after: 2.9GB" 0.0 pass
+} > "${GH22}"
+rep_run "${GH22}" "${REPORT_NEW}" --file "${SH}" --runs 8
+RC22=${RC}; after_marker "${OUT}" "${M5}"; SEC22="${REPLY}"
+h22_status=0; h22_detail=''
+if (( RC22 != 0 )); then h22_status=1; h22_detail="the report exited ${RC22}"
+elif ! row_ok "${SEC22}" "Proof of Life" "305.0" "310.0" "2"; then h22_status=1; h22_detail="the Proof of Life row is missing: ${SEC22[1,300]}"
+elif [[ "${SEC22}" == *pol-cache* ]]; then h22_status=1; h22_detail="a cache reading is listed as a step: ${SEC22[1,300]}"
+fi
+check "H22 no pol-cache row, no pol-cache trend, the Proof of Life row intact" "${h22_detail}" ${h22_status}
 test_start "H19 fast and full rows of one step are labelled (fast) and (full) when both tiers are in the window; unlabelled when one"
 GH19A="${SCRATCH}/gate-h19a.jsonl"
 {
@@ -1038,25 +1063,25 @@ check "H19 fast and full kept apart (labelled when both tiers appear, unlabelled
 test_start "H20 an empty step name: the note writes nothing and warns once; a history line with an empty step is skipped and counted"
 HIST20="${SCRATCH}/h20.jsonl"
 lib_script "${HIST20}" 'vde_gate_history_note full "" 1.0 pass; r1=$?; vde_gate_history_note full "" 2.0 pass; r2=$?; print -r -- "rc=$r1$r2"'
-h20_status=0; h20_detail=''
-if [[ "${OUT}" != *'rc=00'* ]]; then h20_status=1; h20_detail="a note did not return 0: [${OUT[1,120]}] (${ERR[1,200]})"
-elif (( $(line_count "${HIST20}") != 0 )); then h20_status=1; h20_detail="an empty step was written: $(line_count "${HIST20}") line(s)"
-elif (( $(nonempty_lines "${ERR}") != 1 )) || [[ "${ERR}" != *'empty step'* ]]; then h20_status=1; h20_detail="expected one warning naming the empty step, got: ${ERR[1,300]}"
+h22_status=0; h22_detail=''
+if [[ "${OUT}" != *'rc=00'* ]]; then h22_status=1; h22_detail="a note did not return 0: [${OUT[1,120]}] (${ERR[1,200]})"
+elif (( $(line_count "${HIST20}") != 0 )); then h22_status=1; h22_detail="an empty step was written: $(line_count "${HIST20}") line(s)"
+elif (( $(nonempty_lines "${ERR}") != 1 )) || [[ "${ERR}" != *'empty step'* ]]; then h22_status=1; h22_detail="expected one warning naming the empty step, got: ${ERR[1,300]}"
 fi
-check "H20 empty step: nothing written, return 0, one warning naming it" "${h20_detail}" ${h20_status}
-GH20="${SCRATCH}/gate-h20.jsonl"
+check "H20 empty step: nothing written, return 0, one warning naming it" "${h22_detail}" ${h22_status}
+GH22="${SCRATCH}/gate-h20.jsonl"
 {
     mkrun 1; gline "${RID}" "${RTS}" "Good Step" 1.0 pass
     mkrun 2; gline "${RID}" "${RTS}" "" 9.0 pass
     mkrun 3; gline "${RID}" "${RTS}" "Good Step" 3.0 pass
-} > "${GH20}"
-rep_run "${GH20}" "${REPORT_NEW}" --file "${SH}"
-RC20=${RC}; ERR20="${ERR}"; after_marker "${OUT}" "${M5}"; SEC20="${REPLY}"
+} > "${GH22}"
+rep_run "${GH22}" "${REPORT_NEW}" --file "${SH}"
+RC22=${RC}; ERR20="${ERR}"; after_marker "${OUT}" "${M5}"; SEC22="${REPLY}"
 h20b_status=0; h20b_detail=''
-if (( RC20 != 0 )); then h20b_status=1; h20b_detail="the report exited ${RC20} (${ERR20[1,200]})"
+if (( RC22 != 0 )); then h20b_status=1; h20b_detail="the report exited ${RC22} (${ERR20[1,200]})"
 elif (( $(nonempty_lines "${ERR20}") != 0 )); then h20b_status=1; h20b_detail="the report wrote to stderr: ${ERR20[1,200]}"
-elif [[ "${SEC20}" != *'gate lines skipped as unreadable: 1'* ]]; then h20b_status=1; h20b_detail="the empty-step line is not counted as unreadable: ${SEC20[1,300]}"
-elif ! row_ok "${SEC20}" "Good Step" "2.0" "3.0" "2"; then h20b_status=1; h20b_detail="the other steps are not shown: ${SEC20[1,300]}"
+elif [[ "${SEC22}" != *'gate lines skipped as unreadable: 1'* ]]; then h20b_status=1; h20b_detail="the empty-step line is not counted as unreadable: ${SEC22[1,300]}"
+elif ! row_ok "${SEC22}" "Good Step" "2.0" "3.0" "2"; then h20b_status=1; h20b_detail="the other steps are not shown: ${SEC22[1,300]}"
 fi
 check "H20 empty step line in history: skipped and counted, exit 0, no stderr" "${h20b_detail}" ${h20b_status}
 

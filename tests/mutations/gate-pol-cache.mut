@@ -5,3 +5,6 @@ PC-BEFORE-DROPPED	githooks/gate-tree.zsh	    _gate_cache_note before	    :	tests
 PC-AFTER-DROPPED	githooks/gate-tree.zsh	    _gate_cache_note after	    :	tests/unit/gate-step-history.test.zsh
 PC-UNKNOWN-DROPPED	githooks/gate-tree.zsh	    [[ -n "${_size}" ]] || _size=unknown	    :	tests/unit/gate-step-history.test.zsh
 PC-NOT-OPTIONAL	githooks/gate-tree.zsh	    (( _GATE_HAS_CACHE_LIB )) || return 0	    :	tests/unit/gate-step-history.test.zsh
+PC-NO-DEADLINE	githooks/gate-tree.zsh	timeout "${_GATE_CACHE_SECONDS}" 		tests/unit/gate-step-history.test.zsh
+PC-AFTER-NAMED-BEFORE	githooks/gate-tree.zsh	"pol-cache $1: ${_size}"	"pol-cache before: ${_size}"	tests/unit/gate-step-history.test.zsh
+PC-REPORT-LISTS-READINGS	bin/vde-test-report.zsh	[[ "${match[6]}" == 'pol-cache '* ]] && continue	:	tests/unit/gate-step-history.test.zsh
