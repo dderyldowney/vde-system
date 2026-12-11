@@ -1,0 +1,13 @@
+# Mutants for the Proof of Life and build cache report bin/vde-pol-cache-report.zsh. Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+# One catalogue per CI matrix entry. Each mutant removes or weakens one rule of the report; the suite named for it must notice.
+PR-KB-AS-BYTES	bin/vde-pol-cache-report.zsh	        kB|KB) n=$(( n * 1000 )) ;;	        kB|KB) ;;	tests/unit/pol-cache-report.test.zsh
+PR-TB-WRONG	bin/vde-pol-cache-report.zsh	        TB) n=$(( n * 1000000000000 )) ;;	        TB) n=$(( n * 1000000000 )) ;;	tests/unit/pol-cache-report.test.zsh
+PR-FAST-TIER-COUNTED	bin/vde-pol-cache-report.zsh	        [[ "${tier}" == full ]] || continue	        :	tests/unit/pol-cache-report.test.zsh
+PR-FAILED-POL-COUNTED	bin/vde-pol-cache-report.zsh	        elif [[ "${step}" == 'Proof of Life' && "${result}" == pass ]]; then	        elif [[ "${step}" == 'Proof of Life' ]]; then	tests/unit/pol-cache-report.test.zsh
+PR-SLOW-FACTOR-LOW	bin/vde-pol-cache-report.zsh	        if (( ${pols[i]} > 1.5 * med_pol )); then	        if (( ${pols[i]} > 0.5 * med_pol )); then	tests/unit/pol-cache-report.test.zsh
+PR-ABOVE-MEDIAN-COUNTED	bin/vde-pol-cache-report.zsh	            (( ${befores[i]} < ${med_before} )) && slowsmall+=1	            (( ${befores[i]} > ${med_before} )) && slowsmall+=1	tests/unit/pol-cache-report.test.zsh
+PR-VERDICT-ALWAYS-SMALLER	bin/vde-pol-cache-report.zsh	    elif (( slowsmall * 4 >= slow * 3 )); then	    elif (( 1 )); then	tests/unit/pol-cache-report.test.zsh
+PR-MIN-READINGS-IGNORED	bin/vde-pol-cache-report.zsh	    if (( nread < MINREAD )); then	    if (( 0 )); then	tests/unit/pol-cache-report.test.zsh
+PR-UNKNOWN-COUNTED	bin/vde-pol-cache-report.zsh	        _bytes "${R_BEFORE[${run}]}"; [[ -n "${REPLY}" ]] || continue	        :	tests/unit/pol-cache-report.test.zsh
+PR-LAST-IGNORED	bin/vde-pol-cache-report.zsh	    (( ${#rows} > LAST )) && rows=	    (( 0 )) && rows=	tests/unit/pol-cache-report.test.zsh
