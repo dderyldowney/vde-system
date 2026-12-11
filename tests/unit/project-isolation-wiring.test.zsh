@@ -79,7 +79,9 @@ main() {
     typeset -r RULE_FILE='.gemini/RULES/project-isolation.md'
     typeset -a RULE_FRAGS=(
         'scoped exclusively'
-        'public "VDE System" project'
+        'owner deleted the public GitHub Project board named "VDE System" on 2026-12-10'
+        'a GitHub Project with that name is not in scope'
+        'the software project of the same name'
         'private "VDE Developer Project"'
         'never read, write, list or mention any other project'
         'id, the title, the owner and the privacy'
@@ -90,15 +92,28 @@ main() {
         'sub-agent'
     )
 
+    # names_public_in_scope TEXT: some line of TEXT talks about the GitHub Project board named "VDE System" without saying it was deleted.
+    # "VDE System" is also the name of the software project, so a line counts only when it speaks of a project or board AND does not
+    # say the board was deleted AND is not about the software project. Since 2026-12-10 the only valid mention of the board is the
+    # statement that it was deleted and is not in scope; both boards listed as in scope, in any wording or order, is stale guidance.
+    names_public_in_scope() {
+        local line
+        for line in "${(@f)1}"; do
+            [[ "${line}" == *'"VDE System"'* && ( "${line}" == *[Pp]roject* || "${line}" == *board* ) \
+               && "${line}" != *deleted* && "${line}" != *software* ]] && return 0
+        done
+        return 1
+    }
+
     # read_file REL: prints the file, or sets REPLY_ERR when it is missing or not a regular file
     typeset REPLY_ERR=""
 
     expect_frags "P0 the rule file exists and states the rule" "${RULE_FILE}" "${RULE_FRAGS[@]}"
     expect_frags "P1 the security preamble (read by every sub-agent) carries the rule" .gemini/RULES/security-preamble.md \
-        'GitHub Projects' 'other project' 'project-isolation.md'
-    expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation'
-    expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation'
-    expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md'
+        'GitHub Projects' 'other project' 'project-isolation.md' 'was deleted on 2026-12-10' 'GitHub Project board' 'software project'
+    expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation' 'was deleted on 2026-12-10' 'GitHub Project board' 'software project'
+    expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation' 'was deleted on 2026-12-10' 'GitHub Project board' 'software project'
+    expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md' 'was deleted on 2026-12-10' 'GitHub Project board' 'software project'
 
     # P5-P9: the lifecycle (issue #885): where the Strike steps record work in the owner's private Project.
     expect_frags "P5 CLAUDE.md Strike steps: item at the Signet, Waiting on at the halt, Done at the merge" CLAUDE.md \
@@ -127,6 +142,30 @@ main() {
         p1="${ok%%beta*}"; p2="${bad%%beta*}"
         [[ "${p1}" == *alpha* && "${p2}" != *alpha* ]] && test_pass "P16" || test_fail "P16" "the order rule did not tell the pairs apart"
     }
+
+    # P17: no file that agents load names the public project as one that is in scope (it was deleted on 2026-12-10)
+    test_start "P17 no rule file, preamble or entry point names the public VDE System project as in scope"
+    typeset f17 text17 bad17=""
+    for f17 in "${RULE_FILE}" .gemini/RULES/security-preamble.md .gemini/instructions.md AGENTS.md CLAUDE.md; do
+        [[ -f "${ROOT}/${f17}" ]] || { bad17+="${f17} (missing) "; continue; }
+        text17="$(<"${ROOT}/${f17}")"
+        names_public_in_scope "${text17}" && bad17+="${f17} "
+    done
+    [[ -z "${bad17}" ]] && test_pass "P17" || test_fail "P17" "these files still name the public project as in scope: ${bad17}"
+    test_start "P17b control: every stale wording is found (any order, any wording), the new wording is not"
+    why17=""
+    names_public_in_scope 'scoped to the owner'"'"'s GitHub Projects for VDE (the public "VDE System" and the private "VDE Developer Project")' || why17+="[old order] "
+    names_public_in_scope 'the public "VDE System" project and the private "VDE Developer Project"' || why17+="[old project wording] "
+    names_public_in_scope 'the private "VDE Developer Project" and the public "VDE System" project are in scope' || why17+="[reversed order] "
+    names_public_in_scope 'use both: the "VDE System" board and the "VDE Developer Project"' || why17+="[no word public] "
+    names_public_in_scope $'first line is fine\nProjects in scope: "VDE System", "VDE Developer Project"' || why17+="[second line] "
+    ! names_public_in_scope 'scoped exclusively to the owner'"'"'s GitHub Project for VDE (the private "VDE Developer Project"; the public "VDE System" project was deleted on 2026-12-10 and is not in scope)' || why17+="[new wording flagged] "
+    ! names_public_in_scope 'The owner deleted the public "VDE System" project on 2026-12-10; a project with that name is not in scope.' || why17+="[rule wording flagged] "
+    ! names_public_in_scope 'no mention of the old board at all' || why17+="[no mention flagged] "
+    ! names_public_in_scope 'the "VDE System" documentation describes the Spokes' || why17+="[product mention flagged] "
+    ! names_public_in_scope 'the "VDE System" software project is unaffected by the deleted board' || why17+="[software project flagged] "
+    ! names_public_in_scope 'The VDE System software project of the same name is unaffected.' || why17+="[unquoted software mention flagged] "
+    [[ -z "${why17}" ]] && test_pass "P17b" || test_fail "P17b" "the scan got these wrong: ${why17}"
 
     # P4: the checker bites. A text that lacks a statement is reported; a complete sample is clean; the substitution really changed the text.
     test_start "P4 controls: a removed statement is reported and a complete sample is clean"
