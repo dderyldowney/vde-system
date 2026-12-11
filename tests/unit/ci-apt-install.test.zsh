@@ -113,7 +113,7 @@ typeset SCRIPT="${ROOT}/.github/scripts/ci-apt-install.py"
 typeset TAB=$'\t'
 typeset APT_OPTS_TXT="-o${TAB}Acquire::Retries=3${TAB}-o${TAB}Acquire::http::Timeout=30${TAB}-o${TAB}Acquire::https::Timeout=30${TAB}-o${TAB}DPkg::Lock::Timeout=60"
 # One shim-log line is allowed only as a wrapped update, install or dpkg call (D1, D2, D3).
-typeset LOG_RE="^timeout${TAB}-k${TAB}15${TAB}[0-9]+${TAB}(apt-get${TAB}(update|install)(${TAB}.*)?|dpkg${TAB}--configure${TAB}-a)\$"
+typeset LOG_RE="^timeout${TAB}-k${TAB}15${TAB}[0-9]+${TAB}(apt-get${TAB}(update|install)(${TAB}.*)?|dpkg${TAB}--configure${TAB}-a|tee${TAB}/[^${TAB}]*/vde-ci-ubuntu-fallback\\.sources)\$"
 typeset -a LOG_BAD=()
 mkdir -p "${SHIM}"
 
@@ -174,7 +174,35 @@ cat > "${SHIM}/dpkg" <<'EOF'
 # Fake dpkg: never the real one. Exits with FAKE_DPKG_RC (default 0); the sudo shim logs the call.
 exit "${FAKE_DPKG_RC:-0}"
 EOF
-chmod 755 "${SHIM}/sudo" "${SHIM}/apt-get" "${SHIM}/find" "${SHIM}/dpkg"
+cat > "${SHIM}/apt-cache" <<'EOF'
+#!/usr/bin/env zsh
+# Fake apt-cache (policy only, never the real one). FAKE_CANDIDATE: ok (default) | none | after-fallback (no candidate until
+# the fake tee has written the fallback source file).
+[[ "$1" == policy ]] || exit 0
+shift
+typeset mode="${FAKE_CANDIDATE:-ok}" has=0 p
+[[ -f "${FAKE_TEE_DIR:-/nonexistent}/vde-ci-ubuntu-fallback.sources" ]] && has=1
+for p in "$@"; do
+    print -r -- "${p}:"
+    print -r -- "  Installed: (none)"
+    if [[ "${mode}" == ok || ( "${mode}" == after-fallback && "${has}" == 1 ) ]]; then
+        print -r -- "  Candidate: 5.9-8ubuntu3"
+    else
+        print -r -- "  Candidate: (none)"
+    fi
+    print -r -- "  Version table:"
+done
+exit 0
+EOF
+cat > "${SHIM}/tee" <<'EOF'
+#!/usr/bin/env zsh
+# Fake tee: never the real one. Writes stdin to FAKE_TEE_DIR/<basename of the argument> and records the argument in
+# FAKE_TEE_DIR/targets.txt; the sudo shim logs the call itself.
+mkdir -p "${FAKE_TEE_DIR}"
+cat > "${FAKE_TEE_DIR}/${1:t}"
+print -r -- "$1" >> "${FAKE_TEE_DIR}/targets.txt"
+EOF
+chmod 755 "${SHIM}/sudo" "${SHIM}/apt-get" "${SHIM}/find" "${SHIM}/dpkg" "${SHIM}/apt-cache" "${SHIM}/tee"
 
 # ---------------------------------------------------------------------------------------------- run and read helpers
 typeset RUN_RC RUN_OUT RUN_ERR RUN_LOG RUN_PIDS RUN_SECS
@@ -190,12 +218,12 @@ run_apt() {
     py="${RUN_PY:-python3}"
     runpath="${RUN_PATH:-${SHIM}:/usr/local/bin:/usr/bin:/bin}"
     mkdir -p "${dir}"
-    rm -f "${dir}/counter.txt" "${dir}/pids.txt" "${dir}/apt.log"
+    rm -rf "${dir}/counter.txt" "${dir}/pids.txt" "${dir}/apt.log" "${dir}/tee"
     : > "${dir}/apt.log"
     RUN_OUT="${dir}/out.txt"; RUN_ERR="${dir}/err.txt"; RUN_LOG="${dir}/apt.log"; RUN_PIDS="${dir}/pids.txt"
     t0="$(vde_test_now)"
     timeout 40 env -i HOME="${dir}" PATH="${runpath}" \
-        FAKE_APT_LOG="${RUN_LOG}" FAKE_COUNTER="${dir}/counter.txt" FAKE_PIDS="${RUN_PIDS}" \
+        FAKE_APT_LOG="${RUN_LOG}" FAKE_COUNTER="${dir}/counter.txt" FAKE_PIDS="${RUN_PIDS}" FAKE_TEE_DIR="${dir}/tee" \
         FAKE_INSTALL_MODE="${mode}" FAKE_INSTALL_FAILS="${fails}" FAKE_FIND_RC="${findrc}" FAKE_DPKG_RC=0 \
         VDE_CI_APT_UPDATE_TIMEOUT=2 VDE_CI_APT_INSTALL_TIMEOUT=2 VDE_CI_APT_RETRY_DELAY=0 \
         VDE_CI_APT_ALLOW_LOCAL=1 \
@@ -276,6 +304,7 @@ call_kinds() {
         [[ "$l" == *"${TAB}apt-get${TAB}update"* ]] && k=update
         [[ "$l" == *"${TAB}apt-get${TAB}install"* ]] && k=install
         [[ "$l" == *"${TAB}dpkg${TAB}--configure"* ]] && k=dpkg
+        [[ "$l" == *"${TAB}tee${TAB}"* ]] && k=tee
         out+=("$k")
     done
     print -r -- "${(j:,:)out}"
@@ -1171,6 +1200,97 @@ for gv in false TRUE yes 0 "" true; do
     [[ -n "$(refused_detail "${RUN_RC}" "${RUN_LOG}" "${RUN_ERR}")" ]] && why+=("VDE_CI_APT_ALLOW_LOCAL=[${gv}] not refused: $(refused_detail "${RUN_RC}" "${RUN_LOG}" "${RUN_ERR}")")
 done
 report "G4 the guard values are exact (exit 2, nothing ran)" "${(j:; :)why}"
+
+# ---------------------------------------------------------------------------------------------- E: no install candidate
+# Seen on CI runners (the #897 and #898 runs): apt-get update exits 0 but fetched only the Microsoft repository, no Ubuntu
+# archive line at all, so the install failed with "Package 'zsh' has no installation candidate" on every attempt, while the same
+# image version (ubuntu-26.04 20261207.23.1) installed zsh fine on other runners. After a successful update the script now asks
+# `apt-cache policy` whether each package has a candidate. When one does not it logs what it can see (the source files and the
+# mirror list), adds the official Ubuntu archive as one signed source (once per run) through `sudo timeout -k 15 30 tee`, runs
+# update again and checks again; a package that still has no candidate fails the attempt with that reason.
+#   E1  no candidate until the fallback exists: the fallback is written once (one tee, between two updates), the install runs,
+#       exit 0, and the diagnostic names the source files seen.
+#   E2  the fallback content: deb822, the official archive, the distribution's three pockets, main and universe, and the
+#       distribution keyring as the only trust root; real apt parses it (apt-get update --print-uris, offline, when apt-get is present).
+#   E3  a package that has a candidate: no fallback, the calls are exactly update then install.
+#   E4  no candidate even after the fallback: exit 1, the install never runs, the fallback is written once across all attempts,
+#       and the message names the package.
+#   E5  an OS release file without a usable codename: no fallback is written, exit 1, and the message says why.
+#   E6  the test hooks (sources dir, mirror list, OS release file) are honoured only with VDE_CI_APT_ALLOW_LOCAL=1: in CI mode
+#       the fallback path is the fixed /etc/apt/sources.list.d one and the OS release is /etc/os-release.
+typeset E_OS="${SCRATCH}/E-os-release" E_SRC="${SCRATCH}/E-sources.d"
+mkdir -p "${E_SRC}"
+print -rl -- 'ID=ubuntu' 'VERSION_CODENAME=resolute' > "${E_OS}"
+print -r -- 'Types: deb' > "${E_SRC}/ubuntu.sources"
+print -r -- 'Types: deb' > "${E_SRC}/microsoft-prod.sources"
+typeset -a e_env=( "VDE_CI_APT_SOURCES_DIR=${E_SRC}" "VDE_CI_APT_OS_RELEASE=${E_OS}" "VDE_CI_APT_MIRRORS_FILE=${SCRATCH}/E-no-mirrors.txt" )
+typeset eF fallback_file
+
+test_start "E1 no candidate until the fallback exists: one fallback write between two updates, then the install, exit 0"
+eF="${SCRATCH}/E1"; why=()
+RUN_ENV=( FAKE_CANDIDATE=after-fallback "${e_env[@]}" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}, wanted 0: $(<"${RUN_ERR}")")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,tee,update,install" ]] || why+=("calls: $(call_kinds "${RUN_LOG}"), wanted update,tee,update,install")
+[[ "$(count_in "${eF}/tee/targets.txt" '*vde-ci-ubuntu-fallback.sources')" == 1 ]] || why+=("the fallback was not written exactly once")
+first_match "${RUN_OUT}" '*no install candidate*zsh*ubuntu.sources*' >/dev/null || why+=("the diagnostic does not name the package and the source files seen")
+first_match "${RUN_OUT}" '*microsoft-prod.sources*' >/dev/null || why+=("the diagnostic does not list every source file")
+report "E1 a missing candidate is repaired once and the install runs" "${(j:; :)why}"
+
+test_start "E2 the fallback source is deb822: the official archive, three pockets, main and universe, the distribution keyring only"
+why=(); fallback_file="${eF}/tee/vde-ci-ubuntu-fallback.sources"
+[[ -f "${fallback_file}" ]] || why+=("no fallback file was written")
+typeset -a want_lines=( 'Types: deb' 'URIs: http://archive.ubuntu.com/ubuntu' 'Suites: resolute resolute-updates resolute-security'
+    'Components: main universe' 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' )
+typeset wl
+for wl in "${want_lines[@]}"; do [[ "$(count_in "${fallback_file}" "${wl}")" == 1 ]] || why+=("missing exactly one line: ${wl}"); done
+if command -v apt-get >/dev/null 2>&1 && [[ -f "${fallback_file}" ]]; then
+    mkdir -p "${SCRATCH}/E2-parts" "${SCRATCH}/E2-lists"
+    cp "${fallback_file}" "${SCRATCH}/E2-parts/fallback.sources"
+    typeset targets
+    targets="$(env -i PATH=/usr/bin:/bin apt-get -o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=${SCRATCH}/E2-parts" \
+        -o "Dir::State::lists=${SCRATCH}/E2-lists" update --print-uris 2>&1)"
+    for wl in 'ubuntu/dists/resolute/InRelease' 'ubuntu/dists/resolute-updates/InRelease' 'ubuntu/dists/resolute-security/InRelease' \
+              'resolute/main/binary-amd64/Packages' 'resolute/universe/binary-amd64/Packages'; do
+        [[ "${targets}" == *"${wl}"* ]] || why+=("real apt (update --print-uris, offline) does not list ${wl}: ${targets[1,160]}")
+    done
+fi
+report "E2 the fallback source has the exact content and real apt parses it" "${(j:; :)why}"
+
+test_start "E3 a package with a candidate: no fallback, exactly update then install"
+eF="${SCRATCH}/E3"; why=()
+RUN_ENV=( "${e_env[@]}" ); run_apt "${eF}" ok 0 0 zsh jq; RUN_ENV=()
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install" ]] || why+=("calls: $(call_kinds "${RUN_LOG}")")
+[[ ! -e "${eF}/tee" ]] || why+=("a fallback was written")
+report "E3 nothing changes when every package has a candidate" "${(j:; :)why}"
+
+test_start "E4 no candidate even after the fallback: exit 1, no install, one fallback write across all attempts, the package is named"
+eF="${SCRATCH}/E4"; why=()
+RUN_ENV=( FAKE_CANDIDATE=none "${e_env[@]}" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+(( RUN_RC == 1 )) || why+=("exit ${RUN_RC}, wanted 1")
+[[ "$(count_in "${RUN_LOG}" '*apt-get*install*')" == 0 ]] || why+=("the install ran")
+[[ "$(count_in "${eF}/tee/targets.txt" '*vde-ci-ubuntu-fallback.sources')" == 1 ]] || why+=("the fallback was not written exactly once across the attempts")
+[[ "$(<"${RUN_ERR}")" == *zsh*"no installation candidate"* ]] || why+=("stderr does not name the package and the cause: $(<"${RUN_ERR}")")
+report "E4 a package that still has no candidate fails clearly and the fallback is written once" "${(j:; :)why}"
+
+test_start "E5 an OS release file without a usable codename: no fallback is written, exit 1, the reason is stated"
+why=(); typeset eos
+for eos in 'ID=ubuntu' 'VERSION_CODENAME=' 'VERSION_CODENAME=../x' 'VERSION_CODENAME=res olute' 'VERSION_CODENAME=Resolute'; do
+    eF="${SCRATCH}/E5-${eos//[^A-Za-z]/_}"
+    print -r -- "${eos}" > "${SCRATCH}/E5-os"
+    RUN_ENV=( FAKE_CANDIDATE=none "VDE_CI_APT_SOURCES_DIR=${E_SRC}" "VDE_CI_APT_OS_RELEASE=${SCRATCH}/E5-os" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+    (( RUN_RC == 1 )) || why+=("[${eos}] exit ${RUN_RC}, wanted 1")
+    [[ ! -e "${eF}/tee" ]] || why+=("[${eos}] a fallback was written")
+    [[ "$(<"${RUN_ERR}")${RUN_OUT:+$(<"${RUN_OUT}")}" == *codename* ]] || why+=("[${eos}] no message about the codename")
+done
+report "E5 a missing or unsafe codename writes nothing and says why" "${(j:; :)why}"
+
+test_start "E6 in CI mode the test hooks are ignored: the fixed fallback path and /etc/os-release are used"
+eF="${SCRATCH}/E6"; why=()
+RUN_ENV=( FAKE_CANDIDATE=after-fallback GITHUB_ACTIONS=true VDE_CI_APT_ALLOW_LOCAL=0 "${e_env[@]}" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+[[ -f "${eF}/tee/targets.txt" ]] && [[ "$(<"${eF}/tee/targets.txt")" == "/etc/apt/sources.list.d/vde-ci-ubuntu-fallback.sources" ]] \
+    || why+=("the fallback target was not the fixed path: $( [[ -f "${eF}/tee/targets.txt" ]] && <"${eF}/tee/targets.txt" || print none )")
+report "E6 the hooks need VDE_CI_APT_ALLOW_LOCAL=1" "${(j:; :)why}"
 
 # ---------------------------------------------------------------------------------------------- D1c: every shim log
 test_start "D1c every shim log of every case holds only the wrapped update, install and dpkg calls (no find, rm, clean or other call)"
