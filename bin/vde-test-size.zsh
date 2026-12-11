@@ -13,6 +13,9 @@ typeset _ZSH_PURE=${(%):-%x}
 #     sleep      the sleep command with an argument (a number, a leading-decimal number, a variable or a quoted value)
 #     network    curl, wget, nc, ncat, telnet, ssh, scp, ssh-keyscan
 #     container  docker run, create, start, exec, build, pull; docker compose ... up, create, run, start
+#     second     a duration (a name holding secs, seconds, elapsed, duration or took, or SECONDS) compared for equality with a
+#                number (== -eq != -ne), or bounded from above by a literal under one second (< <= -lt -le against 0.5): an exact
+#                second or a sub-second edge. A whole-number upper bound (< 10) and any lower bound (>= 0.9) are margins.
 # A command starts at the line start or after ; & | ( ) { a backtick or then, else, do, if, elif, while, until, !. It may
 # follow assignments (FOO=1) and wrappers (command, builtin, exec, env, time, nohup, noglob, sudo, nice, with their options)
 # and may be named by its path (/usr/bin/sleep, ./docker). A backslash-newline joins two physical lines into one command (the
@@ -128,6 +131,36 @@ _heredocs() {
     done
 }
 
+# _second_hit RAW MASKED: the line compares a duration (a name holding secs, seconds, elapsed, duration or took, or SECONDS)
+# with an exact number (== -eq != -ne), or bounds it from above by a literal under one second (< <= -lt -le against 0.5 or .5: "finished in under
+# half a second" flakes on a loaded machine, a sub-second edge). Allowed: a whole-number upper bound (< 10, a margin) and any lower
+# bound (>= 0.9 after a one second wait: a loaded machine only makes the wait longer). MASKED is the line with quoted text blanked, so the operator is found only in code; the name
+# is read from RAW at the same position (a name inside "${...}" is blanked in MASKED but is code).
+_second_hit() {
+    local raw="${(L)1}" rest="$2" left right seg op num
+    local -i off=0 pos
+    local dur='(secs|seconds|elapsed|duration|took)'
+    # the number on the right: the duration is on the left of the operator
+    while [[ "${rest}" =~ '(==|-eq|!=|-ne|<=|>=|-le|-ge|-lt|-gt|[<>])[[:space:]]*([0-9]+(\.[0-9]+)?|\.[0-9]+)' ]]; do
+        op="${match[1]}"; num="${match[2]}"; pos=$(( off + MBEGIN ))
+        left="${raw[1,pos-1]}"; seg="${left[-60,-1]}"; seg="${seg##*&&}"; seg="${seg##*\|\|}"
+        if [[ "${seg}" =~ ${dur} ]]; then
+            [[ "${op}" == (==|-eq|!=|-ne) ]] && return 0
+            [[ "${num}" =~ '^0*\.[0-9]+$' && "${op}" == (\<|\<=|-lt|-le) ]] && return 0
+        fi
+        off=$(( off + MEND )); rest="${rest[MEND+1,-1]}"
+    done
+    # the number on the left of an equality: the duration is on the right
+    rest="$2"; off=0
+    while [[ "${rest}" =~ '([0-9]+(\.[0-9]+)?)[[:space:]]*(==|-eq|!=|-ne)[[:space:]]*' ]]; do
+        pos=$(( off + MEND ))
+        right="${raw[pos+1,pos+60]}"; right="${right%%&&*}"; right="${right%%\|\|*}"; right="${right%%[;)\]]*}"
+        [[ "${right}" =~ ${dur} ]] && return 0
+        off=$(( off + MEND )); rest="${rest[MEND+1,-1]}"
+    done
+    return 1
+}
+
 # _scan: counts the logical lines of each unit suite per kind into HITS[suite:kind] and the first line numbers into FIRST.
 # A backslash-newline joins two physical lines into one command (the first physical line is reported). The text of quoted
 # strings is masked, a heredoc body (a script written into a fixture) is not scanned, and a line may count for several kinds.
@@ -160,13 +193,14 @@ _scan() {
             while [[ "${cur}" =~ '(^|[^\\])(\\\\)*\\$' ]] && (( n < total )); do
                 n+=1; cur="${cur%\\} ${lines[n]}"
             done
-            [[ "${cur}" == *(sleep|curl|wget|nc|ncat|telnet|ssh|scp|docker|'<<')* ]] || continue
+            [[ "${cur}" == *(sleep|curl|wget|nc|ncat|telnet|ssh|scp|docker|'<<')* || "${(L)cur}" == *(secs|seconds|elapsed|duration|took)* ]] || continue
             _mask "${cur}"; masked="${REPLY}"
             _heredocs "${cur}" "${masked}"
-            for kind in sleep network container; do
+            for kind in sleep network container second; do
                 case "${kind}" in
                     sleep)     [[ "${masked}" =~ "${b}${asg}${wr}${pathp}sleep[[:space:]]+${sa}" ]] || continue ;;
                     network)   [[ "${masked}" =~ "${b}${asg}${wr}${pathp}(curl|wget|nc|ncat|telnet|ssh|scp|ssh-keyscan)[[:space:]]" ]] || continue ;;
+                    second)    _second_hit "${cur}" "${masked}" || continue ;;
                     container) [[ "${masked}" =~ "${b}${asg}${wr}${pathp}docker[[:space:]]+(run|create|start|exec|build|pull)([[:space:]]|\$)" \
                                   || "${masked}" =~ "${b}${asg}${wr}${pathp}docker[[:space:]]+compose[[:space:]]+(.*[[:space:]])?(up|create|run|start)([[:space:]]|\$)" ]] || continue ;;
                 esac
@@ -191,7 +225,7 @@ _load_list() {
         if (( ${#w} < 7 )); then ERRORS+=("${name:-?}: an entry needs <suite> <kind> <max lines> <owner> <#issue> <expiry YYYY-MM-DD> <reason>"); continue; fi
         if [[ "${name}" == */* || "${name}" != *.test.zsh ]]; then ERRORS+=("${name}: the name must be a *.test.zsh file name without a path"); continue; fi
         if [[ ! -f "${ROOT}/tests/unit/${name}" ]]; then ERRORS+=("${name}: no such suite under tests/unit (stale entry: delete it)"); continue; fi
-        if [[ "${kind}" != (container|network|sleep) ]]; then ERRORS+=("${name}: the kind must be container, network or sleep (got '${kind}')"); continue; fi
+        if [[ "${kind}" != (container|network|sleep|second) ]]; then ERRORS+=("${name}: the kind must be container, network, sleep or second (got '${kind}')"); continue; fi
         if (( ${+MAX[${key}]} )); then ERRORS+=("${name}: duplicate entry for ${kind}"); continue; fi
         if [[ "${capn}" != <-> ]] || (( 10#${capn} < 1 )); then ERRORS+=("${name}: the maximum must be a whole number of lines above zero (got '${capn}')"); continue; fi
         capn="$(( 10#${capn} ))"
