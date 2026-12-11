@@ -117,11 +117,11 @@ All [CHECKED] against the "Which layer enforces which rule" table and the files:
 | Rule | State | Issue (state) |
 |---|---|---|
 | Unit suite must not start a container, use the network, or sleep | Not enforced. Two known exceptions: `vde-agent-sock.test.zsh`, `spine-git-env-isolation.test.zsh` (testing.md line 33) | #778 (open again, released 2026-12-09) |
-| Time budgets (`UNIT_SUITE_BUDGET_SECONDS=150`, `FULL_TIER_BUDGET_SECONDS=1500`) | Reported in the CI summary but not enforced as a failure (testing.md line 81) | #779 (open again, released 2026-12-09) |
+| Time budgets (`UNIT_SUITE_BUDGET_SECONDS=150`, `FULL_TIER_BUDGET_SECONDS=1500`) | Enforced: an unjustified suite over 150 s fails the run (#889) and a full tier over 1500 s fails the push gate (#892); implemented, #779 closed 2026-12-11 |
 | 4-space indentation | `shfmt` is installed in the lint job and never run | #777 (open) |
 | Audit findings as SARIF 2.1.0 | No `sarif` anywhere in `.github/workflows/` | #784 (open) |
 | Pinned test environment | Actions pinned by tag, not commit SHA | #780 (open) |
-| Repeat-flake detection on CI | History file does not persist on a fresh checkout, so only the current run counts (testing.md: "a later step") | #779 (open again); flake tooling: #880 (open) |
+| Repeat-flake detection on CI | Implemented: the history is carried between CI runs in two cache scopes (#900), so a repeat flake is counted on CI; #779 closed 2026-12-11; flake tooling: #880 (open) |
 | shellcheck | Referenced only in Makefile install hints, not run in CI | none |
 | A mutation score may not drop; every suite declares its mutants | Planned (testing.md line 108) | #879 phases 5 and 6 (open) |
 
@@ -298,7 +298,7 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 | TS-07 | Waiting | #881 (related) | not released |
 | TS-08 | Open | #879 phases 3 to 8 | the next #879 work, when the owner says so |
 | TS-09 | Waiting | #881 | not released |
-| TS-10 | In progress | #778, #779 | released 2026-12-09; step 1 (unit suite budget enforcement with the exceptions list, #779) merged in #889; step 2a (full-tier budget in the pre-push gate, #779) merged in #892; step 3 (the two slow suites made fast, their budget-list entries deleted) merged in #894: the fixture repositories copy 115 files, not the whole tree (CI: shibboleth-check 212.8 s to 25.4 s, git-fixture-isolation 397 to 538 s to 119.3 s); step 2b (the size and determinism checker, #778) merged in #893; the audit-run trim in shibboleth-check merged in #898 (11 end-to-end audit runs reduced to 8, same defects caught; CI git-fixture-isolation 124.4 s to 100.7 s); step 4 (the CI run history, #779) merged in #900 and #779 closed 2026-12-11: carried in two cache scopes (base and own), merged and bound by `bin/vde-test-history.zsh` (4 MiB, 7000 lines), size-checked at 5 MiB, only finished runs persisted, this run's lines uploaded, CI concurrency added; step 5 (#778 item 8, the exact-second and sub-second upper-bound kind of the size checker) in review as PR #902; the state-file refresh in progress; #778 stays open for items 9 and 10 |
+| TS-10 | In progress | #778, #779 | released 2026-12-09; step 1 (unit suite budget enforcement with the exceptions list, #779) merged in #889; step 2a (full-tier budget in the pre-push gate, #779) merged in #892; step 3 (the two slow suites made fast, their budget-list entries deleted) merged in #894: the fixture repositories copy 115 files, not the whole tree (CI: shibboleth-check 212.8 s to 25.4 s, git-fixture-isolation 397 to 538 s to 119.3 s); step 2b (the size and determinism checker, #778) merged in #893; the audit-run trim in shibboleth-check merged in #898 (11 end-to-end audit runs reduced to 8, same defects caught; CI git-fixture-isolation 124.4 s to 100.7 s); step 4 (the CI run history, #779) merged in #900 and #779 closed 2026-12-11: carried in two cache scopes (base and own), merged and bound by `bin/vde-test-history.zsh` (4 MiB, 7000 lines), size-checked at 5 MiB, only finished runs persisted, this run's lines uploaded, CI concurrency added; step 5 (#778 item 8, the exact-second and sub-second upper-bound kind of the size checker) in review as PR #902; the state-file refresh done in PR #903; #778 stays open for items 9 and 10 |
 | TS-11 | Waiting | none | owner approval to open an issue; not released |
 | TS-12 | Waiting | none | owner approval to open an issue; not released |
 | TS-13 | Waiting | none | owner approval to open an issue; not released |
@@ -313,8 +313,8 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 ## 7. Suggested order
 
 1. PR #883 and PR #884 are merged (`be0cfa70`, `f7c1a957`). A pull request that changes this board refreshes it in the same pull request, immediately before it merges, and again after a parallel pull request merges (rule 12).
-2. **Released by the owner (2026-12-09): TS-10, that is #778 and #779.** Start them in the order given under TS-10.
-3. The standing instruction remains: work only on #879 until it is complete, except TS-10 (#778, #779), which the owner released and which therefore may start now. Everything marked Waiting stays there until the owner releases it. The order the owner is expected to use, when releasing: Wave 1 (TS-01 and TS-02 first, because they make the existing targets honest, then TS-03, TS-04, TS-05), TS-07 (the gap matrix, read-only, unblocks scoping) in parallel with Wave 1, TS-19 and TS-20 early in Wave 2, then Wave 2 and Wave 3 (TS-08 and TS-12 benefit most from TS-07), TS-18 whenever a person has repository admin access, and TS-22 last: this file and its pointers are removed.
+2. **Released by the owner (2026-12-09): TS-10, that is #778 and #779.** #779 is closed (2026-12-11); the rest of #778 follows the order given under TS-10.
+3. The standing instruction remains: work only on #879 until it is complete, except TS-10 (#778; #779 is closed), which the owner released and which therefore may start now. Everything marked Waiting stays there until the owner releases it. The order the owner is expected to use, when releasing: Wave 1 (TS-01 and TS-02 first, because they make the existing targets honest, then TS-03, TS-04, TS-05), TS-07 (the gap matrix, read-only, unblocks scoping) in parallel with Wave 1, TS-19 and TS-20 early in Wave 2, then Wave 2 and Wave 3 (TS-08 and TS-12 benefit most from TS-07), TS-18 whenever a person has repository admin access, and TS-22 last: this file and its pointers are removed.
 
 ## 8. Definition of done for "full and professional"
 
