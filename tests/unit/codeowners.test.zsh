@@ -108,11 +108,12 @@ main() {
     # the libraries it and the audit load, the checks, the lists, the policy documents, the CI workflows, the tests that guard the
     # guards, and this file). A rule removed or narrowed for any of them fails here.
     local -a need=( lib/vde-gate-commits lib/vde-gate-history lib/vde-junit-timing lib/vde-security-dir lib/vde-shibboleth lib/vde-test-env
-        bin/vde-enforce-uap.zsh bin/vde-test-budget.zsh bin/vde-test-size.zsh tests/run-sovereign-tests.zsh
+        bin/vde-enforce-uap.zsh bin/vde-test-budget.zsh bin/vde-test-size.zsh bin/vde-test-history.zsh tests/run-sovereign-tests.zsh
         tests/unit-budget-exceptions.txt tests/unit-size-exceptions.txt tests/flaky-quarantine.txt tests/ci-unit-exclusions.txt
         tests/serial-unit-suites.txt tests/test-policy.conf docs/governance/shibboleth-baseline.txt docs/development/testing.md
         AGENTS.md CLAUDE.md .gemini/instructions.md .github/PULL_REQUEST_TEMPLATE.md .github/CODEOWNERS
-        tests/unit/codeowners.test.zsh tests/unit/test-size.test.zsh tests/unit/test-budget.test.zsh )
+        tests/unit/codeowners.test.zsh tests/unit/test-size.test.zsh tests/unit/test-budget.test.zsh
+        tests/unit/test-history-script.test.zsh tests/unit/ci-run-history.test.zsh )
     local d
     for d in githooks .github/workflows .gemini/RULES docs/governance tests/mutations; do
         need+=( ${(0)"$(cd "${REPO}" && git ls-files -z -- "${d}")"} )

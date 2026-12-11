@@ -16,12 +16,15 @@
 /bin/vde-enforce-uap.zsh             @dderyldowney
 /bin/vde-test-budget.zsh             @dderyldowney
 /bin/vde-test-size.zsh               @dderyldowney
+/bin/vde-test-history.zsh            @dderyldowney
 /tests/run-sovereign-tests.zsh       @dderyldowney
 
 # The tests and mutation catalogues that guard the guards (weakening one weakens the check it judges)
 /tests/unit/codeowners.test.zsh      @dderyldowney
 /tests/unit/test-size.test.zsh       @dderyldowney
 /tests/unit/test-budget.test.zsh     @dderyldowney
+/tests/unit/test-history-script.test.zsh @dderyldowney
+/tests/unit/ci-run-history.test.zsh   @dderyldowney
 /tests/mutations/                    @dderyldowney
 
 # Exception, quarantine and exclusion lists, and the policy numbers
