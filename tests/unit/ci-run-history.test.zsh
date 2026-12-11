@@ -16,40 +16,39 @@ test_start() { print -r -- "${YELLOW}[TEST]${RESET} $1"; }
 test_pass()  { print -r -- "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
 test_fail()  { print -r -- "${RED}[FAIL]${RESET} $1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
 
-# Wiring test for the CI test run history (Signet #779, TS-10 step 4). The runner appends one JSON line per suite to a history
-# file; a CI checkout is fresh, so before this the history of every CI run was lost with the job, and the repeat-flake rule and
-# the report had only the current run on CI. The Sovereign Tests job now:
-#   - points the runner at one history file under the runner temp directory (VDE_TEST_HISTORY_FILE, set on the step: the runner
-#     context is not allowed at job level),
-#   - restores it from the newest cache saved under the key prefix test-history- (a cache saved on the default branch is readable
-#     by every pull request; a pull request's own cache is visible only to itself) BEFORE the runner step,
-#   - saves it again and uploads it as a workflow artifact AFTER the runner step, even when the run failed (if: always()), so a
-#     failing run's lines are kept too (the artifact is the durable per-run record, the cache is the carry-forward),
-#   - prints the history report into the job summary, guarded by the file existing.
+# Wiring test for the CI test run history (Signet #779, TS-10 step 4). The runner appends one JSON line per suite to a history file;
+# a CI checkout is fresh, so the Sovereign Tests job carries the file between runs. All that is done to the file is done by
+# bin/vde-test-history.zsh (tested by tests/unit/test-history-script.test.zsh); this test pins how the workflow uses it. The
+# workflow is read as text; the job block is the text from "  sovereign-tests:" to the next job key.
 #
-# Cases (the workflow is read as text; the job block is the text from "  sovereign-tests:" to the next job key):
-#   H1  the runner step sets VDE_TEST_HISTORY_FILE to ${{ runner.temp }}/vde-test-history.jsonl.
-#   H2  a restore step comes before the runner step: actions/cache/restore, the same path, a key that ends in the run id and
-#       attempt, and a restore-keys prefix test-history-.
-#   H3  a save step after the runner step: actions/cache/save, if: always(), the same path, a key with the run id and attempt.
-#   H4  an upload step after the runner step: actions/upload-artifact, if: always(), the same path, if-no-files-found: ignore,
-#       an explicit retention-days.
-#   H5  a report step after the runner step: if: always(), runs bin/vde-test-report.zsh --file on the same file, appends to
-#       GITHUB_STEP_SUMMARY, and only when the file exists and is not empty.
-#   H6  every new action is pinned to a full 40-character commit SHA with its release in a trailing comment (a tag or a branch can be
-#       repointed by the action's owner; Dependabot reads the comment and keeps the SHA current).
-#   H9  a trim step between the restore and the runner keeps the last 7000 lines (about 60 runs) so the carried file cannot grow without
-#       bound, and records the line count before the run in GITHUB_ENV.
-#   H10 an extract step after the runner (if: always()) writes only this run's lines (those after the recorded count) to
-#       vde-test-history-this-run.jsonl, which is what the artifact uploads (H4), so the artifact does not repeat the whole history.
-#   H11 a size check after the runner (if: always(), id history-size) measures the file with wc -c against 5 MiB and fails the job loudly
-#       when it is bigger; the save and upload steps run only when it succeeded (always() and its outcome), so an oversized file is
-#       never carried forward. The trim (H9) also bounds the carried file by bytes (4 MiB) and drops lines over 600 characters.
-#   H7  the job keeps its read-only permissions (contents, checks, pull-requests, issues: read) and no job-level env.
-#   H8  controls: each rule reports a fixture workflow that breaks it (each fixture must differ from the real text), and the
-#       real text is clean.
+#   H1  the runner step has the id sovereign-runner and sets VDE_TEST_HISTORY_FILE to one file under the runner temp directory.
+#   H2  two restore steps come before the runner step, each actions/cache/restore with continue-on-error: the BASE history
+#       (restore-keys prefix test-history-base-, saved only by default-branch runs, so every pull request sees newer base runs)
+#       and the run's OWN scope (prefix test-history-pr-).
+#   H9  a build step merges the two (bin/vde-test-history.zsh merge, which also bounds), warns and starts empty when it fails, and
+#       records the line count before the run in GITHUB_ENV.
+#   H10 an extract step after the runner writes only this run's lines (bin/vde-test-history.zsh since), and does nothing when the
+#       line count was never recorded; it runs only when the runner finished (success or failure), never for a cancelled or
+#       skipped runner, so an interrupted run's partial lines are never persisted.
+#   H15 after the runner the newest base history is restored again and merged with the file (bin/vde-test-history.zsh merge), so
+#       runs that overlapped, and base runs newer than the restore, are not lost.
+#   H11 the size check (id history-size, if: always() and the runner finished) runs bin/vde-test-history.zsh check, has no
+#       continue-on-error, and sets the output persist=true only after the check passed.
+#   H3  the save step runs only when persist is true (always(), so also when the tests failed), with continue-on-error, under a key
+#       test-history-base-... on the default branch and test-history-pr-... elsewhere.
+#   H4  the upload step runs only when persist is true, with continue-on-error, sends only this run's lines, ignores a missing
+#       file and sets retention-days.
+#   H5  the report step (if: always()) captures bin/vde-test-report.zsh output first, with errexit, so a failing report fails it.
+#   H6  every new action is pinned to a full 40-character commit SHA with its release in a trailing comment.
+#   H7  the job keeps its read-only permissions and has no job-level env.
+#   H12 no line of the history steps, comments included, is longer than the 120 characters .editorconfig allows.
+#   H14 the workflow has a top-level concurrency: pull request runs of one pull request cancel the superseded run; every other run
+#       has its own group (the run id) and is never cancelled or queued behind another, so no commit's CI is skipped.
+#   H8  controls: each rule reports a fixture that breaks it (each fixture must differ from the real text).
 
-typeset -g ROOT="" WF=".github/workflows/vde-ci.yml" HIST='${{ runner.temp }}/vde-test-history.jsonl' THIS='${{ runner.temp }}/vde-test-history-this-run.jsonl'
+typeset -g ROOT="" WF=".github/workflows/vde-ci.yml" HIST='${{ runner.temp }}/vde-test-history.jsonl'
+typeset -g THIS='${{ runner.temp }}/vde-test-history-this-run.jsonl' TOOL='bin/vde-test-history.zsh'
+typeset -g FIN="contains(fromJSON('[\"success\",\"failure\"]'), steps.sovereign-runner.outcome)"
 
 # job_block TEXT: the sovereign-tests job (from its key to the next job key at the same indent)
 job_block() {
@@ -84,107 +83,129 @@ line_of() {
 
 # check_workflow TEXT: prints one problem per line, nothing when the workflow is sound
 check_workflow() {
-    local text="$1" job restore trim extract sizechk runner save upload report n_restore n_trim n_extract n_sizechk n_runner n_save n_upload n_report
+    local text="$1" job nm name a l12 over12=""
+    local -A blk=() pos=()
+    local -a names=( 'Restore test run history (base)' 'Restore test run history (own)' 'Build test run history'
+        'Run Sovereign Test Runner' 'Extract this run test history' 'Restore base test run history again'
+        'Merge test run history' 'Check test run history size' 'Save test run history' 'Upload test run history'
+        'Test run history report' )
     job="$(job_block "${text}")"
     [[ -n "${job}" ]] || { print -r -- "H0 the sovereign-tests job was not found"; return 0; }
-    runner="$(step_block "${job}" 'Run Sovereign Test Runner')"
-    restore="$(step_block "${job}" 'Restore test run history')"
-    trim="$(step_block "${job}" 'Trim test run history')"
-    extract="$(step_block "${job}" 'Extract this run test history')"
-    sizechk="$(step_block "${job}" 'Check test run history size')"
-    save="$(step_block "${job}" 'Save test run history')"
-    upload="$(step_block "${job}" 'Upload test run history')"
-    report="$(step_block "${job}" 'Test run history report')"
-    n_trim="$(line_of "${job}" 'Trim test run history')"; n_extract="$(line_of "${job}" 'Extract this run test history')"; n_sizechk="$(line_of "${job}" 'Check test run history size')"
-    n_restore="$(line_of "${job}" 'Restore test run history')"; n_runner="$(line_of "${job}" 'Run Sovereign Test Runner')"
-    n_save="$(line_of "${job}" 'Save test run history')"; n_upload="$(line_of "${job}" 'Upload test run history')"
-    n_report="$(line_of "${job}" 'Test run history report')"
+    for name in "${names[@]}"; do blk[${name}]="$(step_block "${job}" "${name}")"; pos[${name}]="$(line_of "${job}" "${name}")"; done
+    local runner="${blk[Run Sovereign Test Runner]}" rb="${blk[Restore test run history (base)]}" ro="${blk[Restore test run history (own)]}"
+    local build="${blk[Build test run history]}" extract="${blk[Extract this run test history]}" again="${blk[Restore base test run history again]}"
+    local merge="${blk[Merge test run history]}" sizechk="${blk[Check test run history size]}" save="${blk[Save test run history]}"
+    local upload="${blk[Upload test run history]}" report="${blk[Test run history report]}"
+    local -i n_runner=${pos[Run Sovereign Test Runner]}
 
+    [[ "${runner}" == *'id: sovereign-runner'* ]] || print -r -- "H1 the runner step has no id sovereign-runner"
     [[ "${runner}" == *"VDE_TEST_HISTORY_FILE: ${HIST}"* ]] || print -r -- "H1 the runner step does not set VDE_TEST_HISTORY_FILE to ${HIST}"
 
-    [[ -n "${restore}" ]] || print -r -- "H2 there is no Restore test run history step"
-    if [[ -n "${restore}" ]]; then
-        (( n_restore < n_runner )) || print -r -- "H2 the restore step is not before the runner step"
-        [[ "${restore}" == *'uses: actions/cache/restore@'* ]] || print -r -- "H2 the restore step does not use actions/cache/restore"
-        [[ "${restore}" == *"path: ${HIST}"* ]] || print -r -- "H2 the restore step path is not the history file"
-        [[ "${restore}" == *'key: test-history-${{ github.run_id }}-${{ github.run_attempt }}'* ]] || print -r -- "H2 the restore key is not test-history-<run id>-<attempt>"
-        [[ "${restore}" == *'restore-keys:'* && "${restore}" == *$'\n            test-history-'* ]] || print -r -- "H2 the restore step has no test-history- restore-keys prefix"
-    fi
+    local scope prefix body
+    for scope in base own; do
+        if [[ ${scope} == base ]]; then body="${rb}"; prefix='test-history-base-'; name='Restore test run history (base)'
+        else body="${ro}"; prefix='test-history-pr-'; name='Restore test run history (own)'; fi
+        [[ -n "${body}" ]] || { print -r -- "H2 there is no '${name}' step"; continue; }
+        (( pos[${name}] < n_runner )) || print -r -- "H2 the ${scope} restore is not before the runner step"
+        [[ "${body}" == *'uses: actions/cache/restore@'* ]] || print -r -- "H2 the ${scope} restore does not use actions/cache/restore"
+        [[ "${body}" == *'continue-on-error: true'* ]] || print -r -- "H13 the ${scope} restore may fail the job on a cache outage (continue-on-error: true)"
+        [[ "${body}" == *'restore-keys: |'$'\n'"            ${prefix}"* ]] || print -r -- "H2 the ${scope} restore has no ${prefix} restore-keys prefix"
+        [[ "${body}" == *"path: \${{ runner.temp }}/vde-history-${scope}.jsonl"* ]] || print -r -- "H2 the ${scope} restore path is not vde-history-${scope}.jsonl"
+    done
 
-    [[ -n "${trim}" ]] || print -r -- "H9 there is no Trim test run history step"
-    if [[ -n "${trim}" ]]; then
-        (( n_trim > n_restore && n_trim < n_runner )) || print -r -- "H9 the trim step is not between the restore step and the runner step"
-        [[ "${trim}" == *'tail -n 7000 '* ]] || print -r -- "H9 the trim step does not keep the last 7000 lines"
-        [[ "${trim}" == *'cap=4194304 '* && "${trim}" == *'tail -c "${cap}"'* ]] || print -r -- "H9 the trim step does not bound the carried file to 4 MiB by bytes"
-        [[ "${trim}" == *'maxline=600'* && "${trim}" == *'${#line} <= maxline'* ]] || print -r -- "H9 the trim step does not drop lines longer than 600 characters"
-        [[ "${trim}" == *VDE_HISTORY_LINES_BEFORE*GITHUB_ENV* ]] || print -r -- "H9 the trim step does not record the line count in GITHUB_ENV"
-        [[ "${trim}" == *'[[ -s '* ]] || print -r -- "H9 the trim step is not guarded by the file existing and not being empty"
+    [[ -n "${build}" ]] || print -r -- "H9 there is no Build test run history step"
+    if [[ -n "${build}" ]]; then
+        (( pos[Build test run history] < n_runner && pos[Build test run history] > pos[Restore test run history (own)] )) || print -r -- "H9 the build step is not between the restores and the runner"
+        [[ "${build}" == *"${TOOL} merge"* ]] || print -r -- "H9 the build step does not run ${TOOL} merge"
+        [[ "${build}" == *'::warning::'* ]] || print -r -- "H9 the build step does not warn (and start empty) when the merge fails"
+        [[ "${build}" == *VDE_HISTORY_LINES_BEFORE*GITHUB_ENV* ]] || print -r -- "H9 the build step does not record the line count in GITHUB_ENV"
     fi
 
     [[ -n "${extract}" ]] || print -r -- "H10 there is no Extract this run test history step"
     if [[ -n "${extract}" ]]; then
-        (( n_extract > n_runner )) || print -r -- "H10 the extract step is not after the runner step"
-        [[ "${extract}" == *'if: always()'* ]] || print -r -- "H10 the extract step does not run when the tests failed (if: always())"
-        [[ "${extract}" == *'tail -n +'*VDE_HISTORY_LINES_BEFORE* ]] || print -r -- "H10 the extract step does not keep only the lines after the recorded count"
+        (( pos[Extract this run test history] > n_runner )) || print -r -- "H10 the extract step is not after the runner step"
+        [[ "${extract}" == *"if: always() && ${FIN}"* ]] || print -r -- "H10 the extract step does not run only when the runner finished (success or failure)"
+        [[ "${extract}" == *'[[ -n "${VDE_HISTORY_LINES_BEFORE:-}"'* ]] || print -r -- "H10 the extract step does not skip when the line count was never recorded"
+        [[ "${extract}" == *"${TOOL} since"*VDE_HISTORY_LINES_BEFORE* ]] || print -r -- "H10 the extract step does not run ${TOOL} since with the recorded count"
         [[ "${extract}" == *"${THIS}"* ]] || print -r -- "H10 the extract step does not write ${THIS}"
+    fi
+
+    [[ -n "${again}" && -n "${merge}" ]] || print -r -- "H15 the base history is not restored again and merged after the runner"
+    if [[ -n "${again}" && -n "${merge}" ]]; then
+        (( pos[Restore base test run history again] > n_runner && pos[Merge test run history] > pos[Restore base test run history again] )) || print -r -- "H15 the second restore and the merge are not after the runner, in that order"
+        [[ "${again}" == *'uses: actions/cache/restore@'* && "${again}" == *'continue-on-error: true'* ]] || print -r -- "H15 the second restore is not a continue-on-error actions/cache/restore"
+        [[ "${again}" == *'restore-keys: |'$'\n''            test-history-base-'* ]] || print -r -- "H15 the second restore has no test-history-base- prefix"
+        [[ "${merge}" == *"${TOOL} merge"*vde-history-base-latest.jsonl* ]] || print -r -- "H15 the merge does not combine the newest base history with the file"
+        [[ "${merge}" == *"if: always() && ${FIN}"* && "${again}" == *"if: always() && ${FIN}"* ]] || print -r -- "H15 the second restore and the merge do not run only when the runner finished"
     fi
 
     [[ -n "${sizechk}" ]] || print -r -- "H11 there is no Check test run history size step"
     if [[ -n "${sizechk}" ]]; then
-        (( n_sizechk > n_runner && n_sizechk < n_save )) || print -r -- "H11 the size check is not between the runner step and the save step"
-        [[ "${sizechk}" == *'id: history-size'* ]] || print -r -- "H11 the size check has no id history-size (the save and upload steps depend on its outcome)"
-        [[ "${sizechk}" == *'if: always()'* ]] || print -r -- "H11 the size check does not run when the tests failed (if: always())"
-        [[ "${sizechk}" == *'cap=5242880'$'\n'* && "${sizechk}" == *'wc -c'* ]] || print -r -- "H11 the size check does not measure the file against 5 MiB"
-        [[ "${sizechk}" == *'exit 1'* ]] || print -r -- "H11 the size check does not fail the job when the file is too big"
+        (( pos[Check test run history size] > pos[Merge test run history] && pos[Check test run history size] < pos[Save test run history] )) || print -r -- "H11 the size check is not between the merge and the save step"
+        [[ "${sizechk}" == *'id: history-size'* ]] || print -r -- "H11 the size check has no id history-size"
+        [[ "${sizechk}" == *"if: always() && ${FIN}"* ]] || print -r -- "H11 the size check does not run only when the runner finished"
+        [[ "${sizechk}" == *"${TOOL} check"* ]] || print -r -- "H11 the size check does not run ${TOOL} check"
+        [[ "${sizechk}" == *'scope=base'* && "${sizechk}" == *'scope=pr'* && "${sizechk}" == *default_branch* ]] || print -r -- "H11 the size check does not set the cache scope output (base on the default branch, pr elsewhere)"
+        [[ "${sizechk}" == *'setopt errexit pipefail'* && "${sizechk}" == *'persist=true'*GITHUB_OUTPUT* ]] || print -r -- "H11 the size check does not set persist=true only after the check passed (errexit, then the output)"
+        [[ "${sizechk}" != *'continue-on-error'* ]] || print -r -- "H11 the size check must be able to fail the job (no continue-on-error)"
     fi
 
+    local cond="if: always() && steps.history-size.outputs.persist == 'true'"
     [[ -n "${save}" ]] || print -r -- "H3 there is no Save test run history step"
     if [[ -n "${save}" ]]; then
-        (( n_save > n_runner )) || print -r -- "H3 the save step is not after the runner step"
+        (( pos[Save test run history] > pos[Check test run history size] )) || print -r -- "H3 the save step is not after the size check"
         [[ "${save}" == *'uses: actions/cache/save@'* ]] || print -r -- "H3 the save step does not use actions/cache/save"
-        [[ "${save}" == *"if: always() && steps.history-size.outcome == 'success'"* ]] || print -r -- "H3 the save step must run when the tests failed but not when the size check failed (if: always() && steps.history-size.outcome == 'success')"
+        [[ "${save}" == *"${cond}"* ]] || print -r -- "H3 the save step does not run only when persist is true (${cond})"
+        [[ "${save}" == *'continue-on-error: true'* ]] || print -r -- "H13 the save step may fail the job on a cache outage (continue-on-error: true)"
         [[ "${save}" == *"path: ${HIST}"* ]] || print -r -- "H3 the save step path is not the history file"
-        [[ "${save}" == *'key: test-history-${{ github.run_id }}-${{ github.run_attempt }}'* ]] || print -r -- "H3 the save key is not test-history-<run id>-<attempt>"
+        [[ "${save}" == *'key: test-history-${{ steps.history-size.outputs.scope }}-${{ github.run_id }}-'* ]] || print -r -- "H3 the save key does not use the scope output (base on the default branch, pr elsewhere)"
     fi
 
     [[ -n "${upload}" ]] || print -r -- "H4 there is no Upload test run history step"
     if [[ -n "${upload}" ]]; then
-        (( n_upload > n_runner )) || print -r -- "H4 the upload step is not after the runner step"
         [[ "${upload}" == *'uses: actions/upload-artifact@'* ]] || print -r -- "H4 the upload step does not use actions/upload-artifact"
-        [[ "${upload}" == *"if: always() && steps.history-size.outcome == 'success'"* ]] || print -r -- "H4 the upload step must run when the tests failed but not when the size check failed (if: always() && steps.history-size.outcome == 'success')"
-        [[ "${upload}" == *"path: ${THIS}"* ]] || print -r -- "H4 the upload path is not this run's lines (${THIS}), the cumulative file would be stored again every run"
+        [[ "${upload}" == *"${cond}"* ]] || print -r -- "H4 the upload step does not run only when persist is true (${cond})"
+        [[ "${upload}" == *'continue-on-error: true'* ]] || print -r -- "H13 the upload step may fail the job on an artifact outage (continue-on-error: true)"
+        [[ "${upload}" == *"path: ${THIS}"* ]] || print -r -- "H4 the upload path is not this run's lines (${THIS})"
         [[ "${upload}" == *'if-no-files-found: ignore'* ]] || print -r -- "H4 the upload does not ignore a missing file"
         [[ "${upload}" =~ 'retention-days: [0-9]+' ]] || print -r -- "H4 the upload has no explicit retention-days"
     fi
 
     [[ -n "${report}" ]] || print -r -- "H5 there is no Test run history report step"
     if [[ -n "${report}" ]]; then
-        (( n_report > n_runner )) || print -r -- "H5 the report step is not after the runner step"
+        (( pos[Test run history report] > n_runner )) || print -r -- "H5 the report step is not after the runner step"
         [[ "${report}" == *'if: always()'* ]] || print -r -- "H5 the report step does not run when the tests failed (if: always())"
-        [[ "${report}" == *'bin/vde-test-report.zsh --file'* ]] || print -r -- "H5 the report step does not run bin/vde-test-report.zsh --file"
-        [[ "${report}" == *GITHUB_STEP_SUMMARY* ]] || print -r -- "H5 the report is not appended to the job summary"
+        [[ "${report}" == *'bin/vde-test-report.zsh --file'* && "${report}" == *GITHUB_STEP_SUMMARY* ]] || print -r -- "H5 the report is not produced by bin/vde-test-report.zsh --file and appended to the job summary"
         [[ "${report}" == *'[[ -s '* ]] || print -r -- "H5 the report step is not guarded by the file existing and not being empty"
+        [[ "${report}" == *'setopt errexit pipefail'* && "${report}" == *'report="$(bin/vde-test-report.zsh --file'* ]] || print -r -- "H5 the report step hides a failing report (it must capture the report first, with errexit)"
     fi
 
-    local a
-    for a in "${(@f)$(print -r -- "${restore}${save}${upload}" | grep -E '^ +uses:')}"; do
+    for a in "${(@f)$(print -r -- "${rb}${ro}${again}${save}${upload}" | grep -E '^ +uses:')}"; do
         [[ -z "${a}" ]] && continue
         [[ "${a}" =~ '@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$' ]] || print -r -- "H6 an action is not pinned to a full commit SHA with its release in a comment: ${a}"
     done
 
     [[ "${job}" == *$'      contents: read\n      checks: read\n      pull-requests: read\n      issues: read'* ]] || print -r -- "H7 the job lost its read-only permissions"
     [[ "${job}" != *$'\n    env:'* ]] || print -r -- "H7 the job has a job-level env (the runner context is not allowed there)"
+
+    for nm in "${names[@]}"; do
+        [[ "${nm}" == 'Run Sovereign Test Runner' ]] && continue   # its block ends with comments that are not part of this change
+        for l12 in "${(@f)blk[${nm}]}"; do
+            [[ "${l12}" == '  # '* ]] && break   # the banner comment of the next job, not part of this step
+            (( ${#l12} <= 120 )) || over12+="[${l12[1,40]}...] "
+        done
+    done
+    [[ -z "${over12}" ]] || print -r -- "H12 lines over the 120 character limit of .editorconfig: ${over12}"
+
+    [[ "${text}" == *$'\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n'* ]] || print -r -- "H14 no top-level concurrency group (pull request number, else the run id)"
+    [[ "${text}" == *$'\n  cancel-in-progress: ${{ github.event_name == \'pull_request\' }}\n'* ]] || print -r -- "H14 cancel-in-progress is not limited to pull request runs"
 }
 
-# drop_always_after TEXT NAME: TEXT without the "if: always()" line of the step named NAME (a fixture builder: line by line, because
-# the parentheses of the line are glob characters inside ${var/pattern/replacement})
-drop_always_after() {
-    local text="$1" name="$2" line out="" armed=0
+# swap_line TEXT OLD NEW: TEXT with every line equal to OLD replaced by NEW (a fixture builder: no pattern characters involved)
+swap_line() {
+    local text="$1" old="$2" new="$3" line out=""
     for line in "${(@f)text}"; do
-        if [[ "${line}" == "      - name: ${name}" ]]; then armed=1; out+="${line}"$'\n'; continue; fi
-        if (( armed )) && [[ "${line}" == '        if: always()'* ]]; then armed=0; continue; fi
-        [[ "${line}" == '      - name:'* ]] && armed=0
-        out+="${line}"$'\n'
+        if [[ "${line}" == "${old}" ]]; then out+="${new}"$'\n'; else out+="${line}"$'\n'; fi
     done
     print -rn -- "${out%$'\n'}"
 }
@@ -205,22 +226,29 @@ main() {
     typeset -g REAL; REAL="$(<"${ROOT}/${WF}")"
 
     local out; out="$(check_workflow "${REAL}")"
-    test_start "H1-H7 the real workflow keeps the run history across CI runs"
-    [[ -z "${out}" ]] && test_pass "H1-H7 the real workflow is sound" || test_fail "H1-H7" "${out//$'\n'/ | }"
+    test_start "H1-H15 the real workflow keeps the run history across CI runs, bound, merged and checked"
+    [[ -z "${out}" ]] && test_pass "H1-H15 the real workflow is sound" || test_fail "H1-H15" "${out//$'\n'/ | }"
 
     # H8: each rule bites on a fixture that breaks it
-    expect_problem "H8a no VDE_TEST_HISTORY_FILE on the runner step" "${REAL//VDE_TEST_HISTORY_FILE:/VDE_TEST_HISTORY_NAME:}" "H1"
-    expect_problem "H8b no restore-keys prefix" "${REAL//test-history-$'\n'/zz-$'\n'}" "H2"
-    expect_problem "H8c the save step does not run when the tests failed" "$(drop_always_after "${REAL}" 'Save test run history')" "H3"
+    expect_problem "H8a the runner has no id" "${REAL//id: sovereign-runner/id: other-runner}" "H1"
+    expect_problem "H8b the base restore loses its prefix" "${REAL//            test-history-base-$'\n'/            test-history-zz-$'\n'}" "H2"
+    expect_problem "H8c the save step runs without the size check" "${REAL//steps.history-size.outputs.persist == \'true\'/true}" "H3"
     expect_problem "H8d the upload keeps no retention" "${REAL//retention-days:/retention-xx:}" "H4"
     expect_problem "H8e the report is not guarded by the file" "${REAL//\[\[ -s /\[\[ -e }" "H5"
     expect_problem "H8f an action pinned to a tag, not a commit SHA" "${REAL/actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2/actions\/upload-artifact@v7}" "H6"
-    expect_problem "H8h the trim keeps a different number of lines" "${REAL//tail -n 7000/tail -n 70000}" "H9"
-    expect_problem "H8i the upload sends the cumulative file" "${REAL//vde-test-history-this-run.jsonl/vde-test-history.jsonl}" "H4"
-    expect_problem "H8j the carried file is not bounded by bytes" "${REAL//cap=4194304/cap=4194305}" "H9"
-    expect_problem "H8k the size limit is changed" "${REAL//cap=5242880/cap=52428800}" "H11"
-    expect_problem "H8l the save step ignores the size check" "${REAL//\&\& steps.history-size.outcome == \'success\'/}" "H3"
     expect_problem "H8g the job gets a job-level env" "${REAL/$'    permissions:\n      contents: read\n      checks: read'/$'    env:\n      A: b\n    permissions:\n      contents: read\n      checks: read'}" "H7"
+    expect_problem "H8h the build step does not merge" "${REAL//${TOOL} merge \"\${VDE_TEST_HISTORY_FILE}\"/true \"\${VDE_TEST_HISTORY_FILE}\"}" "H9"
+    expect_problem "H8i the upload sends the cumulative file" "${REAL//vde-test-history-this-run.jsonl/vde-test-history.jsonl}" "H4"
+    expect_problem "H8j an interrupted run is persisted" "$(swap_line "${REAL}" "        if: always() && ${FIN}" "        if: always()")" "H10"
+    expect_problem "H8k the size check can no longer fail the job" "${REAL//id: history-size/continue-on-error: true$'\n'        id: history-size}" "H11"
+    expect_problem "H8l the second restore is dropped" "${REAL//Restore base test run history again/Restore something else}" "H15"
+    expect_problem "H8m a cache outage fails the job" "${REAL//continue-on-error: true/continue-on-error: false}" "H13"
+    expect_problem "H8n a line over 120 characters" "$(swap_line "${REAL}" '          restore-keys: |' "          # ${(l:130::x:)}"$'\n''          restore-keys: |')" "H12"
+    expect_problem "H8o a failing report is hidden" "$(swap_line "${REAL}" '            report="$(bin/vde-test-report.zsh --file "${VDE_TEST_HISTORY_FILE}")"' '            bin/vde-test-report.zsh --file "${VDE_TEST_HISTORY_FILE}" >> "${GITHUB_STEP_SUMMARY}"')" "H5"
+    expect_problem "H8p pull request runs are not cancelled" "${REAL//cancel-in-progress: \$\{\{ github.event_name == \'pull_request\' \}\}/cancel-in-progress: false}" "H14"
+    expect_problem "H8q every run shares one group" "${REAL//github.event.pull_request.number || github.run_id/github.ref}" "H14"
+    expect_problem "H8r the save key ignores the default branch scope" "${REAL//steps.history-size.outputs.scope/\'pr\'}" "H3"
+    expect_problem "H8s the size check no longer sets the scope" "${REAL//scope=base/scope=pr}" "H11"
 
     print -r -- ""
     print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
