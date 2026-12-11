@@ -24,6 +24,23 @@ is added only when <n> + 15 fits in the budget left; otherwise the repair is wra
 failure of the repair is a warning, never a failure. Commands are argument lists passed to subprocess directly; no shell
 is ever used.
 
+NO INSTALL CANDIDATE (seen on CI runners, 2026-12-10): `apt-get update` can exit 0 yet have fetched only a third-party
+repository (the Microsoft one), with no Ubuntu archive line at all; the install then fails with "Package 'x' has no
+installation candidate" on every attempt, while the same image version works on other runners. After a successful update the
+script runs `apt-cache policy <packages>` and looks for a candidate for each package. When one has none it logs what it can
+see (the files in /etc/apt/sources.list.d and whether /etc/apt/apt-mirrors.txt exists), then, ONCE per run, writes the official
+Ubuntu archive as one more signed source with `sudo timeout -k 15 30 tee /etc/apt/sources.list.d/vde-ci-ubuntu-fallback.sources`
+(deb822: URIs http://archive.ubuntu.com/ubuntu, the suites <codename>, <codename>-updates and <codename>-security, components
+main and universe, Signed-By the distribution keyring /usr/share/keyrings/ubuntu-archive-keyring.gpg, so apt still verifies
+every index), runs update again and checks again. A package that still has no candidate fails the attempt with
+"no installation candidate" and the package name. The codename comes from VERSION_CODENAME in /etc/os-release and must be
+lower case letters and digits, starting with a letter; anything else writes nothing and fails with a message about the codename.
+The script only ever adds that one file; it deletes nothing. The tests redirect the sources directory, the mirror list and the
+OS release file with VDE_CI_APT_SOURCES_DIR, VDE_CI_APT_MIRRORS_FILE and VDE_CI_APT_OS_RELEASE; those three are honoured ONLY
+when VDE_CI_APT_ALLOW_LOCAL is exactly `1` AND GITHUB_ACTIONS is not `true`, never in CI. The fallback file is never overwritten: if it
+already exists nothing is written and the attempt fails saying so. It is marked done only after a successful write, so a failed
+write is tried again on the next attempt. The probe and the write are bounded by the total budget like every step.
+
 Defaults (each is settable by the environment variable named below):
   per update step   60 s   (VDE_CI_APT_UPDATE_TIMEOUT)
   per install step 300 s   (VDE_CI_APT_INSTALL_TIMEOUT)
@@ -86,6 +103,14 @@ RETRY_DELAY_DEFAULT = 5.0
 DPKG_TIMEOUT = 120
 # Under this many seconds of total budget left, the dpkg repair is skipped.
 DPKG_MIN_BUDGET = 20
+# The fallback Ubuntu source (see NO INSTALL CANDIDATE above).
+FALLBACK_NAME = "vde-ci-ubuntu-fallback.sources"
+DEFAULT_SOURCES_DIR = "/etc/apt/sources.list.d"
+DEFAULT_MIRRORS_FILE = "/etc/apt/apt-mirrors.txt"
+DEFAULT_OS_RELEASE = "/etc/os-release"
+FALLBACK_WRITE_TIMEOUT = 30
+POLICY_TIMEOUT = 30
+CODENAME_PATTERN = re.compile(r"[a-z][a-z0-9]*")
 # The -k of timeout: seconds between its TERM and its KILL.
 KILL_GRACE = 15
 # Python waits this long past timeout + KILL_GRACE before it stops a step itself.
@@ -200,19 +225,25 @@ def stop_child(proc):
             signal.signal(sig, handler)
 
 
-def run_step(argv, seconds):
+def run_step(argv, seconds, input_text=None):
     """Run argv, a sudo-timeout-wrapped command whose timeout is `seconds`. Returns (status, elapsed, overran): status is
     the exit code, or None when the script had to stop the step itself (overran is then True). Raises SpawnError when
     argv cannot be started (for example sudo is not on PATH)."""
     margin = seconds + KILL_GRACE + WAIT_MARGIN
     start = time.monotonic()
     try:
-        proc = subprocess.Popen(argv)
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input_text is not None else None, text=True)
     except FileNotFoundError:
         raise SpawnError(f"{argv[0]} not found") from None
     except OSError as exc:
         raise SpawnError(f"could not run {argv[0]}: {exc.strerror or exc}") from None
     try:
+        if input_text is not None:
+            try:
+                proc.stdin.write(input_text)
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
         status = proc.wait(timeout=margin)
     except subprocess.TimeoutExpired:
         stop_child(proc)
@@ -223,14 +254,112 @@ def run_step(argv, seconds):
     return status, time.monotonic() - start, False
 
 
-def attempt_once(number, total, packages, update_timeout, install_timeout, deadline):
-    """Run update, then install. Returns (None, False) on success, or (a short description of the failing step, whether
-    that step timed out)."""
-    steps = [
-        ("update", ["update", *APT_OPTIONS], update_timeout),
-        ("install", ["install", "-y", *APT_OPTIONS, *packages], install_timeout),
-    ]
-    for label, tail, step_timeout in steps:
+def hook_path(environ, name, default):
+    """A path the tests may redirect: the environment value only when VDE_CI_APT_ALLOW_LOCAL is exactly 1 AND this is not a
+    GitHub Actions run (GITHUB_ACTIONS is not exactly true); otherwise the default."""
+    if environ.get("VDE_CI_APT_ALLOW_LOCAL") == "1" and environ.get("GITHUB_ACTIONS") != "true" and environ.get(name):
+        return environ[name]
+    return default
+
+
+def packages_without_candidate(packages, deadline):
+    """Returns (missing, problem). missing: the packages that `apt-cache policy` shows no install candidate for (a package
+    missing from the output counts as having none). problem: None, or why the question could not be answered (apt-cache
+    could not be run, timed out, failed with no output, or the total budget is gone); missing is then empty. The call is
+    bounded by the time left in the total budget."""
+    left = remaining(deadline)
+    if left <= 0:
+        return [], "total budget exhausted"
+    try:
+        done = subprocess.run(["apt-cache", "policy", *packages], capture_output=True, text=True,
+                              timeout=max(1, min(POLICY_TIMEOUT, math.ceil(left))))
+    except subprocess.TimeoutExpired:
+        return [], "timed out"
+    except OSError as exc:
+        return [], exc.strerror or str(exc)
+    if done.returncode != 0 and not done.stdout.strip():
+        return [], f"exit {done.returncode}: {done.stderr.strip()[:120]}"
+    candidates = {}
+    current = None
+    for line in done.stdout.splitlines():
+        if line and not line[0].isspace() and line.endswith(":"):
+            current = line[:-1]
+            candidates[current] = None
+        elif current is not None and line.strip().startswith("Candidate:"):
+            candidates[current] = line.split(":", 1)[1].strip()
+    missing = []
+    for name in packages:
+        key = name if name in candidates else name.split(":")[0]
+        value = candidates.get(key)
+        if value is None or value == "(none)":
+            missing.append(name)
+    return missing, None
+
+
+def diagnose_sources(missing, environ):
+    """Log what can be seen about the apt sources when a package has no candidate (read-only)."""
+    sources_dir = hook_path(environ, "VDE_CI_APT_SOURCES_DIR", DEFAULT_SOURCES_DIR)
+    mirrors = hook_path(environ, "VDE_CI_APT_MIRRORS_FILE", DEFAULT_MIRRORS_FILE)
+    try:
+        files = ", ".join(sorted(os.listdir(sources_dir))) or "none"
+    except OSError as exc:
+        files = f"unreadable ({exc.strerror or exc})"
+    try:
+        mirror_state = f"present, {os.path.getsize(mirrors)} bytes"
+    except OSError:
+        mirror_state = "absent"
+    log(f"no install candidate for {', '.join(missing)} after a successful update; "
+        f"files in {sources_dir}: {files}; mirror list {mirrors}: {mirror_state}")
+
+
+def write_fallback(environ, deadline):
+    """Add the official Ubuntu archive as one signed source. Returns None on success or the reason it was not written. An
+    existing file at the target is never overwritten. The write runs like every other step: sudo timeout -k 15 N tee, with N
+    clipped to the total budget, and an interrupt stops it the same way."""
+    os_release = hook_path(environ, "VDE_CI_APT_OS_RELEASE", DEFAULT_OS_RELEASE)
+    codename = ""
+    try:
+        with open(os_release, encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("VERSION_CODENAME="):
+                    codename = line.split("=", 1)[1].strip().strip('"')
+    except OSError as exc:
+        return f"cannot read {os_release} for the codename: {exc.strerror or exc}"
+    if not CODENAME_PATTERN.fullmatch(codename):
+        return f"no usable codename in {os_release} (VERSION_CODENAME is [{codename}]): the fallback source was not written"
+    target = os.path.join(hook_path(environ, "VDE_CI_APT_SOURCES_DIR", DEFAULT_SOURCES_DIR), FALLBACK_NAME)
+    if os.path.lexists(target):
+        return f"the fallback source file {target} already exists and was not overwritten"
+    left = remaining(deadline)
+    if left <= 0:
+        return "the fallback source was not written: total budget exhausted"
+    content = (
+        "Types: deb\n"
+        "URIs: http://archive.ubuntu.com/ubuntu\n"
+        f"Suites: {codename} {codename}-updates {codename}-security\n"
+        "Components: main universe\n"
+        "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n"
+    )
+    seconds = max(1, math.ceil(min(FALLBACK_WRITE_TIMEOUT, left)))
+    argv = ["sudo", "timeout", "-k", str(KILL_GRACE), str(seconds), "tee", target]
+    try:
+        status, elapsed, overran = run_step(argv, seconds, input_text=content)
+    except SpawnError as exc:
+        return f"the fallback source was not written: {exc}"
+    if overran or status in TIMEOUT_CODES:
+        return f"the fallback source write timed out after {seconds}s"
+    if status != 0:
+        return f"the fallback source was not written (tee exit {status})"
+    log(f"wrote the fallback Ubuntu source {target} for {codename}")
+    return None
+
+
+def attempt_once(number, total, packages, update_timeout, install_timeout, deadline, state=None):
+    """Run update, check that every package has an install candidate (repairing that once per run), then install. Returns
+    (None, False) on success, or (a short description of the failing step, whether that step timed out)."""
+    state = state if state is not None else {"fallback_done": False}
+
+    def step(label, tail, step_timeout):
         prefix = f"attempt {number}/{total}: {label}"
         left = remaining(deadline)
         if left <= 0:
@@ -244,13 +373,37 @@ def attempt_once(number, total, packages, update_timeout, install_timeout, deadl
             return f"{label}: {exc}", False
         if status == 0:
             log(f"{prefix} ok in {elapsed:.1f}s")
-            continue
+            return None, False
         if overran or status in TIMEOUT_CODES:
             log(f"{prefix} TIMEOUT after {seconds}s, killed in {elapsed:.1f}s")
             return f"{label} timed out after {seconds}s and was killed", True
         log(f"{prefix} FAILED (exit {status}) in {elapsed:.1f}s")
         return f"{label} failed (exit {status})", False
-    return None, False
+
+    failure = step("update", ["update", *APT_OPTIONS], update_timeout)
+    if failure[0] is not None:
+        return failure
+
+    missing, problem = packages_without_candidate(packages, deadline)
+    if problem is not None:
+        log(f"attempt {number}/{total}: apt-cache policy could not be used ({problem}); install candidates were not checked")
+    if missing:
+        diagnose_sources(missing, os.environ)
+        if state["fallback_done"]:
+            return f"no installation candidate for {', '.join(missing)} (the fallback source was already added)", False
+        reason = write_fallback(os.environ, deadline)
+        if reason is not None:
+            return f"no installation candidate for {', '.join(missing)}; {reason}", False
+        state["fallback_done"] = True
+        failure = step("update", ["update", *APT_OPTIONS], update_timeout)
+        if failure[0] is not None:
+            return failure
+        missing, problem = packages_without_candidate(packages, deadline)
+        if missing:
+            return f"no installation candidate for {', '.join(missing)} even after the fallback source", False
+        log(f"attempt {number}/{total}: the fallback source gave {', '.join(packages)} an install candidate")
+
+    return step("install", ["install", "-y", *APT_OPTIONS, *packages], install_timeout)
 
 
 def repair_dpkg(deadline):
@@ -279,12 +432,13 @@ def repair_dpkg(deadline):
 def run_attempts(packages, attempts, update_timeout, install_timeout, total_budget, retry_delay):
     """The retry loop. Returns the exit status: 0 on success, 1 when every attempt failed or the budget ran out."""
     deadline = time.monotonic() + total_budget
+    state = {"fallback_done": False}
     last_failure = ""
     for number in range(1, attempts + 1):
         if remaining(deadline) <= 0:
             break
         started = time.monotonic()
-        failure, timed_out = attempt_once(number, attempts, packages, update_timeout, install_timeout, deadline)
+        failure, timed_out = attempt_once(number, attempts, packages, update_timeout, install_timeout, deadline, state)
         elapsed = time.monotonic() - started
         if failure is None:
             log(f"attempt {number}/{attempts}: ok in {elapsed:.1f}s")
