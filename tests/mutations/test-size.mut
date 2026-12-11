@@ -36,7 +36,7 @@ TS-SECOND-SUBSECOND-MISSED	bin/vde-test-size.zsh	            [[ "${num}" =~ ${ze
 TS-SECOND-LOWER-BOUND-FLAGGED	bin/vde-test-size.zsh	"${op}" == (\<|\<=|-lt|-le) ]] && return 0	"${op}" == (\<|\<=|-lt|-le|\>=|-ge) ]] && return 0	tests/unit/test-size.test.zsh
 TS-SECOND-NUMBER-LEFT-MISSED	bin/vde-test-size.zsh	        if [[ "${right}" =~ ${dur} ]]; then	        if false; then	tests/unit/test-size.test.zsh
 TS-SECOND-NAME-TOOK-DROPPED	bin/vde-test-size.zsh	    local dur='(secs|seconds|elapsed|duration|took)'	    local dur='(secs|seconds|elapsed|duration)'	tests/unit/test-size.test.zsh
-TS-SECOND-AND-NOT-CUT	bin/vde-test-size.zsh	seg="${left##*[;&|]}"; 	seg="${left}"; 	tests/unit/test-size.test.zsh
+TS-SECOND-AND-NOT-CUT	bin/vde-test-size.zsh	seg="${left##*[;&|]}"	seg="${left}"	tests/unit/test-size.test.zsh
 TS-SECOND-PREFILTER-DROPPED	bin/vde-test-size.zsh	 || "${(L)cur}" == *(secs|seconds|elapsed|duration|took)* ]] || continue	 ]] || continue	tests/unit/test-size.test.zsh
 TS-SECOND-KIND-NOT-ACCEPTED	bin/vde-test-size.zsh	if [[ "${kind}" != (container|network|sleep|second) ]]; then	if [[ "${kind}" != (container|network|sleep) ]]; then	tests/unit/test-size.test.zsh
 TS-SECOND-ENTRY-NOT-COUNTED	bin/vde-test-size.zsh	            for kind in sleep network container second; do	            for kind in sleep network container; do	tests/unit/test-size.test.zsh
