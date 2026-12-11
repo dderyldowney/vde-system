@@ -734,29 +734,32 @@ test_case33_enforcer_end_to_end() {
     [[ "${ENF_OUT}" == *"Shibboleth sweep clean"* && "${ENF_OUT}" != *"[UAP-ERROR] Shibboleth"* ]] \
         && test_pass "case33a unmodified tree: sweep clean, no shibboleth error" \
         || test_fail "case33a unmodified tree: sweep clean, no shibboleth error" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
-    # new unlisted zsh file without the literal
-    printf '#!/usr/bin/env zsh\n# @forge (t)\necho hi\n' > "${f}/lib/zz-newfile"
-    git -C "${f}" add -A
-    run_enforcer_in "${f}" base
-    [[ "${ENF_OUT}" == *"[UAP-ERROR] Shibboleth MISSING in lib/zz-newfile"* ]] \
-        && test_pass "case33b a new unlisted file is reported by the enforcer" \
-        || test_fail "case33b a new unlisted file is reported by the enforcer" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
-    git -C "${f}" reset -q --hard
     # base ref unavailable: the check must FAIL CLOSED, not skip silently
     run_enforcer_in "${f}" no-such-ref
     [[ "${ENF_OUT}" == *"[UAP-ERROR] Shibboleth baseline growth could not be checked"* ]] \
         && test_pass "case33c an unavailable base ref is an error, not a skip" \
         || test_fail "case33c an unavailable base ref is an error, not a skip" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
-    # a commit that grew the baseline (hook bypassed)
+    # ONE run for three independent assertions (they read different lines of the same output): a commit that grew the baseline
+    # (hook bypassed), a staged new unlisted zsh file without the literal, and a staged file whose name holds a backslash (case 38)
     git -C "${f}" checkout -q -b feat
     printf '#!/usr/bin/env zsh\n# @forge (t)\necho hi\n' > "${f}/lib/zz-grown"
     print -r -- 'lib/zz-grown' >> "${f}/docs/governance/shibboleth-baseline.txt"
     git -C "${f}" add -A
     git -C "${f}" -c user.email=t@t -c user.name=t commit -qm grow
+    printf '#!/usr/bin/env zsh\n# @forge (t)\necho hi\n' > "${f}/lib/zz-newfile"
+    printf '#!/usr/bin/env zsh\n# @forge (t)\necho hi\n' > "${f}/lib/zz-b\\nz.zsh"
+    git -C "${f}" add -A
     run_enforcer_in "${f}" base
+    [[ "${ENF_OUT}" == *"[UAP-ERROR] Shibboleth MISSING in lib/zz-newfile"* ]] \
+        && test_pass "case33b a new unlisted file is reported by the enforcer" \
+        || test_fail "case33b a new unlisted file is reported by the enforcer" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
     [[ "${ENF_OUT}" == *"[UAP-ERROR] Shibboleth baseline GREW"* ]] \
         && test_pass "case33d a baseline grown by a commit is reported" \
         || test_fail "case33d a baseline grown by a commit is reported" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
+    # 38: the enforcer prints a file name containing a backslash exactly as it is (no echo -e mangling)
+    [[ "${ENF_OUT}" == *'Shibboleth MISSING in lib/zz-b\nz.zsh'* ]] \
+        && test_pass "case38 backslash-n in a file name is printed literally" \
+        || test_fail "case38 backslash-n in a file name is printed literally" "$(print -r -- "${ENF_OUT}" | grep -i 'zz-b' | head -2)"
 }
 
 # --- second review of the hardening (each case failed against the code it reviewed) ---
@@ -835,17 +838,6 @@ test_case37_fetching_the_base_ref_never_truncates_history() {
     expect_eq "case37c a missing ref is rc 3" "$rc_missing" 3
 }
 
-test_case38_enforcer_messages_keep_backslashes_in_file_names() {
-    test_start "38: the enforcer prints a file name containing a backslash exactly as it is (no echo -e mangling)"
-    local f
-    f="$(make_forge e2e-bs)"
-    printf '#!/usr/bin/env zsh\n# @forge (t)\necho hi\n' > "${f}/lib/zz-b\\nz.zsh"
-    git -C "${f}" add -A
-    run_enforcer_in "${f}" base
-    [[ "${ENF_OUT}" == *'Shibboleth MISSING in lib/zz-b\nz.zsh'* ]] \
-        && test_pass "case38 backslash-n in a file name is printed literally" \
-        || test_fail "case38 backslash-n in a file name is printed literally" "$(print -r -- "${ENF_OUT}" | grep -i 'zz-b' | head -2)"
-}
 
 # --- third review (each case failed against the code it reviewed) ---
 
@@ -1172,27 +1164,28 @@ test_case46_the_audit_reports_a_violation_only_the_commit_has() {
     local f
     f="$(make_forge e2e46)"
     git -C "${f}" checkout -q -b feat46
+    # two committed violators; the working copy then fixes one (46a) and changes the other without fixing it (46c)
     printf '#!/usr/bin/env zsh\n# @forge (t)\necho hi\n' > "${f}/lib/zz-committed.zsh"
+    printf '#!/usr/bin/env zsh\n# @forge (t)\necho one\n' > "${f}/lib/zz-both.zsh"
     commit_all "${f}" "violating commit"
     printf '#!/usr/bin/env zsh\n# @forge (t)\n%s\necho hi\n' "${SHIB_LIT}" > "${f}/lib/zz-committed.zsh"
+    printf '#!/usr/bin/env zsh\n# @forge (t)\necho two\n' > "${f}/lib/zz-both.zsh"
     run_enforcer_in "${f}" base
     [[ "${ENF_OUT}" == *"[UAP-ERROR] Shibboleth MISSING in the COMMITTED version of lib/zz-committed.zsh"* && "${ENF_OUT}" != *"Shibboleth sweep clean"* ]] \
         && (( ENF_RC != 0 )) \
         && test_pass "case46a an uncommitted fix does not hide the committed violation (text AND exit status)" \
         || test_fail "case46a an uncommitted fix does not hide the committed violation" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
+    # a file that violates in BOTH the working copy and the commit is reported once, not twice
+    local -i seen
+    seen=$(print -r -- "${ENF_OUT}" | grep -F 'Shibboleth MISSING' | grep -c -F 'zz-both') || true
+    expect_eq "case46c a violator in both the working copy and the commit is reported once" "${seen}" 1
+    # fixing both and committing makes the audit clean
+    printf '#!/usr/bin/env zsh\n# @forge (t)\n%s\necho two\n' "${SHIB_LIT}" > "${f}/lib/zz-both.zsh"
     commit_all "${f}" "fix"
     run_enforcer_in "${f}" base
     [[ "${ENF_OUT}" == *"Shibboleth sweep clean"* && "${ENF_OUT}" != *"[UAP-ERROR] Shibboleth MISSING"* ]] \
         && test_pass "case46b the audit is clean once the fix is committed" \
         || test_fail "case46b the audit is clean once the fix is committed" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
-    # a file that violates in BOTH the working copy and the commit is reported once, not twice
-    printf '#!/usr/bin/env zsh\n# @forge (t)\necho one\n' > "${f}/lib/zz-both.zsh"
-    commit_all "${f}" "second violator"
-    printf '#!/usr/bin/env zsh\n# @forge (t)\necho two\n' > "${f}/lib/zz-both.zsh"
-    run_enforcer_in "${f}" base
-    local -i seen
-    seen=$(print -r -- "${ENF_OUT}" | grep -c -F 'Shibboleth MISSING') || true
-    expect_eq "case46c a violator in both the working copy and the commit is reported once" "${seen}" 1
     # the committed-bytes check cannot run (no temp dir): the audit must fail, never print "clean"
     f="$(make_forge e2e46d)"
     local raw
@@ -1875,7 +1868,6 @@ main() {
     test_case35_literal_on_an_unterminated_last_line
     test_case36_an_unreadable_zsh_file_is_reported
     test_case37_fetching_the_base_ref_never_truncates_history
-    test_case38_enforcer_messages_keep_backslashes_in_file_names
     test_case39_a_stale_branch_is_not_blamed_for_the_base_shrinking
     test_case40_precommit_does_not_call_a_deletion_an_addition
     test_case41_the_base_fetch_never_prompts
