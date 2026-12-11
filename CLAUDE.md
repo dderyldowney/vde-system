@@ -31,6 +31,10 @@ Project work is scoped exclusively to the owner's GitHub Projects for VDE: the p
 
 The formal terms are `armor` = Toolset, `forge` = Governance, `shared-law` = Shared. The engine stays bound by the mythos, but everything it writes (commit messages, code comments, issues, pull requests, replies, bot replies, Project text) uses professional industry wording. The full rule is `.gemini/RULES/terminology.md` (every sub-agent obeys it through `.gemini/RULES/security-preamble.md`). Nothing is renamed until the owner starts that work.
 
+## GITHUB WRITES — MANDATORY. NO EXCEPTIONS.
+
+The `gh` here is 2.45.0 (the newest in the Ubuntu archive) and fails on any command that loads a whole pull request or issue (it asks for the removed `projectCards` field). Edit pull requests and issues, comment and reply with the REST API: `gh api -X PATCH|POST repos/dderyldowney/vde-system/... -F body=@file`; never `gh pr edit` or `gh issue edit`; read with `--json <fields>`, never the plain view. `gh issue create` (the documented first step; if it fails with the projectCards error, `POST repos/dderyldowney/vde-system/issues` with `gh api`), `gh pr create`, the documented merge command (with `--merge`, `--delete-branch`, `--match-head-commit`, `--subject` and `--body`), `gh pr close` and `gh run rerun` were shown to work and stay. A REST merge always passes `sha=<the approved head>`. Review-thread resolved state and Projects v2 (`wo`) have no REST form and stay on GraphQL. The full rule is `.gemini/RULES/github-writes.md` (every sub-agent obeys it through `.gemini/RULES/security-preamble.md`).
+
 ## TESTING POLICY — MANDATORY. NO EXCEPTIONS.
 
 All testing follows `docs/development/testing.md` (section "Testing Policy (binding)"), the single source of truth for how we test, and the binding agent rule `.gemini/RULES/testing.md`. Every sub-agent, however activated, obeys `.gemini/RULES/security-preamble.md` and `.gemini/RULES/testing-preamble.md`, and every sub-agent prompt for code work begins with the security preamble and then the testing preamble. A test is shown failing before the change and passing after it, with the literal output of both runs.
