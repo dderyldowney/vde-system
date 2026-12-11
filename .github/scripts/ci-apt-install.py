@@ -37,7 +37,9 @@ every index), runs update again and checks again. A package that still has no ca
 lower case letters and digits, starting with a letter; anything else writes nothing and fails with a message about the codename.
 The script only ever adds that one file; it deletes nothing. The tests redirect the sources directory, the mirror list and the
 OS release file with VDE_CI_APT_SOURCES_DIR, VDE_CI_APT_MIRRORS_FILE and VDE_CI_APT_OS_RELEASE; those three are honoured ONLY
-when VDE_CI_APT_ALLOW_LOCAL is exactly `1`, never in CI.
+when VDE_CI_APT_ALLOW_LOCAL is exactly `1` AND GITHUB_ACTIONS is not `true`, never in CI. The fallback file is never overwritten: if it
+already exists nothing is written and the attempt fails saying so. It is marked done only after a successful write, so a failed
+write is tried again on the next attempt. The probe and the write are bounded by the total budget like every step.
 
 Defaults (each is settable by the environment variable named below):
   per update step   60 s   (VDE_CI_APT_UPDATE_TIMEOUT)
@@ -223,19 +225,25 @@ def stop_child(proc):
             signal.signal(sig, handler)
 
 
-def run_step(argv, seconds):
+def run_step(argv, seconds, input_text=None):
     """Run argv, a sudo-timeout-wrapped command whose timeout is `seconds`. Returns (status, elapsed, overran): status is
     the exit code, or None when the script had to stop the step itself (overran is then True). Raises SpawnError when
     argv cannot be started (for example sudo is not on PATH)."""
     margin = seconds + KILL_GRACE + WAIT_MARGIN
     start = time.monotonic()
     try:
-        proc = subprocess.Popen(argv)
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input_text is not None else None, text=True)
     except FileNotFoundError:
         raise SpawnError(f"{argv[0]} not found") from None
     except OSError as exc:
         raise SpawnError(f"could not run {argv[0]}: {exc.strerror or exc}") from None
     try:
+        if input_text is not None:
+            try:
+                proc.stdin.write(input_text)
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
         status = proc.wait(timeout=margin)
     except subprocess.TimeoutExpired:
         stop_child(proc)
@@ -247,19 +255,30 @@ def run_step(argv, seconds):
 
 
 def hook_path(environ, name, default):
-    """A path the tests may redirect: the environment value only when VDE_CI_APT_ALLOW_LOCAL is exactly 1, else the default."""
-    if environ.get("VDE_CI_APT_ALLOW_LOCAL") == "1" and environ.get(name):
+    """A path the tests may redirect: the environment value only when VDE_CI_APT_ALLOW_LOCAL is exactly 1 AND this is not a
+    GitHub Actions run (GITHUB_ACTIONS is not exactly true); otherwise the default."""
+    if environ.get("VDE_CI_APT_ALLOW_LOCAL") == "1" and environ.get("GITHUB_ACTIONS") != "true" and environ.get(name):
         return environ[name]
     return default
 
 
-def packages_without_candidate(packages):
-    """The packages that `apt-cache policy` shows no install candidate for. A package missing from the output counts as
-    having none. When apt-cache cannot be run the result is empty (nothing can be judged; the install then decides)."""
+def packages_without_candidate(packages, deadline):
+    """Returns (missing, problem). missing: the packages that `apt-cache policy` shows no install candidate for (a package
+    missing from the output counts as having none). problem: None, or why the question could not be answered (apt-cache
+    could not be run, timed out, failed with no output, or the total budget is gone); missing is then empty. The call is
+    bounded by the time left in the total budget."""
+    left = remaining(deadline)
+    if left <= 0:
+        return [], "total budget exhausted"
     try:
-        done = subprocess.run(["apt-cache", "policy", *packages], capture_output=True, text=True, timeout=POLICY_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
-        return []
+        done = subprocess.run(["apt-cache", "policy", *packages], capture_output=True, text=True,
+                              timeout=max(1, min(POLICY_TIMEOUT, math.ceil(left))))
+    except subprocess.TimeoutExpired:
+        return [], "timed out"
+    except OSError as exc:
+        return [], exc.strerror or str(exc)
+    if done.returncode != 0 and not done.stdout.strip():
+        return [], f"exit {done.returncode}: {done.stderr.strip()[:120]}"
     candidates = {}
     current = None
     for line in done.stdout.splitlines():
@@ -274,7 +293,7 @@ def packages_without_candidate(packages):
         value = candidates.get(key)
         if value is None or value == "(none)":
             missing.append(name)
-    return missing
+    return missing, None
 
 
 def diagnose_sources(missing, environ):
@@ -293,8 +312,10 @@ def diagnose_sources(missing, environ):
         f"files in {sources_dir}: {files}; mirror list {mirrors}: {mirror_state}")
 
 
-def write_fallback(environ):
-    """Add the official Ubuntu archive as one signed source. Returns None on success or the reason it was not written."""
+def write_fallback(environ, deadline):
+    """Add the official Ubuntu archive as one signed source. Returns None on success or the reason it was not written. An
+    existing file at the target is never overwritten. The write runs like every other step: sudo timeout -k 15 N tee, with N
+    clipped to the total budget, and an interrupt stops it the same way."""
     os_release = hook_path(environ, "VDE_CI_APT_OS_RELEASE", DEFAULT_OS_RELEASE)
     codename = ""
     try:
@@ -307,6 +328,11 @@ def write_fallback(environ):
     if not CODENAME_PATTERN.fullmatch(codename):
         return f"no usable codename in {os_release} (VERSION_CODENAME is [{codename}]): the fallback source was not written"
     target = os.path.join(hook_path(environ, "VDE_CI_APT_SOURCES_DIR", DEFAULT_SOURCES_DIR), FALLBACK_NAME)
+    if os.path.lexists(target):
+        return f"the fallback source file {target} already exists and was not overwritten"
+    left = remaining(deadline)
+    if left <= 0:
+        return "the fallback source was not written: total budget exhausted"
     content = (
         "Types: deb\n"
         "URIs: http://archive.ubuntu.com/ubuntu\n"
@@ -314,16 +340,16 @@ def write_fallback(environ):
         "Components: main universe\n"
         "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n"
     )
-    argv = ["sudo", "timeout", "-k", str(KILL_GRACE), str(FALLBACK_WRITE_TIMEOUT), "tee", target]
+    seconds = max(1, math.ceil(min(FALLBACK_WRITE_TIMEOUT, left)))
+    argv = ["sudo", "timeout", "-k", str(KILL_GRACE), str(seconds), "tee", target]
     try:
-        done = subprocess.run(argv, input=content, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                              timeout=FALLBACK_WRITE_TIMEOUT + KILL_GRACE + WAIT_MARGIN)
-    except FileNotFoundError:
-        return "the fallback source was not written: sudo not found"
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        status, elapsed, overran = run_step(argv, seconds, input_text=content)
+    except SpawnError as exc:
         return f"the fallback source was not written: {exc}"
-    if done.returncode != 0:
-        return f"the fallback source was not written (tee exit {done.returncode}): {done.stderr.strip()[:200]}"
+    if overran or status in TIMEOUT_CODES:
+        return f"the fallback source write timed out after {seconds}s"
+    if status != 0:
+        return f"the fallback source was not written (tee exit {status})"
     log(f"wrote the fallback Ubuntu source {target} for {codename}")
     return None
 
@@ -358,19 +384,21 @@ def attempt_once(number, total, packages, update_timeout, install_timeout, deadl
     if failure[0] is not None:
         return failure
 
-    missing = packages_without_candidate(packages)
+    missing, problem = packages_without_candidate(packages, deadline)
+    if problem is not None:
+        log(f"attempt {number}/{total}: apt-cache policy could not be used ({problem}); install candidates were not checked")
     if missing:
         diagnose_sources(missing, os.environ)
         if state["fallback_done"]:
             return f"no installation candidate for {', '.join(missing)} (the fallback source was already added)", False
-        state["fallback_done"] = True
-        reason = write_fallback(os.environ)
+        reason = write_fallback(os.environ, deadline)
         if reason is not None:
             return f"no installation candidate for {', '.join(missing)}; {reason}", False
+        state["fallback_done"] = True
         failure = step("update", ["update", *APT_OPTIONS], update_timeout)
         if failure[0] is not None:
             return failure
-        missing = packages_without_candidate(packages)
+        missing, problem = packages_without_candidate(packages, deadline)
         if missing:
             return f"no installation candidate for {', '.join(missing)} even after the fallback source", False
         log(f"attempt {number}/{total}: the fallback source gave {', '.join(packages)} an install candidate")

@@ -177,30 +177,52 @@ EOF
 cat > "${SHIM}/apt-cache" <<'EOF'
 #!/usr/bin/env zsh
 # Fake apt-cache (policy only, never the real one). FAKE_CANDIDATE: ok (default) | none | after-fallback (no candidate until
-# the fake tee has written the fallback source file).
-[[ "$1" == policy ]] || exit 0
-shift
-typeset mode="${FAKE_CANDIDATE:-ok}" has=0 p
-[[ -f "${FAKE_TEE_DIR:-/nonexistent}/vde-ci-ubuntu-fallback.sources" ]] && has=1
-for p in "$@"; do
-    print -r -- "${p}:"
-    print -r -- "  Installed: (none)"
-    if [[ "${mode}" == ok || ( "${mode}" == after-fallback && "${has}" == 1 ) ]]; then
-        print -r -- "  Candidate: 5.9-8ubuntu3"
-    else
-        print -r -- "  Candidate: (none)"
-    fi
-    print -r -- "  Version table:"
-done
-exit 0
+# the fake tee has written the fallback source file) | broken (exits 1 with a message). FAKE_POLICY_HANG=1 waits 30 s first.
+main() {
+    [[ "$1" == policy ]] || return 0
+    shift
+    local mode="${FAKE_CANDIDATE:-ok}" has=0 p
+    [[ -n "${FAKE_POLICY_HANG:-}" ]] && { zmodload zsh/zselect; zselect -t 3000; }
+    if [[ "${mode}" == broken ]]; then print -u2 -r -- "E: the cache is broken"; return 1; fi
+    [[ -f "${FAKE_TEE_DIR:-/nonexistent}/vde-ci-ubuntu-fallback.sources" ]] && has=1
+    for p in "$@"; do
+        print -r -- "${p}:"
+        print -r -- "  Installed: (none)"
+        if [[ "${mode}" == ok || ( "${mode}" == after-fallback && "${has}" == 1 ) ]]; then
+            print -r -- "  Candidate: 5.9-8ubuntu3"
+        else
+            print -r -- "  Candidate: (none)"
+        fi
+        print -r -- "  Version table:"
+    done
+    return 0
+}
+main "$@"
+exit $?
 EOF
 cat > "${SHIM}/tee" <<'EOF'
 #!/usr/bin/env zsh
 # Fake tee: never the real one. Writes stdin to FAKE_TEE_DIR/<basename of the argument> and records the argument in
-# FAKE_TEE_DIR/targets.txt; the sudo shim logs the call itself.
-mkdir -p "${FAKE_TEE_DIR}"
-cat > "${FAKE_TEE_DIR}/${1:t}"
-print -r -- "$1" >> "${FAKE_TEE_DIR}/targets.txt"
+# FAKE_TEE_DIR/targets.txt; the sudo shim logs the call itself. FAKE_TEE_FAIL_ONCE=1 fails the first call (exit 1, nothing
+# written); FAKE_TEE_HANG=1 records its pid in FAKE_PIDS and waits 60 s.
+main() {
+    mkdir -p "${FAKE_TEE_DIR}"
+    if [[ -n "${FAKE_TEE_HANG:-}" ]]; then
+        print -r -- "$$" >> "${FAKE_PIDS}"
+        zmodload zsh/zselect; zselect -t 6000
+        return 0
+    fi
+    if [[ -n "${FAKE_TEE_FAIL_ONCE:-}" && ! -e "${FAKE_TEE_DIR}/failed-once" ]]; then
+        : > "${FAKE_TEE_DIR}/failed-once"
+        print -u2 -r -- "tee: cannot write: simulated failure"
+        return 1
+    fi
+    cat > "${FAKE_TEE_DIR}/${1:t}"
+    print -r -- "$1" >> "${FAKE_TEE_DIR}/targets.txt"
+    return 0
+}
+main "$@"
+exit $?
 EOF
 chmod 755 "${SHIM}/sudo" "${SHIM}/apt-get" "${SHIM}/find" "${SHIM}/dpkg" "${SHIM}/apt-cache" "${SHIM}/tee"
 
@@ -1216,8 +1238,11 @@ report "G4 the guard values are exact (exit 2, nothing ran)" "${(j:; :)why}"
 #   E4  no candidate even after the fallback: exit 1, the install never runs, the fallback is written once across all attempts,
 #       and the message names the package.
 #   E5  an OS release file without a usable codename: no fallback is written, exit 1, and the message says why.
-#   E6  the test hooks (sources dir, mirror list, OS release file) are honoured only with VDE_CI_APT_ALLOW_LOCAL=1: in CI mode
-#       the fallback path is the fixed /etc/apt/sources.list.d one and the OS release is /etc/os-release.
+#   E6  the test hooks (sources dir, mirror list, OS release file) are honoured only with VDE_CI_APT_ALLOW_LOCAL=1 and never in CI
+#       (also with both set): the fallback path is the fixed /etc/apt/sources.list.d one and the OS release is /etc/os-release.
+#   E7  an existing fallback file is never overwritten.   E8  a failed write is retried on the next attempt.
+#   E9  a failing apt-cache probe is reported and the install still decides.   E10 the probe obeys the total budget.
+#   E11 SIGTERM during the fallback write: exit 143 within 5 s, nothing left running.
 typeset E_OS="${SCRATCH}/E-os-release" E_SRC="${SCRATCH}/E-sources.d"
 mkdir -p "${E_SRC}"
 print -rl -- 'ID=ubuntu' 'VERSION_CODENAME=resolute' > "${E_OS}"
@@ -1232,6 +1257,7 @@ RUN_ENV=( FAKE_CANDIDATE=after-fallback "${e_env[@]}" ); run_apt "${eF}" ok 0 0 
 (( RUN_RC == 0 )) || why+=("exit ${RUN_RC}, wanted 0: $(<"${RUN_ERR}")")
 [[ "$(call_kinds "${RUN_LOG}")" == "update,tee,update,install" ]] || why+=("calls: $(call_kinds "${RUN_LOG}"), wanted update,tee,update,install")
 [[ "$(count_in "${eF}/tee/targets.txt" '*vde-ci-ubuntu-fallback.sources')" == 1 ]] || why+=("the fallback was not written exactly once")
+[[ "$(<"${eF}/tee/targets.txt")" == "${E_SRC}/vde-ci-ubuntu-fallback.sources" ]] || why+=("the fallback target was not ${E_SRC}/vde-ci-ubuntu-fallback.sources: $(<"${eF}/tee/targets.txt")")
 first_match "${RUN_OUT}" '*no install candidate*zsh*ubuntu.sources*' >/dev/null || why+=("the diagnostic does not name the package and the source files seen")
 first_match "${RUN_OUT}" '*microsoft-prod.sources*' >/dev/null || why+=("the diagnostic does not list every source file")
 report "E1 a missing candidate is repaired once and the install runs" "${(j:; :)why}"
@@ -1243,6 +1269,7 @@ typeset -a want_lines=( 'Types: deb' 'URIs: http://archive.ubuntu.com/ubuntu' 'S
     'Components: main universe' 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' )
 typeset wl
 for wl in "${want_lines[@]}"; do [[ "$(count_in "${fallback_file}" "${wl}")" == 1 ]] || why+=("missing exactly one line: ${wl}"); done
+[[ -f "${fallback_file}" && "$(<"${fallback_file}")" == "${(F)want_lines}" ]] || why+=("the file is not exactly the five expected lines (an extra field such as Trusted would fail here): $( [[ -f "${fallback_file}" ]] && <"${fallback_file}" )")
 if command -v apt-get >/dev/null 2>&1 && [[ -f "${fallback_file}" ]]; then
     mkdir -p "${SCRATCH}/E2-parts" "${SCRATCH}/E2-lists"
     cp "${fallback_file}" "${SCRATCH}/E2-parts/fallback.sources"
@@ -1285,12 +1312,74 @@ for eos in 'ID=ubuntu' 'VERSION_CODENAME=' 'VERSION_CODENAME=../x' 'VERSION_CODE
 done
 report "E5 a missing or unsafe codename writes nothing and says why" "${(j:; :)why}"
 
-test_start "E6 in CI mode the test hooks are ignored: the fixed fallback path and /etc/os-release are used"
-eF="${SCRATCH}/E6"; why=()
-RUN_ENV=( FAKE_CANDIDATE=after-fallback GITHUB_ACTIONS=true VDE_CI_APT_ALLOW_LOCAL=0 "${e_env[@]}" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
-[[ -f "${eF}/tee/targets.txt" ]] && [[ "$(<"${eF}/tee/targets.txt")" == "/etc/apt/sources.list.d/vde-ci-ubuntu-fallback.sources" ]] \
-    || why+=("the fallback target was not the fixed path: $( [[ -f "${eF}/tee/targets.txt" ]] && <"${eF}/tee/targets.txt" || print none )")
-report "E6 the hooks need VDE_CI_APT_ALLOW_LOCAL=1" "${(j:; :)why}"
+test_start "E6 in CI mode the test hooks are ignored (also with VDE_CI_APT_ALLOW_LOCAL=1 set): the fixed fallback path and the real /etc/os-release codename"
+why=(); typeset e6v real_codename
+real_codename="$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null | head -1 | tr -d '"')"
+print -rl -- 'ID=ubuntu' 'VERSION_CODENAME=zzfixture' > "${SCRATCH}/E6-os"
+for e6v in 0 1; do
+    eF="${SCRATCH}/E6-${e6v}"
+    RUN_ENV=( FAKE_CANDIDATE=after-fallback GITHUB_ACTIONS=true "VDE_CI_APT_ALLOW_LOCAL=${e6v}" "VDE_CI_APT_SOURCES_DIR=${E_SRC}" "VDE_CI_APT_OS_RELEASE=${SCRATCH}/E6-os" "VDE_CI_APT_MIRRORS_FILE=${SCRATCH}/E-no-mirrors.txt" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+    [[ -f "${eF}/tee/targets.txt" && "$(<"${eF}/tee/targets.txt")" == "/etc/apt/sources.list.d/vde-ci-ubuntu-fallback.sources" ]] \
+        || why+=("[ALLOW_LOCAL=${e6v}] the fallback target was not the fixed path: $( [[ -f "${eF}/tee/targets.txt" ]] && <"${eF}/tee/targets.txt" || print none )")
+    if [[ -n "${real_codename}" ]]; then
+        [[ -f "${eF}/tee/vde-ci-ubuntu-fallback.sources" && "$(<"${eF}/tee/vde-ci-ubuntu-fallback.sources")" == *"Suites: ${real_codename} ${real_codename}-updates"* ]] \
+            || why+=("[ALLOW_LOCAL=${e6v}] the suites did not come from /etc/os-release (${real_codename})")
+    fi
+    [[ ! -f "${eF}/tee/vde-ci-ubuntu-fallback.sources" || "$(<"${eF}/tee/vde-ci-ubuntu-fallback.sources")" != *zzfixture* ]] || why+=("[ALLOW_LOCAL=${e6v}] the fixture OS release was used in CI mode")
+done
+report "E6 the hooks need VDE_CI_APT_ALLOW_LOCAL=1 and no CI" "${(j:; :)why}"
+
+test_start "E7 an existing fallback file is never overwritten: no write, exit 1, the message says it exists"
+eF="${SCRATCH}/E7"; why=(); mkdir -p "${SCRATCH}/E7-src"; print -r -- 'Types: deb' > "${SCRATCH}/E7-src/vde-ci-ubuntu-fallback.sources"
+RUN_ENV=( FAKE_CANDIDATE=none "VDE_CI_APT_SOURCES_DIR=${SCRATCH}/E7-src" "VDE_CI_APT_OS_RELEASE=${E_OS}" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+(( RUN_RC == 1 )) || why+=("exit ${RUN_RC}, wanted 1")
+[[ ! -e "${eF}/tee" ]] || why+=("the existing file was written over")
+[[ "$(<"${SCRATCH}/E7-src/vde-ci-ubuntu-fallback.sources")" == 'Types: deb' ]] || why+=("the existing file changed")
+[[ "$(<"${RUN_ERR}")" == *"already exists"* ]] || why+=("no message that the file exists: $(<"${RUN_ERR}")")
+report "E7 a file that is already there is left alone" "${(j:; :)why}"
+
+test_start "E8 a failed fallback write is retried on the next attempt (it is only marked done after it succeeded)"
+eF="${SCRATCH}/E8"; why=()
+RUN_ENV=( FAKE_CANDIDATE=after-fallback FAKE_TEE_FAIL_ONCE=1 "${e_env[@]}" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}, wanted 0: $(<"${RUN_ERR}")")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,tee,update,tee,update,install" ]] || why+=("calls: $(call_kinds "${RUN_LOG}")")
+report "E8 the write is tried again after a failed write" "${(j:; :)why}"
+
+test_start "E9 an apt-cache probe that fails is reported, and the install still decides"
+eF="${SCRATCH}/E9"; why=()
+RUN_ENV=( FAKE_CANDIDATE=broken "${e_env[@]}" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+(( RUN_RC == 0 )) || why+=("exit ${RUN_RC}, wanted 0")
+[[ "$(call_kinds "${RUN_LOG}")" == "update,install" ]] || why+=("calls: $(call_kinds "${RUN_LOG}")")
+first_match "${RUN_OUT}" '*apt-cache policy could not be used*' >/dev/null || why+=("the failed probe was not reported: $(<"${RUN_OUT}")")
+report "E9 a failed probe is named, not hidden" "${(j:; :)why}"
+
+test_start "E10 the probe obeys the total budget: a hanging apt-cache with a 3 s budget ends the run within 10 s, exit 1"
+eF="${SCRATCH}/E10"; why=()
+RUN_ENV=( FAKE_CANDIDATE=ok FAKE_POLICY_HANG=1 VDE_CI_APT_TOTAL_BUDGET=3 "${e_env[@]}" ); run_apt "${eF}" ok 0 0 zsh; RUN_ENV=()
+(( RUN_RC == 1 )) || why+=("exit ${RUN_RC}, wanted 1")
+(( RUN_SECS < 10 )) || why+=("took ${RUN_SECS} s, wanted under 10")
+report "E10 the probe and the fallback write stay inside the run's budget" "${(j:; :)why}"
+
+test_start "E11 SIGTERM while the fallback write hangs: exit 143 within 5 s and no fake tee is left running"
+why=(); typeset e11d="${SCRATCH}/E11" e11pid e11rc; typeset -i e11w
+mkdir -p "${e11d}"; rm -rf "${e11d}/pids.txt" "${e11d}/counter.txt" "${e11d}/tee"; : > "${e11d}/apt.log"
+env -i HOME="${e11d}" PATH="${SHIM}:/usr/local/bin:/usr/bin:/bin" \
+    FAKE_APT_LOG="${e11d}/apt.log" FAKE_COUNTER="${e11d}/counter.txt" FAKE_PIDS="${e11d}/pids.txt" FAKE_TEE_DIR="${e11d}/tee" \
+    FAKE_INSTALL_MODE=ok FAKE_INSTALL_FAILS=0 FAKE_FIND_RC=0 FAKE_DPKG_RC=0 FAKE_CANDIDATE=none FAKE_TEE_HANG=1 \
+    VDE_CI_APT_UPDATE_TIMEOUT=30 VDE_CI_APT_INSTALL_TIMEOUT=30 VDE_CI_APT_RETRY_DELAY=0 VDE_CI_APT_ALLOW_LOCAL=1 \
+    "${e_env[@]}" python3 "${SCRIPT}" zsh > "${e11d}/out.txt" 2> "${e11d}/err.txt" &
+e11pid=$!
+e11w=0
+while (( e11w < 100 )) && [[ "$(count_in "${e11d}/pids.txt" "[0-9]*")" == 0 ]]; do zselect -t 5; (( ++e11w )); done
+kill -TERM "${e11pid}" 2>/dev/null
+e11w=0
+while (( e11w < 50 )) && pid_running "${e11pid}"; do zselect -t 10; (( ++e11w )); done
+if pid_running "${e11pid}"; then why+=("the script was still running 5 s after the signal"); kill -9 "${e11pid}" 2>/dev/null; fi
+wait "${e11pid}"; e11rc=$?
+(( e11rc == 143 )) || why+=("exit ${e11rc}, want 143")
+(( $(alive_pids "${e11d}/pids.txt") == 0 )) || why+=("a fake tee is still running")
+check_log "${e11d}/apt.log"
+report "E11 an interrupt stops the fallback write and everything under it" "${(j:; :)why}"
 
 # ---------------------------------------------------------------------------------------------- D1c: every shim log
 test_start "D1c every shim log of every case holds only the wrapped update, install and dpkg calls (no find, rm, clean or other call)"
