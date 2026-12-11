@@ -91,9 +91,15 @@ main() {
         'sub-agent'
     )
 
-    # names_public_in_scope TEXT: TEXT lists the public "VDE System" project next to the private one as a project in scope
+    # names_public_in_scope TEXT: some line of TEXT names the "VDE System" project without saying it was deleted. The public
+    # project no longer exists (2026-12-10), so every mention must be the statement that it was deleted and is not in scope; a
+    # mention in any other wording or order (both projects listed, the private one first, no word "public") is stale scope guidance.
     names_public_in_scope() {
-        [[ "$1" == *'the public "VDE System" and the private'* || "$1" == *'public "VDE System" project and the private'* ]]
+        local line
+        for line in "${(@f)1}"; do
+            [[ "${line}" == *'"VDE System"'* && "${line}" != *deleted* ]] && return 0
+        done
+        return 1
     }
 
     # read_file REL: prints the file, or sets REPLY_ERR when it is missing or not a regular file
@@ -143,11 +149,17 @@ main() {
         names_public_in_scope "${text17}" && bad17+="${f17} "
     done
     [[ -z "${bad17}" ]] && test_pass "P17" || test_fail "P17" "these files still name the public project as in scope: ${bad17}"
-    test_start "P17b control: the stale wording is found, the new wording is not"
-    names_public_in_scope 'scoped to the owner'"'"'s GitHub Projects for VDE (the public "VDE System" and the private "VDE Developer Project")' \
-        && ! names_public_in_scope 'scoped exclusively to the owner'"'"'s GitHub Project for VDE (the private "VDE Developer Project"; the public "VDE System" project was deleted on 2026-12-10 and is not in scope)' \
-        && names_public_in_scope 'the public "VDE System" project and the private "VDE Developer Project"' \
-        && test_pass "P17b" || test_fail "P17b" "the scan did not tell the stale wording from the new wording"
+    test_start "P17b control: every stale wording is found (any order, any wording), the new wording is not"
+    why17=""
+    names_public_in_scope 'scoped to the owner'"'"'s GitHub Projects for VDE (the public "VDE System" and the private "VDE Developer Project")' || why17+="[old order] "
+    names_public_in_scope 'the public "VDE System" project and the private "VDE Developer Project"' || why17+="[old project wording] "
+    names_public_in_scope 'the private "VDE Developer Project" and the public "VDE System" project are in scope' || why17+="[reversed order] "
+    names_public_in_scope 'use both: the "VDE System" board and the "VDE Developer Project"' || why17+="[no word public] "
+    names_public_in_scope $'first line is fine\nProjects in scope: "VDE System", "VDE Developer Project"' || why17+="[second line] "
+    ! names_public_in_scope 'scoped exclusively to the owner'"'"'s GitHub Project for VDE (the private "VDE Developer Project"; the public "VDE System" project was deleted on 2026-12-10 and is not in scope)' || why17+="[new wording flagged] "
+    ! names_public_in_scope 'The owner deleted the public "VDE System" project on 2026-12-10; a project with that name is not in scope.' || why17+="[rule wording flagged] "
+    ! names_public_in_scope 'no mention of the old board at all' || why17+="[no mention flagged] "
+    [[ -z "${why17}" ]] && test_pass "P17b" || test_fail "P17b" "the scan got these wrong: ${why17}"
 
     # P4: the checker bites. A text that lacks a statement is reported; a complete sample is clean; the substitution really changed the text.
     test_start "P4 controls: a removed statement is reported and a complete sample is clean"
