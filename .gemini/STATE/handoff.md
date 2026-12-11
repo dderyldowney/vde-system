@@ -61,6 +61,8 @@ Every unit of work: open an Issue (the Signet) BEFORE any code; branch from `dev
 
 ## 5. What comes next, in order (as of 2026-12-11)
 
+**Active workset (the User, 2026-12-11): bring the whole project into conformity and compliance before product work resumes. In scope: dependency and vulnerability scanning, secret scanning and an SBOM on every merge (#801 the scanner standard, #836 the shared findings and SBOM format, #815 the threat model), the standard community and release files (#824 CONTRIBUTING, #825 CODE_OF_CONDUCT.md, #827 a root CHANGELOG.md, #823 the standards map; #826 CODEOWNERS is done), and the support infrastructure (tests, gate, CI, reporting, Project tooling) that turns this into a usable toolset. Agreed order: #801 and #815 each start in their own new session (their output is private; issues and pull requests stay neutral); the community files go in one pull request, one commit per item. Decision (the User, in writing, 2026-12-11): required code-owner review is not used, because there is one code owner and GitHub does not let a code owner review their own pull request; CODEOWNERS stays a review request only until a second maintainer joins.**
+
 Pull requests in flight are listed by `gh pr list`. The order of work, which the User sets (ask before changing it; each item is its own Strike and starts only with the User's go-ahead):
 
 1. **#854**, independent pull request reviewers so no single bot's cap leaves a pull request unreviewed (first step: classify a sample of resolved review threads).
