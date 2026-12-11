@@ -13,6 +13,9 @@ typeset _ZSH_PURE=${(%):-%x}
 #     sleep      the sleep command with an argument (a number, a leading-decimal number, a variable or a quoted value)
 #     network    curl, wget, nc, ncat, telnet, ssh, scp, ssh-keyscan
 #     container  docker run, create, start, exec, build, pull; docker compose ... up, create, run, start
+#     second     a duration (a name holding secs, seconds, elapsed, duration or took, or SECONDS) compared for equality with a
+#                number (== = -eq != -ne, the number quoted or not, on either side), or bounded from above by a literal under one second (< <= -lt -le against 0, 0.5 or .5; 0.5 > x too): an exact
+#                second or a sub-second edge. A whole-number upper bound (< 10) and any lower bound (>= 0.9) are margins.
 # A command starts at the line start or after ; & | ( ) { a backtick or then, else, do, if, elif, while, until, !. It may
 # follow assignments (FOO=1) and wrappers (command, builtin, exec, env, time, nohup, noglob, sudo, nice, with their options)
 # and may be named by its path (/usr/bin/sleep, ./docker). A backslash-newline joins two physical lines into one command (the
@@ -128,11 +131,57 @@ _heredocs() {
     done
 }
 
+# _second_hit RAW MASKED: the line compares a duration (a name holding secs, seconds, elapsed, duration or took, or SECONDS)
+# with an exact number (== -eq != -ne), or bounds it from above by a literal under one second (< <= -lt -le against 0.5 or .5: "finished in under
+# half a second" flakes on a loaded machine, a sub-second edge). Allowed: a whole-number upper bound (< 10, a margin) and any lower
+# bound (>= 0.9 after a one second wait: a loaded machine only makes the wait longer). MASKED is the line with quoted text blanked, so the operator is found only in code; the name
+# is read from RAW at the same position (a name inside "${...}" is blanked in MASKED but is code).
+_second_hit() {
+    local raw="${(L)1}" rest="$2" left right seg op num
+    local -i off=0 pos mb me
+    local dur='(secs|seconds|elapsed|duration|took)'
+    local zero='^(0+(\.[0-9]+)?|\.[0-9]+)$'
+    local numre='([0-9]+(\.[0-9]+)?|\.[0-9]+)'
+    # a trailing comment is not code (the text from a # after whitespace is dropped from both strings)
+    if (( ${#rest} == ${#raw} )) && [[ "${rest}" =~ '(^|[[:space:]])#' ]]; then
+        raw="${raw[1,MBEGIN-1]}"; rest="${rest[1,MBEGIN-1]}"
+    fi
+    # the number on the right: the duration is on the left of the operator, in the same clause (cut at ; & |)
+    while [[ "${rest}" =~ '(==|-eq|!=|-ne|<=|>=|-le|-ge|-lt|-gt|[<>]|[[:space:]]=[[:space:]])[[:space:]]*'"${numre}" ]]; do
+        mb=${MBEGIN}; me=${MEND}; op="${match[1]//[[:space:]]/}"; num="${match[2]}"; pos=$(( off + mb ))
+        left="${raw[1,pos-1]}"; seg="${left##*[;&|]}"
+        if [[ "${seg}" =~ ${dur} ]]; then
+            [[ "${op}" == (==|-eq|!=|-ne|=) ]] && return 0
+            [[ "${num}" =~ ${zero} && "${op}" == (\<|\<=|-lt|-le) ]] && return 0
+        fi
+        off=$(( off + me )); rest="${rest[me+1,-1]}"
+    done
+    # the number on the left: the duration is on the right of the operator ("0.5 > elapsed" is "elapsed < 0.5")
+    rest="${2[1,${#raw}]}"; off=0
+    while [[ "${rest}" =~ ${numre}'[[:space:]]*(==|-eq|!=|-ne|>=|-ge|-gt|>)[[:space:]]*' ]]; do
+        mb=${MBEGIN}; me=${MEND}; num="${match[1]}"; op="${match[3]}"; pos=$(( off + me ))
+        right="${raw[pos+1,-1]}"; right="${right%%[;&|)\]]*}"
+        if [[ "${right}" =~ ${dur} ]]; then
+            [[ "${op}" == (==|-eq|!=|-ne) ]] && return 0
+            [[ "${num}" =~ ${zero} && "${op}" == (\>|\>=|-gt|-ge) ]] && return 0
+        fi
+        off=$(( off + me )); rest="${rest[me+1,-1]}"
+    done
+    return 1
+}
+
+# _unquote_numbers LINE: sets REPLY to LINE with a quoted whole number ("3", '2.5', ".5") written without its quotes, so that
+# [[ "${secs}" == "3" ]] is judged like [[ "${secs}" == 3 ]]. Other quoted text is left alone for _mask.
+_unquote_numbers() {
+    setopt LOCAL_OPTIONS EXTENDED_GLOB
+    REPLY="${1//(#b)([\"\'])(([0-9]##(.[0-9]##)#)|(.[0-9]##))([\"\'])/${match[2]}}"
+}
+
 # _scan: counts the logical lines of each unit suite per kind into HITS[suite:kind] and the first line numbers into FIRST.
 # A backslash-newline joins two physical lines into one command (the first physical line is reported). The text of quoted
 # strings is masked, a heredoc body (a script written into a fixture) is not scanned, and a line may count for several kinds.
 _scan() {
-    local f name raw cur masked kind b asg wr pathp sa
+    local f name raw cur masked kind b asg wr pathp sa sq
     local -i n startn
     local -a lines
     # a command starts at the line start or after ; & | ( ) { a backtick or a shell keyword (a case arm ends in ")"), may be
@@ -160,13 +209,14 @@ _scan() {
             while [[ "${cur}" =~ '(^|[^\\])(\\\\)*\\$' ]] && (( n < total )); do
                 n+=1; cur="${cur%\\} ${lines[n]}"
             done
-            [[ "${cur}" == *(sleep|curl|wget|nc|ncat|telnet|ssh|scp|docker|'<<')* ]] || continue
+            [[ "${cur}" == *(sleep|curl|wget|nc|ncat|telnet|ssh|scp|docker|'<<')* || "${(L)cur}" == *(secs|seconds|elapsed|duration|took)* ]] || continue
             _mask "${cur}"; masked="${REPLY}"
             _heredocs "${cur}" "${masked}"
-            for kind in sleep network container; do
+            for kind in sleep network container second; do
                 case "${kind}" in
                     sleep)     [[ "${masked}" =~ "${b}${asg}${wr}${pathp}sleep[[:space:]]+${sa}" ]] || continue ;;
                     network)   [[ "${masked}" =~ "${b}${asg}${wr}${pathp}(curl|wget|nc|ncat|telnet|ssh|scp|ssh-keyscan)[[:space:]]" ]] || continue ;;
+                    second)    _unquote_numbers "${cur}"; sq="${REPLY}"; _mask "${sq}"; _second_hit "${sq}" "${REPLY}" || continue ;;
                     container) [[ "${masked}" =~ "${b}${asg}${wr}${pathp}docker[[:space:]]+(run|create|start|exec|build|pull)([[:space:]]|\$)" \
                                   || "${masked}" =~ "${b}${asg}${wr}${pathp}docker[[:space:]]+compose[[:space:]]+(.*[[:space:]])?(up|create|run|start)([[:space:]]|\$)" ]] || continue ;;
                 esac
@@ -191,7 +241,7 @@ _load_list() {
         if (( ${#w} < 7 )); then ERRORS+=("${name:-?}: an entry needs <suite> <kind> <max lines> <owner> <#issue> <expiry YYYY-MM-DD> <reason>"); continue; fi
         if [[ "${name}" == */* || "${name}" != *.test.zsh ]]; then ERRORS+=("${name}: the name must be a *.test.zsh file name without a path"); continue; fi
         if [[ ! -f "${ROOT}/tests/unit/${name}" ]]; then ERRORS+=("${name}: no such suite under tests/unit (stale entry: delete it)"); continue; fi
-        if [[ "${kind}" != (container|network|sleep) ]]; then ERRORS+=("${name}: the kind must be container, network or sleep (got '${kind}')"); continue; fi
+        if [[ "${kind}" != (container|network|sleep|second) ]]; then ERRORS+=("${name}: the kind must be container, network, sleep or second (got '${kind}')"); continue; fi
         if (( ${+MAX[${key}]} )); then ERRORS+=("${name}: duplicate entry for ${kind}"); continue; fi
         if [[ "${capn}" != <-> ]] || (( 10#${capn} < 1 )); then ERRORS+=("${name}: the maximum must be a whole number of lines above zero (got '${capn}')"); continue; fi
         capn="$(( 10#${capn} ))"
@@ -212,7 +262,11 @@ _judge() {
     for key in "${(@k)HITS}"; do
         name="${key%%:*}"; kind="${key#*:}"; found="${HITS[${key}]}"
         if (( ! ${+MAX[${key}]} )); then
-            ERRORS+=("${name}: ${found} ${kind} line(s) in a unit suite (${FIRST[${key}]}); a small test uses no container, network or sleep: fix the suite or list it in tests/unit-size-exceptions.txt")
+            if [[ "${kind}" == second ]]; then
+                ERRORS+=("${name}: ${found} second line(s) in a unit suite (${FIRST[${key}]}); an exact-second assertion or a sub-second upper bound flakes under load: assert with a margin (a whole-number upper bound or a lower bound) or list it in tests/unit-size-exceptions.txt")
+            else
+                ERRORS+=("${name}: ${found} ${kind} line(s) in a unit suite (${FIRST[${key}]}); a small test uses no container, network or sleep: fix the suite or list it in tests/unit-size-exceptions.txt")
+            fi
         elif (( found > MAX[${key}] )); then
             ERRORS+=("${name}: ${found} ${kind} line(s) (${FIRST[${key}]}) above its maximum ${MAX[${key}]}")
         fi

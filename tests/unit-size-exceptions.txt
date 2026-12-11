@@ -1,7 +1,7 @@
 # Unit suites that run a container, use the network or sleep, in spite of the small-tier rule (Signet #778, TS-10 step 2b).
 # @forge (Governance Sentinel)
 # One entry per line: <suite file name> <kind> <max lines> <owner> <#issue> <expiry YYYY-MM-DD> <reason>
-# kind is container, network or sleep. The list only shrinks: bin/vde-test-size.zsh fails a maximum above the base branch's,
+# kind is container, network, sleep or second (an exact-second assertion or a sub-second upper bound on a duration). The list only shrinks: bin/vde-test-size.zsh fails a maximum above the base branch's,
 # a maximum above the lines found (stale), an entry with no line left, a suite that no longer exists and an expired entry.
 vde-agent-sock.test.zsh container 1 deryl #778 2027-01-31 one docker run makes a root-owned directory; moves to the medium tier
 compose-agent-socket-no-autocreate.test.zsh container 1 deryl #778 2027-01-31 one docker compose create proves a missing mount source is refused; skipped without docker; moves to the medium tier

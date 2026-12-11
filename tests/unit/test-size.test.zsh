@@ -70,6 +70,10 @@ main() {
     #       unreadable base is an error.
     #   Z12 a missing list and an empty list are the same: no exceptions.
     #   Z13 a value-taking option without a value is a usage error (exit 2); an unknown option is a usage error.
+    #   Z28 an exact-second assertion or a sub-second edge (a duration compared for equality with a number, or bounded from above by a
+    #       fractional one) is reported as the kind second; a margin, a lower bound, a count, other names, quoted text, a comment and a
+    #       heredoc body are not.
+    #   Z29 the kind second works in the exceptions list like the others.
     #   Z14 the real tree passes with the committed list.
     #
     # Everything runs in a scratch root; nothing outside it is touched.
@@ -245,6 +249,43 @@ print -r -- done'
     # Z26 a shift inside an arithmetic expression is not a heredoc
     fresh; suite k.test.zsh $'#!/usr/bin/env zsh\n(( x = 1 << 3 ))\ndocker run a'; run_tool ""
     expect "Z26 << inside (( )) opens no heredoc: the next line is scanned" 1 "container" "line 3"
+    # Z28 an exact-second assertion or a sub-second edge: a duration compared for equality with a number, or bounded from above by a
+    # literal under one second ("finished in under 0.5 s" flakes on a loaded machine; 120.0 is a hang bound, a margin). A lower bound (the stub waited a second, so at least 0.9)
+    # cannot flake under load and a whole-number upper bound is a margin. (Testing Policy: "Do not assert an exact second or a
+    # sub-second timing edge. Assert with a margin.")
+    local -a second_hits=( '(( elapsed == 5 ))' '[[ "${secs}" == 3 ]]' '[[ ${RUN_SECS} -eq 2 ]]' '(( took != 1 ))' '(( 5 == elapsed ))'
+        '(( duration < 0.5 ))' '(( elapsed < .5 ))' '(( took -le 0.3 ))' '(( RUN_SECS <= 0.9 ))' '(( RUN_SECS == 2.5 ))' 'if (( SECONDS == 10 )); then' '[[ "${total_seconds}" -ne 4 ]]' '(( ELAPSED_MS == 250 ))'
+        'x=$(( run_secs == 3 ))' '[[ -n "${a}" && "${secs}" == 7 ]]'
+        '[[ "$secs" == "3" ]]' "[[ \"\$elapsed\" == '3' ]]" '[[ "$elapsed" = 5 ]]' '(( 0.5 > elapsed ))' '(( .5 >= took ))' '(( 0.5 -gt duration ))' '(( elapsed < 0 ))' '(( elapsed <= 0.0 ))'
+        '(( elapsed < 10 )); (( took == 5 ))' '(( elapsed + aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa == 5 ))' )
+    for c in "${second_hits[@]}"; do
+        fresh; suite w.test.zsh $'#!/usr/bin/env zsh\n'"${c}"; run_tool ""
+        expect "Z28 exact-second or sub-second assertion: ${c}" 1 "w.test.zsh" "second" "line 2"
+    done
+    fresh; suite w.test.zsh $'#!/usr/bin/env zsh\n(( elapsed == 5 ))'; run_tool ""
+    expect "Z28 the message names the timing rule, not containers" 1 "assert with a margin"
+    # not flagged: a margin, a count, other names, quoted fixture text, a comment, a message that only mentions seconds
+    local -a second_ok=( '(( elapsed < 10 ))' '(( RUN_SECS <= 7 ))' '(( secs >= 2 ))' '(( retries == 3 ))' '[[ "${name}" == 3 ]]' '(( count != 1 ))'
+        'print -r -- "took ${secs} seconds"' "print -r -- '(( elapsed == 5 ))'" '# (( elapsed == 5 ))' '[[ "${status}" == 0 ]]' '(( elapsed > limit ))'
+        '(( bsecs >= 0.9 ))' '(( elapsed > 0.5 ))' '(( secs >= 1.5 ))' '(( elapsed < 10 ))' '(( took < 600 ))' '(( ELAPSED14 < 120.0 ))' '(( elapsed < 2.5 ))' '(( elapsed <= 1.0 ))'
+        '(( elapsed < 10 && retries == 3 ))' '[[ "${elapsed}" -gt 0 || "${count}" -eq 5 ]]'
+        'print -r -- ok  # elapsed == 5' 'print -r -- took; [[ "${a}" == 5 ]]' '(( elapsed > 9 )) && (( retries == 5 ))' '[[ ${elapsed} -gt 99 ]]; [[ ${n} -eq 3 ]]' '(( 5 > elapsed ))' '(( 1.5 > elapsed ))'
+        'x=5' 'secs=5' )
+    for c in "${second_ok[@]}"; do
+        fresh; suite w.test.zsh $'#!/usr/bin/env zsh\n'"${c}"; run_tool ""
+        expect "Z28 not an exact-second assertion: ${c}" 0
+    done
+    fresh; suite w.test.zsh $'#!/usr/bin/env zsh\ncat <<EOT\n(( elapsed == 5 ))\nEOT\n(( elapsed < 5 ))'; run_tool ""
+    expect "Z28 a heredoc body is not scanned for the second kind" 0
+    # Z29 the second kind in the exceptions list: within its maximum it passes, above it fails; it is a kind of its own
+    fresh; suite w.test.zsh $'#!/usr/bin/env zsh\n(( elapsed == 5 ))\n(( took != 1 ))'
+    run_tool 'w.test.zsh second 2 deryl #778 2027-01-31 a fixture'
+    expect "Z29 a listed second-kind suite within its maximum passes" 0
+    run_tool 'w.test.zsh second 1 deryl #778 2027-01-31 a fixture'
+    expect "Z29 one more second-kind line than the maximum fails" 1 "w.test.zsh" "second" "maximum 1"
+    run_tool 'w.test.zsh sleep  2 deryl #778 2027-01-31 a fixture'
+    expect "Z29 a sleep entry does not cover second-kind lines" 1 "second"
+
     # Z24 a documented limit: a command a helper runs for the suite is not seen (the scan is static)
     fresh; suite g.test.zsh $'#!/usr/bin/env zsh\nzsh helper.zsh'; print -r -- 'docker run a' > "${SCRATCH}/tests/unit/helper.zsh"; run_tool ""
     expect "Z24 a command run by a helper is not seen (documented limit of the static scan)" 0
