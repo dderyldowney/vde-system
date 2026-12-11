@@ -79,7 +79,8 @@ main() {
     typeset -r RULE_FILE='.gemini/RULES/project-isolation.md'
     typeset -a RULE_FRAGS=(
         'scoped exclusively'
-        'public "VDE System" project'
+        'owner deleted the public "VDE System" project on 2026-12-10'
+        'a project with that name is not in scope'
         'private "VDE Developer Project"'
         'never read, write, list or mention any other project'
         'id, the title, the owner and the privacy'
@@ -90,15 +91,20 @@ main() {
         'sub-agent'
     )
 
+    # names_public_in_scope TEXT: TEXT lists the public "VDE System" project next to the private one as a project in scope
+    names_public_in_scope() {
+        [[ "$1" == *'the public "VDE System" and the private'* || "$1" == *'public "VDE System" project and the private'* ]]
+    }
+
     # read_file REL: prints the file, or sets REPLY_ERR when it is missing or not a regular file
     typeset REPLY_ERR=""
 
     expect_frags "P0 the rule file exists and states the rule" "${RULE_FILE}" "${RULE_FRAGS[@]}"
     expect_frags "P1 the security preamble (read by every sub-agent) carries the rule" .gemini/RULES/security-preamble.md \
-        'GitHub Projects' 'other project' 'project-isolation.md'
-    expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation'
-    expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation'
-    expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md'
+        'GitHub Projects' 'other project' 'project-isolation.md' 'was deleted on 2026-12-10'
+    expect_frags "P2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'project-isolation.md' 'Project isolation' 'was deleted on 2026-12-10'
+    expect_frags "P2b AGENTS.md points at the rule file" AGENTS.md 'project-isolation.md' 'Project isolation' 'was deleted on 2026-12-10'
+    expect_frags "P3 CLAUDE.md has the PROJECT ISOLATION section" CLAUDE.md 'PROJECT ISOLATION' 'project-isolation.md' 'was deleted on 2026-12-10'
 
     # P5-P9: the lifecycle (issue #885): where the Strike steps record work in the owner's private Project.
     expect_frags "P5 CLAUDE.md Strike steps: item at the Signet, Waiting on at the halt, Done at the merge" CLAUDE.md \
@@ -127,6 +133,21 @@ main() {
         p1="${ok%%beta*}"; p2="${bad%%beta*}"
         [[ "${p1}" == *alpha* && "${p2}" != *alpha* ]] && test_pass "P16" || test_fail "P16" "the order rule did not tell the pairs apart"
     }
+
+    # P17: no file that agents load names the public project as one that is in scope (it was deleted on 2026-12-10)
+    test_start "P17 no rule file, preamble or entry point names the public VDE System project as in scope"
+    typeset f17 text17 bad17=""
+    for f17 in "${RULE_FILE}" .gemini/RULES/security-preamble.md .gemini/instructions.md AGENTS.md CLAUDE.md; do
+        [[ -f "${ROOT}/${f17}" ]] || { bad17+="${f17} (missing) "; continue; }
+        text17="$(<"${ROOT}/${f17}")"
+        names_public_in_scope "${text17}" && bad17+="${f17} "
+    done
+    [[ -z "${bad17}" ]] && test_pass "P17" || test_fail "P17" "these files still name the public project as in scope: ${bad17}"
+    test_start "P17b control: the stale wording is found, the new wording is not"
+    names_public_in_scope 'scoped to the owner'"'"'s GitHub Projects for VDE (the public "VDE System" and the private "VDE Developer Project")' \
+        && ! names_public_in_scope 'scoped exclusively to the owner'"'"'s GitHub Project for VDE (the private "VDE Developer Project"; the public "VDE System" project was deleted on 2026-12-10 and is not in scope)' \
+        && names_public_in_scope 'the public "VDE System" project and the private "VDE Developer Project"' \
+        && test_pass "P17b" || test_fail "P17b" "the scan did not tell the stale wording from the new wording"
 
     # P4: the checker bites. A text that lacks a statement is reported; a complete sample is clean; the substitution really changed the text.
     test_start "P4 controls: a removed statement is reported and a complete sample is clean"
