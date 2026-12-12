@@ -326,10 +326,13 @@ main() {
         'bin/vde-pol-cache-report.zsh'
         'test-health baseline'
         'active use'
+        'layer-removal proof'
+        'start the test-health baseline'
+        'PAUSED until the baseline'
     )
-    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' 'VDE2 direction' '#902' '#904' '#905' '#906' 'test-health baseline')
-    typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875')
-    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' 'VDE2 direction' '#904' '#905' 'test-health baseline')
+    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' 'VDE2 direction' '#902' '#904' '#905' '#906' 'test-health baseline' 'layer-removal proof')
+    typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875' 'NEXT ACTION: the test-health baseline')
+    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' 'VDE2 direction' '#904' '#905' 'test-health baseline' 'layer-removal proof')
     # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
     # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
     # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -535,6 +538,16 @@ main() {
         mutated="${GOOD//$frag/XXXX}"
         expect_changed "no-'${frag}' sample" "$GOOD" "$mutated" && \
             expect_flag "text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${HANDOFF_FRAGS[@]}")"
+    done
+
+    typeset -a CTRL_SET
+    for CTRL_SET in RECORD_FRAGS PLAN_FRAGS HANDOVER_FRAGS; do
+        typeset CGOOD="${(j: :)${(P)CTRL_SET}}"
+        for frag in "${(@P)CTRL_SET}"; do
+            mutated="${CGOOD//$frag/XXXX}"
+            expect_changed "${CTRL_SET}: no-'${frag}' sample" "$CGOOD" "$mutated" && \
+                expect_flag "${CTRL_SET}: text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${(@P)CTRL_SET}")"
+        done
     done
 
     # The private-word mechanism is shown with SYNTHETIC markers in a throwaway list; the real list is never echoed.
