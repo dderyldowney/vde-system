@@ -83,6 +83,14 @@ if ! source "${0:A:h:h}/lib/vde-gate-history" 2>/dev/null; then
     vde_gate_history_init() { return 0; }
     vde_gate_history_note() { return 0; }
 fi
+# The Proof of Life cache reading: the size of Docker's build cache before and after the Proof of Life goes into the step
+# history, so a slow Proof of Life can be told apart from a cold cache. It is optional: without lib/vde-build-cache the gate
+# records no cache line, and the reading never changes a step's status.
+typeset -i _GATE_HAS_CACHE_LIB=0
+typeset _GATE_CACHE_LIB="${0:A:h:h}/lib/vde-build-cache"
+typeset -i _GATE_CACHE_SECONDS=20
+[[ "${VDE_GATE_CACHE_READ_SECONDS:-}" == <-> ]] && (( 10#${VDE_GATE_CACHE_READ_SECONDS} > 0 )) && _GATE_CACHE_SECONDS=$(( 10#${VDE_GATE_CACHE_READ_SECONDS} ))
+[[ -r "${_GATE_CACHE_LIB}" ]] && command -v timeout >/dev/null 2>&1 && _GATE_HAS_CACHE_LIB=1
 vde_test_env_enter || { echo "[ERROR] cannot create a scratch Projects base"; exit 4; }
 vde_gate_history_init
 
@@ -186,6 +194,18 @@ _gate_full_suite() {
         echo -e "  The failing suite is named above. Run 'zsh tests/run-sovereign-tests.zsh' for details."
         return 3
     fi
+    return 0
+}
+
+# _gate_cache_note <before|after>: one history line, "pol-cache <phase>: <size>" ("unknown" when Docker cannot say). Read-only.
+_gate_cache_note() {
+    (( _GATE_HAS_CACHE_LIB )) || return 0
+    typeset _size
+    # The read runs in its own process under a deadline (a stalled Docker daemon must not stall the gate); the deadline
+    # kills the whole process group, and a late or empty answer is "unknown".
+    _size="$(timeout "${_GATE_CACHE_SECONDS}" zsh -fc 'source "$1" 2>/dev/null && vde_build_cache_size' _ "${_GATE_CACHE_LIB}" 2>/dev/null)"
+    [[ -n "${_size}" ]] || _size=unknown
+    vde_gate_history_note "${_TIER}" "pol-cache $1: ${_size}" 0 pass || :
     return 0
 }
 
@@ -341,7 +361,12 @@ main() {
     _gate_timed "Sovereign Audit" _gate_audit || return $?
     if [[ "${_TIER}" == full ]]; then
         _gate_timed "Sovereign suite" _gate_full_suite || return $?
-        _gate_timed "Proof of Life" _gate_behave || return $?
+        # The cache readings sit around the Proof of Life, outside its timed step, so the reading never lengthens the time it explains.
+        typeset -i _pol_rc=0
+        _gate_cache_note before
+        _gate_timed "Proof of Life" _gate_behave || _pol_rc=$?
+        _gate_cache_note after
+        (( _pol_rc == 0 )) || return ${_pol_rc}
         _gate_timed "Gospel Audit" _gate_gospel || return $?
     else
         _gate_timed "Gospel Audit" _gate_gospel || return $?
