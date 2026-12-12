@@ -317,10 +317,13 @@ main() {
         'Read .gemini/STATE/handoff.md and start #823'
         'zsh coverage is not measured and nothing is planned for it'
         'the coverage job was retired in #875'
+        'VDE2 direction'
+        'Rust is VDE2 only'
+        'every zsh script that makes up VDE'
     )
-    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886')
+    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' 'VDE2 direction')
     typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875')
-    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875')
+    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' 'VDE2 direction')
     # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
     # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
     # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -427,6 +430,8 @@ main() {
     check_frags C2 .gemini/STATE/MEMORY.md "${RECORD_FRAGS[@]}"
     check_frags C2 .gemini/STATE/session_handover.md "${RECORD_FRAGS[@]}" "${HANDOVER_FRAGS[@]}"
     check_frags C3 plans/session_handover_remediation.md "${PLAN_FRAGS[@]}"
+    check_frags C8 .gemini/instructions.md "VDE2 direction" "every zsh script that makes up VDE" "Rust is VDE2 only"
+    check_frags C8 AGENTS.md "VDE2 direction" "every zsh script that makes up VDE" "Rust is VDE2 only"
 
     test_start "C7: the four state files carry the same snapshot date"
     typeset -a SNAP_ENTRIES=()

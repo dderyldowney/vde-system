@@ -143,7 +143,7 @@ fi
 exit 0
 EOF
 # the real state files and the real agent-state suite, for the end-to-end case
-for f in .gemini/STATE/handoff.md .gemini/STATE/MEMORY.md .gemini/STATE/session_handover.md plans/session_handover_remediation.md tests/unit/agent-state-files.test.zsh; do
+for f in .gemini/STATE/handoff.md .gemini/STATE/MEMORY.md .gemini/STATE/session_handover.md plans/session_handover_remediation.md .gemini/instructions.md AGENTS.md tests/unit/agent-state-files.test.zsh; do
     mkdir -p "${GT}/${f:h}"
     cp "${ROOT}/${f}" "${GT}/${f}"
 done
