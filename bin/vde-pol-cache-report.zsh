@@ -13,7 +13,7 @@ typeset _ZSH_PURE=${(%):-%x}
 # smaller build cache (a cold cache) than the others?
 #
 #   FILE   the gate history (default: VDE_GATE_HISTORY_FILE, else <git common dir>/vde-gate-history.jsonl)
-#   N      the window: the newest N runs that have a reading (default 60)
+#   N      the window: the newest N Proof of Life runs, by run id, that is by start time (default 60)
 #
 # What counts: a full-tier run with a reading before the Proof of Life (a size in B, kB, MB, GB or TB, decimal units, as Docker
 # prints it) and a passing "Proof of Life" step. A run whose reading is "unknown" is a Proof of Life run but not a reading.
@@ -58,24 +58,25 @@ _median() {
     local -F m
     local -i k=${#s}
     (( k )) || { REPLY=0; return 0; }
-    if (( k % 2 )); then m=${s[$(( (k + 1) / 2 ))]}; else m=$(( (${s[$(( k / 2 ))]} + ${s[$(( k / 2 + 1 ))]}) / 2 )); fi
+    if (( k % 2 )); then m=${s[$(( (k + 1) / 2 ))]}; else m=$(( (${s[$(( k / 2 ))]} + ${s[$(( k / 2 + 1 ))]}) / 2.0 )); fi
     REPLY="${m}"
 }
 
 # _read FILE: fills RUNS and the R_* tables from the v1 lines of the last MAXBYTES bytes of FILE
 _read() {
     local line run tier step secs result
-    local re='^\{"v":1,"run":"([^"]*)","ts":"[^"]*","tree":"[^"]*","dirty":(true|false),"tier":"([^"]*)","step":"([^"]*)","seconds":([0-9]+(\.[0-9]+)?),"result":"([^"]*)"\}$'
+    local re='^\{"v":1,"run":"([0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5})","ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z","tree":"([0-9a-f]{40}|[0-9a-f]{64}|unknown)","dirty":(true|false),"tier":"([a-z]+)","step":"([^"]*)","seconds":([0-9]+(\.[0-9]+)?),"result":"([a-z]+)"\}$'
     while IFS= read -r line || [[ -n "${line}" ]]; do
         (( ${#line} <= MAXLINE )) || continue
         [[ "${line}" =~ ${re} ]] || continue
-        run="${match[1]}"; tier="${match[3]}"; step="${match[4]}"; secs="${match[5]}"; result="${match[7]}"
+        run="${match[1]}"; tier="${match[4]}"; step="${match[5]}"; secs="${match[6]}"; result="${match[8]}"
         [[ "${tier}" == full ]] || continue
         if [[ "${step}" == 'pol-cache before: '* ]]; then
             (( ${+R_OK[${run}]} )) || { RUNS+=( "${run}" ); R_OK[${run}]=1; }
             R_BEFORE[${run}]="${step#pol-cache before: }"
         elif [[ "${step}" == 'pol-cache after: '* ]]; then
-            R_AFTER[${run}]="${step#pol-cache after: }"
+            _bytes "${step#pol-cache after: }"
+            if [[ -n "${REPLY}" ]]; then R_AFTER[${run}]="${step#pol-cache after: }"; else R_AFTER[${run}]=unknown; fi
         elif [[ "${step}" == 'Proof of Life' && "${result}" == pass ]]; then
             (( ${+R_OK[${run}]} )) || { RUNS+=( "${run}" ); R_OK[${run}]=1; }
             R_POL[${run}]="${secs}"
@@ -98,21 +99,28 @@ main() {
             common="$(git rev-parse --git-common-dir 2>/dev/null)" && [[ -n "${common}" ]] && FILE="${common:A}/vde-gate-history.jsonl"
         fi
     fi
-    if [[ -z "${FILE}" || ! -r "${FILE}" ]]; then
+    if [[ "${FILE}" == off ]]; then
+        print -r -- "no gate history (history is off)"
+        return 0
+    fi
+    if [[ -z "${FILE}" || ! -f "${FILE}" || ! -r "${FILE}" ]]; then
         print -r -- "no gate history (no readable file)"
         return 0
     fi
     _read
     local run b a
-    local -a rows=() pols=() befores=()
+    local -a rows=() pols=() befores=() polset=()
     local -i polruns=0 nread=0
-    for run in "${RUNS[@]}"; do
-        (( ${+R_POL[${run}]} )) && polruns+=1
-        (( ${+R_POL[${run}]} && ${+R_BEFORE[${run}]} )) || continue
+    # run ids start with the UTC start time: ordering by id puts the runs in time order, whatever order the lines were appended in
+    RUNS=( ${(o)RUNS} )
+    for run in "${RUNS[@]}"; do (( ${+R_POL[${run}]} )) && polset+=( "${run}" ); done
+    (( ${#polset} > LAST )) && polset=( "${(@)polset[-LAST,-1]}" )
+    polruns=${#polset}
+    for run in "${polset[@]}"; do
+        (( ${+R_BEFORE[${run}]} )) || continue
         _bytes "${R_BEFORE[${run}]}"; [[ -n "${REPLY}" ]] || continue
         rows+=( "${run}" )
     done
-    (( ${#rows} > LAST )) && rows=( "${(@)rows[-LAST,-1]}" )
     nread=${#rows}
     for run in "${rows[@]}"; do
         pols+=( "${R_POL[${run}]}" )
@@ -130,11 +138,11 @@ main() {
         done
         print -r -- ""
     fi
-    local -F med_pol
+    local -F med_pol med_before
     _median "${pols[@]}"; med_pol="${REPLY}"
-    _median "${befores[@]}"; local med_before="${REPLY%.*}"
+    _median "${befores[@]}"; med_before="${REPLY}"
     printf 'median Proof of Life seconds: %.1f\n' "${med_pol}"
-    print -r -- "median cache before (bytes): ${med_before}"
+    printf 'median cache before (bytes): %.1f\n' "${med_before}"
     local -i slow=0 slowsmall=0 i
     for (( i = 1; i <= nread; i++ )); do
         if (( ${pols[i]} > 1.5 * med_pol )); then

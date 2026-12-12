@@ -10,4 +10,11 @@ PR-ABOVE-MEDIAN-COUNTED	bin/vde-pol-cache-report.zsh	            (( ${befores[i]
 PR-VERDICT-ALWAYS-SMALLER	bin/vde-pol-cache-report.zsh	    elif (( slowsmall * 4 >= slow * 3 )); then	    elif (( 1 )); then	tests/unit/pol-cache-report.test.zsh
 PR-MIN-READINGS-IGNORED	bin/vde-pol-cache-report.zsh	    if (( nread < MINREAD )); then	    if (( 0 )); then	tests/unit/pol-cache-report.test.zsh
 PR-UNKNOWN-COUNTED	bin/vde-pol-cache-report.zsh	        _bytes "${R_BEFORE[${run}]}"; [[ -n "${REPLY}" ]] || continue	        :	tests/unit/pol-cache-report.test.zsh
-PR-LAST-IGNORED	bin/vde-pol-cache-report.zsh	    (( ${#rows} > LAST )) && rows=	    (( 0 )) && rows=	tests/unit/pol-cache-report.test.zsh
+PR-LAST-IGNORED	bin/vde-pol-cache-report.zsh	    (( ${#polset} > LAST )) && polset=	    (( 0 )) && polset=	tests/unit/pol-cache-report.test.zsh
+PR-RUN-ID-UNCHECKED	bin/vde-pol-cache-report.zsh	"run":"([0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]{5})"	"run":"([^"]*)"	tests/unit/pol-cache-report.test.zsh
+PR-AFTER-UNCHECKED	bin/vde-pol-cache-report.zsh	            _bytes "${step#pol-cache after: }"	            REPLY=1	tests/unit/pol-cache-report.test.zsh
+PR-DIRECTORY-READ	bin/vde-pol-cache-report.zsh	! -f "${FILE}" || 		tests/unit/pol-cache-report.test.zsh
+PR-OFF-READ	bin/vde-pol-cache-report.zsh	    if [[ "${FILE}" == off ]]; then	    if false; then	tests/unit/pol-cache-report.test.zsh
+PR-APPEND-ORDER	bin/vde-pol-cache-report.zsh	    RUNS=( ${(o)RUNS} )	    :	tests/unit/pol-cache-report.test.zsh
+PR-MEDIAN-INTEGER	bin/vde-pol-cache-report.zsh	${s[$(( k / 2 + 1 ))]}) / 2.0 ))	${s[$(( k / 2 + 1 ))]}) / 2 ))	tests/unit/pol-cache-report.test.zsh
+PR-WINDOW-COUNT-ALL	bin/vde-pol-cache-report.zsh	    polruns=${#polset}	    polruns=${#RUNS}	tests/unit/pol-cache-report.test.zsh

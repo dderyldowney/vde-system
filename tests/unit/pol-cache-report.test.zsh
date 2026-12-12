@@ -130,7 +130,8 @@ main() {
     rm -f -- "${HIST}"
     for i in 1 2 3 4 5 6 7 8; do mk ${i} ${i}GB ${i}GB 340.0; done
     run_tool --last 3
-    expect "R10 --last 3 limits the window to 3 readings" 0 "readings: 3"
+    expect "R10 --last 3 limits the window to 3 readings: the newest three (6, 7, 8)" 0 "readings: 3" "T100006Z" "T100007Z" "T100008Z"
+    refuse "R10 not the oldest runs" "T100001Z" "T100002Z" "T100003Z"
 
     rm -f -- "${HIST}"
     for i in 1 2 3 4 5; do mk ${i} 9GB 9GB 340.0; done
@@ -150,6 +151,54 @@ main() {
     expect "R12 an option without a value is a usage error" 2 "usage"
     run_tool --last 0
     expect "R12 a window that is not a whole number above zero is a usage error" 2 "usage"
+
+    # R13 terminal controls and malformed fields: nothing from the history reaches the terminal unchecked, and a line whose run id, time or seconds do not have the v1 shape does not count
+    rm -f -- "${HIST}"
+    for i in 1 2 3 4 5 6; do mk ${i} 5GB 5GB 340.0; done
+    printf '{"v":1,"run":"20261211T100077Z-1-00001\033[31m","ts":"2026-12-11T10:00:00Z","tree":"unknown","dirty":false,"tier":"full","step":"Proof of Life","seconds":340.0,"result":"pass"}\n' >> "${HIST}"
+    printf '{"v":1,"run":"not-a-run-id","ts":"2026-12-11T10:00:00Z","tree":"unknown","dirty":false,"tier":"full","step":"pol-cache before: 1GB","seconds":0.0,"result":"pass"}\n' >> "${HIST}"
+    printf '{"v":1,"run":"20261211T100078Z-1-00001","ts":"yesterday","tree":"unknown","dirty":false,"tier":"full","step":"pol-cache before: 1GB","seconds":0.0,"result":"pass"}\n' >> "${HIST}"
+    printf '{"v":1,"run":"20261211T100079Z-1-00001","ts":"2026-12-11T10:00:00Z","tree":"unknown","dirty":false,"tier":"full","step":"Proof of Life","seconds":1e9,"result":"pass"}\n' >> "${HIST}"
+    printf '{"v":1,"run":"20261211T100001Z-1-00001","ts":"2026-12-11T10:00:00Z","tree":"unknown","dirty":false,"tier":"full","step":"pol-cache after: \033[31m9GB","seconds":0.0,"result":"pass"}\n' >> "${HIST}"
+    printf '{"v":1,"run":"20261211T100002Z-1-00001","ts":"2026-12-11T10:00:00Z","tree":"unknown","dirty":false,"tier":"full","step":"pol-cache after: rm -rf everything","seconds":0.0,"result":"pass"}\n' >> "${HIST}"
+    run_tool
+    test_start "R13 no terminal control character in the output"
+    if [[ "${OUT}" != *$'\033'* ]]; then test_pass "R13 no ESC in the output"; else test_fail "R13" "an escape character reached the output"; fi
+    expect "R13 malformed run ids, times and seconds do not count" 0 "readings: 6" "Proof of Life runs: 6"
+    refuse "R13 an after value that is not a size is not shown" "rm -rf"
+
+    # R14 only a regular file is read: a directory and a FIFO give "no gate history" and do not hang
+    OUT="$("${TOOL}" --file "${SCRATCH}" 2>&1)"; RC=$?
+    expect "R14 a directory is not a history" 0 "no gate history"
+    mkfifo "${SCRATCH}/fifo" 2>/dev/null
+    OUT="$(timeout 10 "${TOOL}" --file "${SCRATCH}/fifo" 2>&1)"; RC=$?
+    expect "R14 a FIFO is not a history and does not hang" 0 "no gate history"
+
+    # R15 VDE_GATE_HISTORY_FILE=off means no history, even when a file named off exists in the current directory
+    for i in 1 2 3 4 5 6; do print -r -- "" > /dev/null; done
+    rm -f -- "${HIST}"; for i in 1 2 3 4 5 6; do mk ${i} 5GB 5GB 340.0; done
+    cp -- "${HIST}" "${SCRATCH}/off"
+    OUT="$(cd -- "${SCRATCH}" && env VDE_GATE_HISTORY_FILE=off "${TOOL}" 2>&1)"; RC=$?
+    expect "R15 off disables the history" 0 "history is off"
+    refuse "R15 the file named off is not read" "readings: 6"
+
+    # R16 the newest runs are chosen by run id (its start time), not by the order the lines were appended
+    rm -f -- "${HIST}"
+    for i in 8 7 6 5 4 3 2 1; do mk ${i} ${i}GB ${i}GB 340.0; done
+    run_tool --last 3
+    expect "R16 --last 3 lists runs 6, 7 and 8 when they were appended first" 0 "T100006Z" "T100007Z" "T100008Z" "readings: 3"
+    refuse "R16 and not the older runs" "T100001Z" "T100002Z" "T100003Z" "T100004Z" "T100005Z"
+
+    # R17 an even number of readings has a median that can be a half byte; a reading between the halves is below it
+    rm -f -- "${HIST}"
+    mk 1 1B 1B 340.0; mk 2 2B 2B 700.0; mk 3 3B 3B 340.0; mk 4 4B 4B 340.0; run_tool
+    expect "R17 the median is not truncated: 2.5 bytes, and the slow run (2 B) is below it" 0 "median cache before (bytes): 2.5" "slow runs: 1" "slow runs with a cache below the median size: 1"
+
+    # R18 the count of Proof of Life runs follows the window
+    rm -f -- "${HIST}"
+    for i in 1 2 3 4 5 6 7 8; do mk ${i} ${i}GB ${i}GB 340.0; done
+    run_tool --last 3
+    expect "R18 --last 3 counts three Proof of Life runs, not eight" 0 "Proof of Life runs: 3"
 
     rm -rf -- "${SCRATCH}"
     print -r -- ""
