@@ -320,10 +320,16 @@ main() {
         'VDE2 direction'
         'Rust is VDE2 only'
         'every zsh script that makes up VDE'
+        '#904'
+        '#905'
+        '#906'
+        'bin/vde-pol-cache-report.zsh'
+        'test-health baseline'
+        'active use'
     )
-    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' 'VDE2 direction')
+    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' 'VDE2 direction' '#902' '#904' '#905' '#906' 'test-health baseline')
     typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875')
-    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' 'VDE2 direction')
+    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' 'VDE2 direction' '#904' '#905' 'test-health baseline')
     # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
     # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
     # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
