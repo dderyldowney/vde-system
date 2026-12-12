@@ -205,6 +205,8 @@ _report_gate_read() {
     lines=( "${(@f)$(<"${G_FILE}")}" )
     for line in "${lines[@]}"; do
         if [[ "${line}" =~ $re ]] && [[ -n "${match[6]}" ]]; then
+            # The gate's build cache readings ("pol-cache before: <size>") are readings, not timed steps: not rows, not trends.
+            [[ "${match[6]}" == 'pol-cache '* ]] && continue
             grun+=( "${match[1]}" )
             gtier+=( "${match[5]}" )
             gstep+=( "${match[6]}" )
