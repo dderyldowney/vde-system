@@ -18,3 +18,7 @@ RT-TIMING-WRITE-FAILURE-SILENT	tests/run-sovereign-tests.zsh	if ! { print -rn --
 RT-AUDIT-EXIT-CODE-LOST	tests/run-sovereign-tests.zsh	exit "${audit_rc}"	exit 1	tests/unit/runner-timing.test.zsh
 RT-SECONDS-NOT-ONE-DECIMAL	tests/run-sovereign-tests.zsh	secs="$(vde_test_fmt1 "$2")"	secs="$2"	tests/unit/runner-timing.test.zsh
 RT-SUITE-COUNT-WRONG	tests/run-sovereign-tests.zsh	s (${#TIMING_ROWS} suites)"	s (0 suites)"	tests/unit/runner-timing.test.zsh
+DR7-LEAK-EXIT-CODE-NOT-APPLIED	tests/run-sovereign-tests.zsh	::=${VDE_SCRATCH_LEAK_RC}	::=0	tests/unit/suite-scratch-check.test.zsh
+DR7-LEAK-NOT-FLAGGED-FOR-RERUN	tests/run-sovereign-tests.zsh	_VDE_SCRATCH_LEAKED=1	_VDE_SCRATCH_LEAKED=0	tests/unit/suite-scratch-check.test.zsh
+DR4-POOL-SUITE-HOME-IS-CALLER-HOME	tests/run-sovereign-tests.zsh	HOME="${home}" zsh "${f}"	HOME="${HOME}" zsh "${f}"	tests/unit/runner-suite-home.test.zsh
+DR4-POOL-RERUN-HOME-IS-CALLER-HOME	tests/run-sovereign-tests.zsh	HOME="${rehome}" zsh "${f}"	HOME="${HOME}" zsh "${f}"	tests/unit/runner-suite-home.test.zsh
