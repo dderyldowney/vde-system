@@ -1,0 +1,7 @@
+# Mutants for the PR template evidence section (.github/PULL_REQUEST_TEMPLATE.md), judged by tests/unit/project-isolation-wiring.test.zsh (P18a, P18b, P18c; Refs #778). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+PT-RED-LABEL-DROPPED-FROM-EVIDENCE-LINE	.github/PULL_REQUEST_TEMPLATE.md	- [ ] **RED**: *Describe	- [ ] Describe	tests/unit/project-isolation-wiring.test.zsh
+PT-FAILING-RUN-NOT-REQUESTED	.github/PULL_REQUEST_TEMPLATE.md	paste its literal failing run below.	paste it below.	tests/unit/project-isolation-wiring.test.zsh
+PT-PASSING-RUN-NOT-REQUESTED	.github/PULL_REQUEST_TEMPLATE.md	paste its literal passing run below.	paste it below.	tests/unit/project-isolation-wiring.test.zsh
+PT-BOTH-RUNS-NOTICE-DROPPED	.github/PULL_REQUEST_TEMPLATE.md	 Both the RED run and the GREEN run must appear in this PR.		tests/unit/project-isolation-wiring.test.zsh
+PT-STORY-WORDS-RETURN	.github/PULL_REQUEST_TEMPLATE.md	### **III. Test evidence (RED and GREEN)**	### **III. The Trial of the Gauntlet (Test Plan)**	tests/unit/project-isolation-wiring.test.zsh
