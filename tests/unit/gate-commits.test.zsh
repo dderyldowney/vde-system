@@ -107,6 +107,33 @@ test_start "range: a remote name that is not configured counts every remote-trac
 range_of nosuch "refs/heads/feat ${R2} refs/heads/feat ${ZERO40}"
 (( RC == 0 )) && [[ -z "${OUT}" ]]; verdict "R1 and R2 are both on some remote, so nothing is listed" $? "got [${OUT}] rc ${RC}"
 
+# An existing remote branch that merged develop (issue #912): the commits the merge brings in are on the remote already.
+typeset mrepo="${base}/range-merge"
+mkdir -p "${mrepo}" && git -C "${mrepo}" init -q && git -C "${mrepo}" config user.email t@t && git -C "${mrepo}" config user.name t
+# commit_file <dir> <file> <subject>: a commit that adds its own file, so two branches can be merged without a conflict.
+commit_file() {
+    print -r -- "$3" > "$1/$2"
+    git -C "$1" add "$2" && git -C "$1" commit -qm "$3"
+}
+commit_file "${mrepo}" base0 base0
+typeset MB MD MF1 MM MF2
+MB="$(git -C "${mrepo}" rev-parse HEAD)"
+git -C "${mrepo}" checkout -q -b dev && commit_file "${mrepo}" dev1 dev1; MD="$(git -C "${mrepo}" rev-parse HEAD)"
+git -C "${mrepo}" checkout -q -b feat "${MB}" && commit_file "${mrepo}" feat1 feat1; MF1="$(git -C "${mrepo}" rev-parse HEAD)"
+git -C "${mrepo}" remote add origin /nonexistent-origin
+git -C "${mrepo}" update-ref refs/remotes/origin/dev "${MD}"
+git -C "${mrepo}" update-ref refs/remotes/origin/feat "${MF1}"
+git -C "${mrepo}" merge -q --no-edit -m "merge dev" dev; MM="$(git -C "${mrepo}" rev-parse HEAD)"
+commit_file "${mrepo}" feat2 feat2; MF2="$(git -C "${mrepo}" rev-parse HEAD)"
+
+test_start "range: an existing branch that merged develop lists its own new commits, not the commits develop brought in"
+OUT="$(cd "${mrepo}" && print -r -- "refs/heads/feat ${MF2} refs/heads/feat ${MF1}" | vde_gate_range_commits origin 2>&1)"; RC=$?
+(( RC == 0 )) && [[ "${OUT}" == "${MM}"$'\n'"${MF2}" ]]; verdict "the merge and the new commit, oldest first; the develop commit is already on origin" $? "got [${OUT}] rc ${RC}; the develop commit is ${MD}"
+
+test_start "range: the same push with a remote name that is not configured counts every remote-tracking ref"
+OUT="$(cd "${mrepo}" && print -r -- "refs/heads/feat ${MF2} refs/heads/feat ${MF1}" | vde_gate_range_commits nosuch 2>&1)"; RC=$?
+(( RC == 0 )) && [[ "${OUT}" == "${MM}"$'\n'"${MF2}" ]]; verdict "the merge and the new commit, with every remote-tracking ref counted" $? "got [${OUT}] rc ${RC}"
+
 # =====================================================================================
 # B. vde_gate_step_name
 # =====================================================================================
