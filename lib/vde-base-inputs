@@ -1,0 +1,71 @@
+#!/usr/bin/env zsh
+# @shared-law (Forge Component)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+
+# lib/vde-base-inputs - what the vde-base image is built from, and one hash of it (issue #918)
+#
+# `bin/vde init` builds vde-base:latest only when no such image exists, and the Proof of Life builds only the python
+# target FROM it, so an image built from older inputs would be certified against a newer tree. bin/vde-rebuild labels the
+# base image it builds with vde_base_inputs_hash (vde.base-inputs); the push gate compares that label with the hash of the
+# tree under test and builds the base from the tree when they differ.
+#
+# The inputs are read from the base Dockerfile itself: the Dockerfile and the source of every COPY and ADD line (a COPY
+# --from=... source is not part of the build context and is skipped). A new COPY line joins the hash with no edit here.
+#
+#   vde_base_input_paths [root]   prints the input paths relative to root, one per line, sorted; status 1 without the Dockerfile
+#   vde_base_inputs_hash [root]   prints one sha256 over the inputs (path, mode bit and bytes of every file); status 1 when the
+#                                 Dockerfile or a COPY source is missing: the image could not be built from this tree
+#
+# Dependencies: sort, find, cat and sha256sum (or shasum -a 256).
+
+if (( ${+functions[vde_base_inputs_hash]} )); then
+    return 0
+fi
+
+typeset -g _VDE_BASE_DOCKERFILE="configs/docker/vde-base.Dockerfile"
+
+vde_base_input_paths() {
+    local root="${1:-${VDE_ROOT_DIR}}" line
+    local -a words
+    [[ -r "${root}/${_VDE_BASE_DOCKERFILE}" ]] || return 1
+    {
+        print -r -- "${_VDE_BASE_DOCKERFILE}"
+        while IFS= read -r line || [[ -n "${line}" ]]; do
+            [[ "${line}" =~ '^[[:space:]]*(COPY|ADD)[[:space:]]+(.*)$' ]] || continue
+            words=( ${=match[2]} )
+            (( ${words[(I)--from=*]} )) && continue
+            words=( ${words:#--*} )
+            (( ${#words} >= 2 )) || continue
+            print -rl -- "${(@)words[1,-2]}"
+        done < "${root}/${_VDE_BASE_DOCKERFILE}"
+    } | LC_ALL=C sort -u
+}
+
+vde_base_inputs_hash() {
+    local root="${1:-${VDE_ROOT_DIR}}" p f out
+    local -a paths files
+    paths=( ${(f)"$(vde_base_input_paths "${root}")"} )
+    (( ${#paths} )) || return 1
+    for p in "${paths[@]}"; do
+        if [[ -d "${root}/${p}" ]]; then
+            files+=( ${(f)"$(cd "${root}" && find "${p}" -type f | LC_ALL=C sort)"} )
+        elif [[ -f "${root}/${p}" ]]; then
+            files+=( "${p}" )
+        else
+            return 1
+        fi
+    done
+    out="$(
+        cd "${root}" || exit 1
+        for f in "${files[@]}"; do
+            print -rn -- "${f}"$'\0'
+            [[ -x "${f}" ]] && print -rn -- "x" || print -rn -- "-"
+            print -rn -- $'\0'
+            cat -- "${f}"
+            print -rn -- $'\0'
+        done | { command -v sha256sum >/dev/null 2>&1 && sha256sum || shasum -a 256; }
+    )" || return 1
+    [[ -n "${out}" ]] || return 1
+    print -r -- "${out%% *}"
+}

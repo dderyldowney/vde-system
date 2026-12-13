@@ -1257,6 +1257,73 @@ typeset probe_line=""
 [[ -f "${GSTATE}/probe.log" ]] && probe_line="$(<"${GSTATE}/probe.log")"
 [[ "${probe_line}" == home=*" index=unset" && "${probe_line}" != "home=${GT_BASE}/callerhome index="* ]]; verdict "HOME is the gate's scratch HOME and GIT_INDEX_FILE is unset in the suite" $? "the suite saw [${probe_line}] (rc ${GATE_RC})"
 
+# --- F: the gate builds vde-base from the tree when the image on the machine was built from other inputs (issue #918) ------
+# `vde init` builds vde-base only when no image exists and the Proof of Life builds only the python target FROM it, so a base image
+# built from older inputs would be certified against a newer tree. bin/vde-rebuild labels the base image with a hash of its inputs
+# (vde.base-inputs); the gate compares that label with the hash of the tree and builds the base from the tree when they differ.
+typeset GT_DOCKER="${GT_BASE}/docker-stubs"
+mkdir -p "${GT_DOCKER}" "${GT}/configs/docker" "${GT}/scripts"
+cp "${VDE_ROOT_DIR}/lib/vde-base-inputs" "${GT}/lib/" 2>/dev/null
+print -rl -- 'FROM scratch' 'COPY scripts/s.zsh /s.zsh' > "${GT}/configs/docker/vde-base.Dockerfile"
+print -r -- "base input" > "${GT}/scripts/s.zsh"
+put_stub "${GT}/bin/vde-rebuild" '#!/usr/bin/env zsh
+typeset _ZSH_PURE=${(%):-%x}
+print -r -- "$*" >> "@STATE@/rebuild.log"
+typeset rc=0
+[[ -f "@STATE@/rebuild.rc" ]] && rc="$(<"@STATE@/rebuild.rc")"
+exit ${rc}'
+chmod +x "${GT}/bin/vde-rebuild"
+put_stub "${GT_DOCKER}/docker" '#!/usr/bin/env zsh
+typeset _ZSH_PURE=${(%):-%x}
+# only "image inspect vde-base:latest" is answered: the image exists when @STATE@/image does; --format prints @STATE@/label
+if [[ "$1 $2" == "image inspect" ]]; then
+    [[ -f "@STATE@/image" ]] || exit 1
+    [[ "$3" == --format ]] && print -r -- "$(<"@STATE@/label")"
+    exit 0
+fi
+exit 1'
+chmod +x "${GT_DOCKER}/docker"
+source "${VDE_ROOT_DIR}/lib/vde-base-inputs" 2>/dev/null
+typeset BASE_HASH="$(vde_base_inputs_hash "${GT}")"
+
+# gt_base_run <tier> <label>: a gate-tree run with the stub docker; the image exists with that label (the word NONE: no image).
+gt_base_run() {
+    gt_reset; rm -f "${GSTATE}/rebuild.log" "${GSTATE}/rebuild.rc" "${GSTATE}/image" "${GSTATE}/label"
+    if [[ "$2" != NONE ]]; then print -r -- "$2" > "${GSTATE}/label"; : > "${GSTATE}/image"; fi
+    GATE_OUT="$(cd "${GT}" && PATH="${GT_DOCKER}:${GT_STUBS}:${PATH}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh "$1" 2>&1)"; GATE_RC=$?
+}
+gt_rebuild_calls() { [[ -f "${GSTATE}/rebuild.log" ]] && print -r -- "$(<"${GSTATE}/rebuild.log")"; return 0 }
+
+test_start "vde-base inputs: the hash of the fixture tree exists (the checks below depend on it)"
+[[ "${BASE_HASH}" =~ '^[0-9a-f]{64}$' ]]; verdict "a sha256 for the fixture's base inputs" $? "got [${BASE_HASH}]"
+
+test_start "gate-tree full: a base image built from other inputs is rebuilt from the tree, before the Proof of Life"
+gt_base_run full "not-this-hash"
+typeset pos_base="${GATE_OUT[(i)\[gate\] vde-base build finished]}" pos_pol="${GATE_OUT[(i)\[gate\] Proof of Life finished]}"
+[[ "$(gt_rebuild_calls)" == "--vm base" && ${GATE_RC} -eq 0 ]] && (( pos_base < pos_pol )); verdict "'--vm base' ran once, timed as its own step, before the Proof of Life" $? "calls [$(gt_rebuild_calls)] rc ${GATE_RC} base@${pos_base} pol@${pos_pol}: ${GATE_OUT[1,300]}"
+
+test_start "gate-tree full: a base image built before the label existed (empty label) is rebuilt"
+gt_base_run full ""
+[[ "$(gt_rebuild_calls)" == "--vm base" ]]; verdict "an empty label differs from the tree's hash" $? "calls [$(gt_rebuild_calls)]"
+
+test_start "gate-tree full: a base image built from this tree's inputs is left alone"
+gt_base_run full "${BASE_HASH}"
+[[ -z "$(gt_rebuild_calls)" && "${GATE_OUT}" != *"vde-base build"* && ${GATE_RC} -eq 0 ]]; verdict "no rebuild and no extra step line" $? "calls [$(gt_rebuild_calls)] rc ${GATE_RC}"
+
+test_start "gate-tree full: with no base image nothing is built here (vde init builds it, labelled)"
+gt_base_run full NONE
+[[ -z "$(gt_rebuild_calls)" && ${GATE_RC} -eq 0 ]]; verdict "no rebuild" $? "calls [$(gt_rebuild_calls)] rc ${GATE_RC}"
+
+test_start "gate-tree full: a base build that fails fails the gate and the Proof of Life does not run"
+gt_base_run full "not-this-hash" >/dev/null 2>&1
+rm -f "${GSTATE}/rebuild.log" "${GSTATE}/steps.log"; print -r -- 1 > "${GSTATE}/rebuild.rc"
+GATE_OUT="$(cd "${GT}" && PATH="${GT_DOCKER}:${GT_STUBS}:${PATH}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh full 2>&1)"; GATE_RC=$?
+(( GATE_RC == 2 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"vde-base"*"Push blocked"* ]]; verdict "rc 2, behave did not run, the message names vde-base" $? "rc ${GATE_RC}; steps [$(gt_steps)]: ${GATE_OUT[1,400]}"
+
+test_start "gate-tree fast: the fast tier never builds the base image"
+gt_base_run fast "not-this-hash"
+[[ -z "$(gt_rebuild_calls)" ]]; verdict "no rebuild in the fast tier" $? "calls [$(gt_rebuild_calls)]"
+
 gt_reset
 
 echo "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"

@@ -33,3 +33,7 @@ GT-SUITE-FAILURE-CONTINUES	githooks/gate-tree.zsh	_gate_timed "unit suite ${_s}"
 GT-EXIT-CODE-LOST	githooks/gate-tree.zsh	exit ${_gate_rc}	exit 0	tests/unit/pre-push-gate-commits.test.zsh
 GT-STEP-STATUS-LOST	githooks/gate-tree.zsh	"$@" || rc=$?	"$@" || rc=0	tests/unit/pre-push-gate-commits.test.zsh
 GT-HISTORY-RESULT-ALWAYS-PASS	githooks/gate-tree.zsh	(( rc == 0 )) && _result=pass	_result=pass	tests/unit/gate-step-history.test.zsh
+GT-BASE-ALWAYS-CURRENT	githooks/gate-tree.zsh	[[ "${_have}" != "${_want}" ]]	false	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-ALWAYS-REBUILT	githooks/gate-tree.zsh	[[ "${_have}" != "${_want}" ]]	true	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-NO-IMAGE-REBUILT	githooks/gate-tree.zsh	docker image inspect vde-base:latest >/dev/null 2>&1 || return 1	:	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-BUILD-FAILURE-IGNORED	githooks/gate-tree.zsh	if ! "${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh

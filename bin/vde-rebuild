@@ -28,6 +28,7 @@ export VDE_ROOT_DIR
 
 source "${VDE_ROOT_DIR}/lib/vm-common"
 source "${VDE_ROOT_DIR}/lib/vde-build-cache"
+source "${VDE_ROOT_DIR}/lib/vde-base-inputs"
 export VDE_IN_REBUILD=1
 
 # Function trace support (activates only when VDE_TRACE_MODE is set)
@@ -145,6 +146,10 @@ build_base_image() {
 
     local -a build_cmd=(docker build)
     [[ "${PULL}" == "true" ]] && build_cmd+=(--pull)
+    # The image records what it was built from (lib/vde-base-inputs, issue #918), so a later check can tell an image built from
+    # other inputs than the tree's. A label is image metadata: it adds no layer and does not touch the build cache.
+    local base_hash
+    base_hash="$(vde_base_inputs_hash "${VDE_ROOT_DIR}" 2>/dev/null)" && build_cmd+=(--label "vde.base-inputs=${base_hash}")
     build_cmd+=(-t vde-base:latest -f "${CONFIGS_DIR}/vde-base.Dockerfile" "${VDE_ROOT_DIR}")
     
     if [[ "${NOCACHE}" == "true" ]] ; then
