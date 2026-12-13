@@ -10,10 +10,10 @@
 - [ ] **Unbreakable Link**: Closes # (Must use 'Closes #N' to auto-close the Signet)
 - [ ] **Project item**: the item is in the owner's private Project with its Goal, the pull request is added to it (`wo place pr N GOAL`); Waiting on = You at the halt, Done at the merge
 
-### **III. The Trial of the Gauntlet (Test Plan)**
+### **III. Test evidence (RED and GREEN)**
 **Mandatory Evidence of the Heartbeat**:
-- [ ] **Red Gauntlet**: *Describe/Link the failing test created.*
-- [ ] **Green Victory**:
+- [ ] **RED**: *Describe/Link the failing test created, and paste its failing run.*
+- [ ] **GREEN**: the same test passing after the change.
 > **MANDATE**: Paste the **LITERAL TERMINAL OUTPUT** of the verification suite below. Paraphrasing or summaries are forbidden.
 ```text
 (Paste terminal output here)

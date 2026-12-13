@@ -45,6 +45,17 @@ expect_order() {
     [[ "${pre}" == *"${first}"* ]] && test_pass "${label}" || test_fail "${label}" "${rel}: '${first}' does not come before '${second}'"
 }
 
+# expect_absent LABEL REL FRAG...: the file holds none of the fragments
+expect_absent() {
+    local label="$1" rel="$2"; shift 2
+    local text frag hit=''
+    test_start "${label}"
+    [[ -f "${ROOT}/${rel}" ]] || { test_fail "${label}" "${rel} is missing or not a regular file"; return; }
+    text="$(read_file "${rel}")"
+    for frag in "$@"; do [[ "${text}" == *"${frag}"* ]] && hit+="${hit:+ | }${frag}"; done
+    [[ -z "${hit}" ]] && test_pass "${label}" || test_fail "${label}" "${rel} still holds: ${hit}"
+}
+
 main() {
 
     # Wiring test for the project isolation rule (owner's standing order, 2026-12-09): project work is scoped exclusively to the owner's
@@ -133,6 +144,10 @@ main() {
     expect_frags "P13b AGENTS.md: a failed Done update is retried and checked" AGENTS.md 'retry it before any other work' 'wo verify'
     expect_frags "P13c git-manager: a failed Done update is retried" .gemini/SKILLS/git-manager.md 'retry it before any other work'
     expect_frags "P13d workflow: a failed Done update is retried" .gemini/RULES/workflow.md 'retry it before any other work'
+
+    # P18: the PR template asks for the evidence in plain words, RED and GREEN, as the PR-evidence check reads them (Refs #778)
+    expect_frags "P18a the PR template has a RED and a GREEN evidence line" .github/PULL_REQUEST_TEMPLATE.md '**RED**' '**GREEN**'
+    expect_absent "P18b the PR template no longer names the evidence in story words" .github/PULL_REQUEST_TEMPLATE.md 'Red Gauntlet' 'Green Victory' 'Trial of the Gauntlet'
     expect_order "P14 the handoff reads the work order before the repository checks" .gemini/STATE/handoff.md '`wo brief`' 'git fetch origin'
     expect_order "P15 CLAUDE.md: the CHRONICLE step adds the PR to the item" CLAUDE.md '`gh pr create`' 'wo place pr'
     # P16: the order checker bites on in-memory text (a swapped pair is reported, a correct pair is not)
