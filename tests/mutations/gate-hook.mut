@@ -41,3 +41,14 @@ GT-BASE-BUILD-FAILURE-IGNORED	githooks/gate-tree.zsh	elif (( _brc != 0 )); then	
 GT-BASE-DEADLINE-DROPPED	githooks/gate-tree.zsh	timeout -k 30 "$(_gate_base_seconds)" "${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base || _brc=$?	"${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base || _brc=$?	tests/unit/pre-push-gate-commits.test.zsh
 GT-BASE-LABEL-NOT-VERIFIED	githooks/gate-tree.zsh	if [[ -z "${_want}" || "${_have}" != "${_want}" ]]; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
 GT-BASE-DOCKER-ERROR-IS-NO-IMAGE	githooks/gate-tree.zsh	_ids="$(docker images -q vde-base:latest 2>/dev/null)" || { print -r -- "unknown docker cannot list images"; return 0; }	_ids="$(docker images -q vde-base:latest 2>/dev/null)"	tests/unit/pre-push-gate-commits.test.zsh
+GT-POL-CAP-DROPPED	githooks/gate-tree.zsh	VDE_BUILD_CACHE_MAX="${VDE_GATE_BUILD_CACHE_MAX:-16000MB}" python3 -m behave	python3 -m behave	tests/unit/pre-push-gate-commits.test.zsh
+GT-POL-CAP-OVERRIDE-IGNORED	githooks/gate-tree.zsh	${VDE_GATE_BUILD_CACHE_MAX:-16000MB}	16000MB	tests/unit/pre-push-gate-commits.test.zsh
+GT-POL-CAP-BACK-TO-DEFAULT	githooks/gate-tree.zsh	:-16000MB}	:-7722MB}	tests/unit/pre-push-gate-commits.test.zsh
+PH-FETCH-NOT-RUN	githooks/proof-of-life-hook.zsh	if vde_gate_refresh_remote "${1:-}"; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-STRICT-NOT-PASSED	githooks/proof-of-life-hook.zsh	vde_gate_range_commits "${1:-}" "${_strict}")	vde_gate_range_commits "${1:-}")	tests/unit/pre-push-gate-commits.test.zsh
+PH-FETCH-FAILURE-NOT-SAID	githooks/proof-of-life-hook.zsh	could not be fetched, so the local	was fetched, so the local	tests/unit/pre-push-gate-commits.test.zsh
+PH-FETCH-WHEN-NOTHING-TO-CERTIFY	githooks/proof-of-life-hook.zsh	if (( _carries )); then	if true; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-WARNING-ON-STDOUT	githooks/proof-of-life-hook.zsh	from another branch.${RESET}" >&2	from another branch.${RESET}"	tests/unit/pre-push-gate-commits.test.zsh
+PH-TRUST-NOT-APPLIED	githooks/proof-of-life-hook.zsh	| vde_gate_trust_ref_lines "${1:-}")"	| cat)"	tests/unit/pre-push-gate-commits.test.zsh
+PH-YELLOW-MUTABLE	githooks/proof-of-life-hook.zsh	typeset -r YELLOW=	typeset YELLOW=	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-NO-DOCKERFILE-IS-ERROR	githooks/gate-tree.zsh	[[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || { print -r -- current; return 0; }	:	tests/unit/pre-push-gate-commits.test.zsh

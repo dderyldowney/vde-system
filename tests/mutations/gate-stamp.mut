@@ -22,7 +22,8 @@ PS-HIDDEN-FLAGS-IGNORED	lib/vde-pol-stamp	[[ "${flags}" != *$'\n'[^H]\ * && "${f
 GC-DELETE-LISTED	lib/vde-gate-commits	_vde_gate_is_zero "${lsha}" && continue	false && continue	tests/unit/gate-commits.test.zsh
 GC-UNKNOWN-RSHA-TRUSTED	lib/vde-gate-commits	 || ! git cat-file -e "${rsha}^{commit}" 2>/dev/null; then	; then	tests/unit/gate-commits.test.zsh
 GC-REMOTE-UNCONFIGURED-TRUSTED	lib/vde-gate-commits	 && git config --get "remote.${remote}.url" >/dev/null 2>&1; then	; then	tests/unit/gate-commits.test.zsh
-GC-RANGE-NEWEST-FIRST	lib/vde-gate-commits	git rev-list --topo-order --reverse "${rsha}..	git rev-list --topo-order "${rsha}..	tests/unit/gate-commits.test.zsh
+GC-RANGE-NEWEST-FIRST	lib/vde-gate-commits	git rev-list --topo-order --reverse "${rsha}..${lsha}" --not	git rev-list --topo-order "${rsha}..${lsha}" --not	tests/unit/gate-commits.test.zsh
+GC-STRICT-RANGE-NEWEST-FIRST	lib/vde-gate-commits	listed="$(git rev-list --topo-order --reverse "${rsha}..${lsha}")" || return 1	listed="$(git rev-list --topo-order "${rsha}..${lsha}")" || return 1	tests/unit/gate-commits.test.zsh
 GC-DUPLICATES-LISTED	lib/vde-gate-commits	(( ${seen[(Ie)${sha}]} == 0 )) || continue	true	tests/unit/gate-commits.test.zsh
 GC-LAST-LINE-DROPPED	lib/vde-gate-commits	 || [[ -n "${lref}" ]]; do	; do	tests/unit/gate-commits.test.zsh
 GC-STEP-NAME-WRONG	lib/vde-gate-commits	1) print -r -- "the Sovereign Audit" ;;	1) print -r -- "the Sovereign suite" ;;	tests/unit/gate-commits.test.zsh
@@ -41,3 +42,11 @@ GC-EXISTING-BRANCH-REMOTE-COMMITS-RECERTIFIED	lib/vde-gate-commits	"${rsha}..${l
 GC-ONREMOTE-COUNTS-ANY-REMOTE	lib/vde-gate-commits	onremote=( "--remotes=${remote}" )	onremote=( --remotes )	tests/unit/gate-commits.test.zsh
 GC-EXISTING-BRANCH-COUNTS-ANY-REMOTE	lib/vde-gate-commits	"${rsha}..${lsha}" --not "${onremote[@]}")" || return 1	"${rsha}..${lsha}" --not --remotes)" || return 1	tests/unit/gate-commits.test.zsh
 GC-STEP-7-UNNAMED	lib/vde-gate-commits	7) print -r -- "the vde-base build" ;;	7) print -r -- "the Proof of Life" ;;	tests/unit/gate-commits.test.zsh
+GC-REFRESH-NO-PRUNE	lib/vde-gate-commits	fetch --quiet --prune --no-tags	fetch --quiet --no-tags	tests/unit/gate-commits.test.zsh
+GC-STRICT-IGNORED	lib/vde-gate-commits	elif [[ "${strict}" == 1 ]]; then	elif false; then	tests/unit/gate-commits.test.zsh
+GC-REFRESH-ALWAYS-SUCCEEDS	lib/vde-gate-commits	timeout "$(_vde_gate_fetch_seconds)" git fetch	true git fetch	tests/unit/gate-commits.test.zsh
+GC-REFRESH-ANY-REFSPEC	lib/vde-gate-commits	[[ "$(git config --get-all "remote.${remote}.fetch" 2>/dev/null)" == "+refs/heads/*:refs/remotes/${remote}/*" ]] || return 1	:	tests/unit/gate-commits.test.zsh
+GC-REFRESH-ANY-PUSH-URL	lib/vde-gate-commits	[[ -n "${fetch_url}" && "${fetch_url}" == "${push_url}" ]] || return 1	:	tests/unit/gate-commits.test.zsh
+GC-FETCH-TIMEOUT-ZERO-ACCEPTED	lib/vde-gate-commits	if [[ "${v}" == <1-> ]]; then	if [[ "${v}" == <0-> ]]; then	tests/unit/gate-commits.test.zsh
+GC-REFRESH-WRITES-FETCH-HEAD	lib/vde-gate-commits	--no-tags --no-write-fetch-head	--no-tags	tests/unit/gate-commits.test.zsh
+GC-TRUST-KEEPS-STALE-TIP	lib/vde-gate-commits	[[ "${now}" == "${tx}" ]] || tx="0000000000000000000000000000000000000000"	:	tests/unit/gate-commits.test.zsh

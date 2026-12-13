@@ -144,6 +144,105 @@ range_merge nosuch
 wl=( "${MM}" "${MM2}" "${MF2}" ); wl=( ${(on)wl} ); want="${(F)wl}"
 (( RC == 0 )) && [[ "${OUT}" == "${want}" ]]; verdict "both merges and the new commit; the side commit is on other/side, which counts here" $? "got [${OUT}] rc ${RC}; the side commit is ${MS}"
 
+# Issue #914: the local remote-tracking refs are only as fresh as the last fetch, so the hook fetches first, and when it cannot
+# the range does not trust them (second argument 1: an existing branch takes the plain rsha..lsha range).
+test_start "range: with the strict argument an existing branch lists every commit over the remote tip, merged ones included"
+OUT="$(cd "${mrepo}" && print -r -- "refs/heads/feat ${MF2} refs/heads/feat ${MF1}" | vde_gate_range_commits origin 1 2>&1)"; RC=$?
+typeset -a got5; got5=( ${(f)OUT} )
+(( RC == 0 && ${#got5} == 5 && ${got5[(I)${MD}]} )) && [[ "${got5[-1]}" == "${MF2}" ]]; verdict "five commits, oldest first (the tip last), the develop commit among them, although origin/dev holds it" $? "got [${OUT}] rc ${RC}; the develop commit is ${MD}"
+
+typeset frem="${base}/fetch-remote.git" fwork="${base}/fetch-work"
+git init -q --bare "${frem}" && git -C "${frem}" symbolic-ref HEAD refs/heads/trunk
+mkdir -p "${fwork}" && git -C "${fwork}" init -q && git -C "${fwork}" symbolic-ref HEAD refs/heads/trunk && git -C "${fwork}" config user.email t@t && git -C "${fwork}" config user.name t
+commit_in "${fwork}" base0 base0 base0
+typeset FB FS FM FF
+FB="$(git -C "${fwork}" rev-parse HEAD)"
+git -C "${fwork}" remote add origin "${frem}"
+git -C "${fwork}" push -q origin trunk
+git -C "${fwork}" checkout -q -b topic && commit_in "${fwork}" topic1 topic1 topic1; FS="$(git -C "${fwork}" rev-parse HEAD)"
+git -C "${fwork}" push -q origin topic
+git -C "${fwork}" fetch -q origin
+# The remote loses the topic branch after our last fetch: the local origin/topic ref is stale and points at a commit the remote no longer holds.
+git -C "${frem}" update-ref -d refs/heads/topic
+git -C "${fwork}" checkout -q -b feat "${FB}" && git -C "${fwork}" merge -q --no-ff --no-edit -m "merge topic" topic; FM="$(git -C "${fwork}" rev-parse HEAD)"
+commit_in "${fwork}" feat1 feat1 feat1; FF="$(git -C "${fwork}" rev-parse HEAD)"
+
+fresh_range() {  # fresh_range: the sorted range of a new push of feat in OUT (and its status in RC)
+    local -a got
+    OUT="$(cd "${fwork}" && print -r -- "refs/heads/feat ${FF} refs/heads/feat ${ZERO40}" | vde_gate_range_commits origin 2>&1)"; RC=$?
+    got=( ${(on)${(f)OUT}} )
+    OUT="${(F)got}"
+}
+
+test_start "refresh: before the fetch the stale origin/topic ref hides a commit the remote does not hold (the gap this issue closes)"
+fresh_range
+(( RC == 0 )) && [[ "${OUT}" != *"${FS}"* ]]; verdict "the topic commit is not listed while its stale ref is trusted" $? "got [${OUT}]; the topic commit is ${FS}"
+
+test_start "refresh: vde_gate_refresh_remote fetches with prune, and the stale ref is gone"
+(cd "${fwork}" && vde_gate_refresh_remote origin); RC=$?
+(( RC == 0 )) && ! git -C "${fwork}" show-ref --verify --quiet refs/remotes/origin/topic; verdict "status 0 and refs/remotes/origin/topic is pruned" $? "rc ${RC}"
+
+test_start "refresh: after the fetch the range lists the topic commit, the merge and the new commit"
+fresh_range
+wl=( "${FS}" "${FM}" "${FF}" ); wl=( ${(on)wl} ); want="${(F)wl}"
+(( RC == 0 )) && [[ "${OUT}" == "${want}" ]]; verdict "all three are certified" $? "got [${OUT}] rc ${RC}"
+
+test_start "refresh: a remote that cannot be fetched gives a non-zero status quickly, and so does a name that is not configured or is a URL"
+git -C "${fwork}" remote add broken /nonexistent-remote
+zmodload zsh/datetime; typeset -F fr0=${EPOCHREALTIME}
+(cd "${fwork}" && vde_gate_refresh_remote broken); typeset -i rc_broken=$?
+(cd "${fwork}" && vde_gate_refresh_remote nosuch); typeset -i rc_nosuch=$?
+(cd "${fwork}" && vde_gate_refresh_remote ""); typeset -i rc_empty=$?
+# A URL fetches fine but updates no remote-tracking ref, so it must not count as a refresh.
+(cd "${fwork}" && vde_gate_refresh_remote "${frem}"); typeset -i rc_url=$?
+(( rc_broken != 0 && rc_nosuch != 0 && rc_empty != 0 && rc_url != 0 && EPOCHREALTIME - fr0 < 30 )); verdict "broken, unknown, empty and URL remote names all fail within 30 s" $? "broken ${rc_broken}, nosuch ${rc_nosuch}, empty ${rc_empty}, url ${rc_url}"
+
+# Review of #915: what the refresh may touch, how long it may wait, and what it may leave behind.
+test_start "refresh: a remote whose fetch refspec maps outside refs/remotes/<remote>/ is refused, and nothing outside is pruned"
+git -C "${fwork}" remote add mirror "${frem}"
+git -C "${fwork}" config remote.mirror.fetch '+refs/heads/*:refs/mine/*'
+git -C "${fwork}" update-ref refs/mine/gone "${FB}"
+(cd "${fwork}" && vde_gate_refresh_remote mirror); RC=$?
+(( RC != 0 )) && git -C "${fwork}" show-ref --verify --quiet refs/mine/gone; verdict "status non-zero and refs/mine/gone is still there" $? "rc ${RC}"
+
+test_start "refresh: a remote whose push URL differs from its fetch URL is refused (the refs say nothing about where the push goes)"
+git -C "${fwork}" remote add split "${frem}"
+git -C "${fwork}" config remote.split.pushurl /somewhere/else.git
+(cd "${fwork}" && vde_gate_refresh_remote split); RC=$?
+(( RC != 0 )); verdict "status non-zero" $? "rc ${RC}"
+
+test_start "refresh: VDE_GATE_FETCH_TIMEOUT is a whole number of seconds of 1 or more, else 60 (0 would switch the deadline off)"
+typeset ft0 ftx ft5 ftd
+ft0="$(VDE_GATE_FETCH_TIMEOUT=0 _vde_gate_fetch_seconds)"; ftx="$(VDE_GATE_FETCH_TIMEOUT=abc _vde_gate_fetch_seconds)"
+ft5="$(VDE_GATE_FETCH_TIMEOUT=5 _vde_gate_fetch_seconds)"; ftd="$(env -u VDE_GATE_FETCH_TIMEOUT zsh -c 'source "$1"; _vde_gate_fetch_seconds' _ "${VDE_ROOT_DIR}/lib/vde-gate-commits")"
+[[ "${ft0}" == 60 && "${ftx}" == 60 && "${ft5}" == 5 && "${ftd}" == 60 ]]; verdict "0 and abc give 60, 5 gives 5, unset gives 60" $? "0:[${ft0}] abc:[${ftx}] 5:[${ft5}] unset:[${ftd}]"
+
+test_start "refresh: the caller's FETCH_HEAD is left as it was"
+print -r -- "caller-marker" > "${fwork}/.git/FETCH_HEAD"
+(cd "${fwork}" && vde_gate_refresh_remote origin); RC=$?
+(( RC == 0 )) && [[ "$(<"${fwork}/.git/FETCH_HEAD")" == "caller-marker" ]]; verdict "FETCH_HEAD still holds the caller's text" $? "rc ${RC}; FETCH_HEAD: [$(<"${fwork}/.git/FETCH_HEAD")]"
+
+# vde_gate_trust_ref_lines: a remote tip Git advertised that the refreshed remote no longer holds is not a boundary.
+test_start "trust: a remote tip that the refreshed remote no longer holds turns the line into a new-branch line"
+git -C "${fwork}" checkout -q -b old "${FB}" && commit_in "${fwork}" old1 old1 old1; typeset OX="$(git -C "${fwork}" rev-parse HEAD)"
+git -C "${fwork}" push -q origin old
+git -C "${fwork}" fetch -q origin
+git -C "${frem}" update-ref -d refs/heads/old
+(cd "${fwork}" && vde_gate_refresh_remote origin)
+git -C "${fwork}" checkout -q -b old2 && commit_in "${fwork}" old2 old2 old2; typeset OY="$(git -C "${fwork}" rev-parse HEAD)"
+typeset lines_in="refs/heads/old ${OY} refs/heads/old ${OX}"
+typeset lines_out="$(cd "${fwork}" && print -r -- "${lines_in}" | vde_gate_trust_ref_lines origin)"
+typeset plain="$(cd "${fwork}" && print -r -- "${lines_in}" | vde_gate_range_commits origin | paste -sd' ')"
+typeset trusted="$(cd "${fwork}" && print -r -- "${lines_out}" | vde_gate_range_commits origin | paste -sd' ')"
+[[ "${lines_out}" == "refs/heads/old ${OY} refs/heads/old ${ZERO40}" && "${plain}" == "${OY}" && "${trusted}" == "${OX} ${OY}" ]]; verdict "rsha becomes zero; the range grows from [${plain}] to the old commit and the new one" $? "lines [${lines_out}] plain [${plain}] trusted [${trusted}]"
+
+test_start "trust: a remote tip the refreshed remote still holds is kept, a new branch line stays, and a non-branch ref is left alone"
+git -C "${fwork}" push -q origin "${OY}:refs/heads/kept"
+git -C "${fwork}" fetch -q origin
+typeset kept_in="refs/heads/kept ${OY} refs/heads/kept ${OY}"$'\n'"refs/heads/new ${OY} refs/heads/new ${ZERO40}"$'\n'"refs/tags/v1 ${OY} refs/tags/v1 ${OX}"
+typeset kept_out="$(cd "${fwork}" && print -r -- "${kept_in}" | vde_gate_trust_ref_lines origin)"
+[[ "${kept_out}" == "${kept_in}" ]]; verdict "the three lines come back unchanged" $? "got [${kept_out}]"
+
 # =====================================================================================
 # B. vde_gate_step_name
 # =====================================================================================

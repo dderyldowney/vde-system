@@ -233,7 +233,13 @@ _gate_behave() {
         echo -e "${RED}[ERROR] cannot create the JUnit directory for the timing report. The gate could not run. Push blocked.${RESET}"
         return 4
     }
-    python3 -m behave "${VDE_ROOT_DIR}/tests/features/core-infrastructure/proof-of-life-the-contract.feature" --quiet --no-summary --junit --junit-directory "${_junit_dir}" || _behave_rc=$?
+    # The Docker build cache cap for this run only (issue #916). The product's default cap (7722MB, measured for a student's
+    # disk) is crossed after about three gates, because the Proof of Life's own `rebuild --no-cache` adds about 1.9GB of cache
+    # each run (4.032GB to 5.903GB, six times in the gate history); the trim then empties everything (every record is younger
+    # than its shortest age filter) and the next gate builds the python image from scratch: 13.2 minutes instead of 8.5.
+    # 16000MB holds the cold build (4.032GB) and six more warm runs (6 x 1.871GB); the disk limit (90%) still applies.
+    # VDE_GATE_BUILD_CACHE_MAX changes it; a VDE_BUILD_CACHE_MAX in the caller's environment is replaced for this run.
+    VDE_BUILD_CACHE_MAX="${VDE_GATE_BUILD_CACHE_MAX:-16000MB}" python3 -m behave "${VDE_ROOT_DIR}/tests/features/core-infrastructure/proof-of-life-the-contract.feature" --quiet --no-summary --junit --junit-directory "${_junit_dir}" || _behave_rc=$?
     # The gate shows every scenario, not just the library's default top 10.
     vde_junit_timing_report "${_junit_dir}" 100000
     # History (Signet #837): one line per scenario, from the same JUnit rows the table above prints. Each row is
@@ -366,7 +372,7 @@ _gate_judge_budget() {
 # it builds with the hash of its inputs (vde.base-inputs). A base that cannot be compared is never taken for a current one.
 #
 # _gate_base_state: prints "current", "stale", "none" or "unknown <why>".
-#   current  the image carries this tree's hash (or this tree has no lib/vde-base-inputs: nothing to compare)
+#   current  the image carries this tree's hash (or this tree has no lib/vde-base-inputs or no base Dockerfile: nothing to compare)
 #   stale    the image exists with another label, or none (built before the label existed)
 #   none     there is no image: `vde init` builds it from this tree, labelled
 #   unknown  the library does not load, the inputs cannot be hashed, or docker cannot answer
@@ -374,6 +380,8 @@ _gate_base_state() {
     typeset _want _have _ids
     (( _GATE_BASE_LIB_BROKEN )) && { print -r -- "unknown lib/vde-base-inputs cannot be loaded"; return 0; }
     (( _GATE_HAS_BASE_LIB )) || { print -r -- current; return 0; }
+    # A tree with no base Dockerfile builds no base image: nothing to compare. A Dockerfile that exists but cannot be hashed is unknown.
+    [[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || { print -r -- current; return 0; }
     _want="$(vde_base_inputs_hash "${VDE_ROOT_DIR}" 2>/dev/null)" || { print -r -- "unknown the base image's inputs cannot be hashed from this tree"; return 0; }
     _ids="$(docker images -q vde-base:latest 2>/dev/null)" || { print -r -- "unknown docker cannot list images"; return 0; }
     [[ -n "${_ids}" ]] || { print -r -- none; return 0; }
