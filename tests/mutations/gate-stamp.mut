@@ -39,3 +39,4 @@ GC-FAILURE-STAMPED	lib/vde-gate-commits	if (( rc != 0 )); then	if false; then	te
 GC-FAST-STAMPED-AS-FULL	lib/vde-gate-commits	vde_stamp_write "${tree}" "${tier}" "${commit}" \	vde_stamp_write "${tree}" full \	tests/unit/gate-commits.test.zsh
 GC-EXISTING-BRANCH-REMOTE-COMMITS-RECERTIFIED	lib/vde-gate-commits	"${rsha}..${lsha}" --not "${onremote[@]}")" || return 1	"${rsha}..${lsha}")" || return 1	tests/unit/gate-commits.test.zsh
 GC-ONREMOTE-COUNTS-ANY-REMOTE	lib/vde-gate-commits	onremote=( "--remotes=${remote}" )	onremote=( --remotes )	tests/unit/gate-commits.test.zsh
+GC-EXISTING-BRANCH-COUNTS-ANY-REMOTE	lib/vde-gate-commits	"${rsha}..${lsha}" --not "${onremote[@]}")" || return 1	"${rsha}..${lsha}" --not --remotes)" || return 1	tests/unit/gate-commits.test.zsh
