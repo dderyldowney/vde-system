@@ -7,7 +7,10 @@ DT-TITLE-RULE-DROPS-CHORE	.github/workflows/verify-pr-title.yml	            chor
 DT-TITLE-RULE-DROPS-CI	.github/workflows/verify-pr-title.yml	            ci	            cix	tests/unit/dependabot-titles.test.zsh
 DT-PIP-COMMIT-MESSAGE-MISNESTED	.github/dependabot.yml	      prefix: chore	        prefix: chore	tests/unit/dependabot-titles.test.zsh
 DT-SUBJECT-RULE-LOOSENED	.github/workflows/verify-pr-title.yml	|| '^(?![A-Z]).+$'	|| '^.+$'	tests/unit/dependabot-titles.test.zsh
-DT-SUBJECT-RULE-ONLY-A-COMMENT	.github/workflows/verify-pr-title.yml	subjectPattern: ${{ github	#subjectPattern: ${{ github	tests/unit/dependabot-titles.test.zsh
+DT-SUBJECT-RULE-ONLY-A-COMMENT	.github/workflows/verify-pr-title.yml	subjectPattern: ${{ env	#subjectPattern: ${{ env	tests/unit/dependabot-titles.test.zsh
 DT-DEPENDABOT-PATTERN-DROPPED	.github/workflows/verify-pr-title.yml	&& '^([Bb]ump|[Uu]pdate) .+$'	&& '^(?![A-Z]).+$'	tests/unit/dependabot-titles.test.zsh
 DT-DEPENDABOT-PATTERN-LOWERCASE-ONLY	.github/workflows/verify-pr-title.yml	[Bb]ump|[Uu]pdate	bump|update	tests/unit/dependabot-titles.test.zsh
 DT-DEPENDABOT-CONDITION-INVERTED	.github/workflows/verify-pr-title.yml	== 'dependabot[bot]'	!= 'dependabot[bot]'	tests/unit/dependabot-titles.test.zsh
+DT-PR-AUTHOR-NOT-THE-PR-AUTHOR	.github/workflows/verify-pr-title.yml	PR_AUTHOR: ${{ github.event.pull_request.user.login }}	PR_AUTHOR: ${{ github.actor }}	tests/unit/dependabot-titles.test.zsh
+DT-SUBJECT-RULE-OUTSIDE-WITH	.github/workflows/verify-pr-title.yml	          subjectPattern: ${{ env	    subjectPattern: ${{ env	tests/unit/dependabot-titles.test.zsh
+DT-ECOSYSTEM-REMOVED	.github/dependabot.yml	  - package-ecosystem: github-actions	  - package-ecosystem: docker	tests/unit/dependabot-titles.test.zsh

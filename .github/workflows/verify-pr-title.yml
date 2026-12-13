@@ -16,6 +16,8 @@ jobs:
   validate-title:
     name: Validate PR Title
     runs-on: ubuntu-latest
+    env:
+      PR_AUTHOR: ${{ github.event.pull_request.user.login }}
     steps:
       - name: Conventional Commits Check
         uses: amannn/action-semantic-pull-request@v6
@@ -43,11 +45,12 @@ jobs:
           #   cli
           #   docs
           #   deps
-          # The subject must not start with an uppercase letter. Dependabot is the one author whose subject form we do not
-          # control: it copies the capitalisation of its last commit in the repository ("Bump x from 1 to 2"), so for
-          # dependabot[bot] the subject must start with Bump or Update (either case). tests/unit/dependabot-titles.test.zsh
-          # reads this line.
-          subjectPattern: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && '^([Bb]ump|[Uu]pdate) .+$' || '^(?![A-Z]).+$' }}
+          # The subject must not start with an uppercase letter. Dependabot is the one author whose subject
+          # form we do not control: it copies the capitalisation of its last commit in the repository
+          # ("Bump x from 1 to 2"), so for dependabot[bot] the subject must start with Bump or Update
+          # (either case). PR_AUTHOR is set in the job's env. tests/unit/dependabot-titles.test.zsh reads
+          # this line.
+          subjectPattern: ${{ env.PR_AUTHOR == 'dependabot[bot]' && '^([Bb]ump|[Uu]pdate) .+$' || '^(?![A-Z]).+$' }}
           subjectPatternError: |
             The subject abbreviation (the part after the colon) must not start with an uppercase letter
             (a Dependabot pull request must start it with Bump or Update).
