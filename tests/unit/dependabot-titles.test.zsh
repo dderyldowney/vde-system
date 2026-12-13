@@ -20,7 +20,8 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   D2  every prefix is a type in the types list of verify-pr-title.yml.
 #   D3  the sample title built from each block (<prefix>(deps): bump <name> from 1 to 2) satisfies the rule's subject check
 #       (the workflow still holds the subject pattern this suite mirrors).
-#   D4  controls: the reader reports a block without commit-message, one with an unknown type and one without the scope.
+#   D4  controls: the reader reports a block without commit-message, one with an unknown type, one without the scope, one whose
+#       commit-message sits under schedule (not directly under the ecosystem), and a subjectPattern that is only a comment.
 
 typeset ROOT="${0:A:h:h:h}"
 typeset TESTS_PASSED=0 TESTS_FAILED=0
@@ -47,17 +48,28 @@ read_blocks() {  # read_blocks FILE -> BLOCKS: one entry per package-ecosystem b
         if [[ "${line}" =~ '^[[:space:]]*-[[:space:]]+package-ecosystem:[[:space:]]*"?([^"[:space:]]+)"?' ]]; then
             (( have )) && BLOCKS+=( "${eco}|${pre}|${inc}" )
             eco="${match[1]}"; pre=''; inc=''; have=1; in_cm=0
-        elif [[ "${line}" =~ '^[[:space:]]+commit-message:' ]]; then
+        elif [[ "${line}" =~ '^ {4}commit-message:' ]]; then
             in_cm=1
-        elif (( in_cm )) && [[ "${line}" =~ '^[[:space:]]+prefix:[[:space:]]*"?([^"#]*[^"#[:space:]])"?' ]]; then
+        elif (( in_cm )) && [[ "${line}" =~ '^ {6}prefix:[[:space:]]*"?([^"#]*[^"#[:space:]])"?' ]]; then
             pre="${match[1]}"
-        elif (( in_cm )) && [[ "${line}" =~ '^[[:space:]]+include:[[:space:]]*"?([a-z]+)"?' ]]; then
+        elif (( in_cm )) && [[ "${line}" =~ '^ {6}include:[[:space:]]*"?([a-z]+)"?' ]]; then
             inc="${match[1]}"
         elif [[ "${line}" =~ '^[[:space:]]{4}[a-z-]+:' && ! "${line}" =~ 'commit-message' ]]; then
             in_cm=0
         fi
     done
     (( have )) && BLOCKS+=( "${eco}|${pre}|${inc}" )
+}
+
+read_subject_pattern() {  # read_subject_pattern WORKFLOW -> SUBJECT_PATTERN: the value of the active (not commented) subjectPattern line, or empty
+    local line
+    SUBJECT_PATTERN=''
+    for line in "${(@f)$(<"$1")}"; do
+        if [[ "${line}" =~ '^[[:space:]]+subjectPattern:[[:space:]]*(.*[^[:space:]])[[:space:]]*$' ]]; then
+            SUBJECT_PATTERN="${match[1]}"
+            return 0
+        fi
+    done
 }
 
 read_types() {  # read_types WORKFLOW -> TYPES: the lines of the `types: |` list
@@ -81,7 +93,7 @@ test_start "D1 every ecosystem in dependabot.yml has a commit-message prefix and
 d1=''
 (( ${#BLOCKS} )) || d1="no package-ecosystem block was read"
 for b in "${BLOCKS[@]}"; do
-    [[ "${${(s:|:)b}[2]}" != '' && "${${(s:|:)b}[3]}" == scope ]] || d1+=" ${${(s:|:)b}[1]}(prefix='${${(s:|:)b}[2]}' include='${${(s:|:)b}[3]}')"
+    [[ "${${(@s:|:)b}[2]}" != '' && "${${(@s:|:)b}[3]}" == scope ]] || d1+=" ${${(@s:|:)b}[1]}(prefix='${${(@s:|:)b}[2]}' include='${${(@s:|:)b}[3]}')"
 done
 [[ -z "${d1}" ]] && test_pass "D1 ${#BLOCKS} ecosystems, each with a prefix and include: scope" || test_fail "D1 commit-message" "${d1# }"
 
@@ -90,19 +102,20 @@ test_start "D2 every prefix is a type the title rule allows"
 d2=''
 (( ${#TYPES} )) || d2="no types were read from verify-pr-title.yml"
 for b in "${BLOCKS[@]}"; do
-    p="${${(s:|:)b}[2]}"
-    (( ${TYPES[(Ie)${p}]} )) || d2+=" ${${(s:|:)b}[1]}:'${p}'"
+    p="${${(@s:|:)b}[2]}"
+    (( ${TYPES[(Ie)${p}]} )) || d2+=" ${${(@s:|:)b}[1]}:'${p}'"
 done
 typeset -a prefixes=()
-for b in "${BLOCKS[@]}"; do prefixes+=( "${${(s:|:)b}[2]}" ); done
+for b in "${BLOCKS[@]}"; do prefixes+=( "${${(@s:|:)b}[2]}" ); done
 [[ -z "${d2}" ]] && test_pass "D2 prefixes ${(j:, :)prefixes} are all in the ${#TYPES} allowed types" || test_fail "D2 allowed types" "${d2# } (allowed: ${TYPES[*]})"
 
 # D3
 test_start "D3 the sample title from each block satisfies the subject rule the workflow holds"
 d3=''
-grep -qF 'subjectPattern: ^(?![A-Z]).+$' "${WORKFLOW}" || d3="the workflow no longer holds subjectPattern ^(?![A-Z]).+\$; update this suite to mirror the new rule"
+read_subject_pattern "${WORKFLOW}"
+[[ "${SUBJECT_PATTERN}" == '^(?![A-Z]).+$' ]] || d3="the workflow's active subjectPattern is '${SUBJECT_PATTERN}', not ^(?![A-Z]).+\$; update this suite to mirror the rule"
 for b in "${BLOCKS[@]}"; do
-    title="${${(s:|:)b}[2]}(deps): bump example from 1 to 2"
+    title="${${(@s:|:)b}[2]}(deps): bump example from 1 to 2"
     subject="${title#*: }"
     [[ "${subject}" == [A-Z]* ]] && d3+=" '${title}'"
     [[ "${title}" =~ '^([a-z]+)(\([a-z-]+\))?: .+' ]] || d3+=" '${title}' is not type(scope): subject"
@@ -127,18 +140,33 @@ updates:
     directory: /
     commit-message:
       prefix: ci
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      commit-message:
+        prefix: chore
+        include: scope
 YML
 read_blocks "${SCRATCH}/bad.yml"
 typeset -i bad=0
 for b in "${BLOCKS[@]}"; do
-    e="${${(s:|:)b}[1]}" p="${${(s:|:)b}[2]}" i="${${(s:|:)b}[3]}"
+    e="${${(@s:|:)b}[1]}" p="${${(@s:|:)b}[2]}" i="${${(@s:|:)b}[3]}"
     case "${e}" in
         pip) [[ -z "${p}" ]] && bad+=1 ;;
         npm) (( ! ${TYPES[(Ie)${p}]} )) && bad+=1 ;;
         github-actions) [[ "${i}" != scope ]] && bad+=1 ;;
+        docker) [[ -z "${p}" && -z "${i}" ]] && bad+=1 ;;
     esac
 done
-(( ${#BLOCKS} == 3 && bad == 3 )) && test_pass "D4 all three defects are seen (${bad} of 3 in ${#BLOCKS} blocks)" || test_fail "D4 controls" "blocks ${#BLOCKS}, defects seen ${bad}: ${BLOCKS[*]}"
+cat > "${SCRATCH}/commented.yml" <<'YML'
+      # subjectPattern: ^(?![A-Z]).+$
+          types: |
+            feat
+YML
+read_subject_pattern "${SCRATCH}/commented.yml"
+[[ -z "${SUBJECT_PATTERN}" ]] && bad+=1
+(( ${#BLOCKS} == 4 && bad == 5 )) && test_pass "D4 all five defects are seen (${bad} of 5: three block defects, a commit-message nested under schedule, a subjectPattern that is only a comment)" || test_fail "D4 controls" "blocks ${#BLOCKS}, defects seen ${bad}: ${BLOCKS[*]}; commented pattern read as '${SUBJECT_PATTERN}'"
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 )) || exit 1
