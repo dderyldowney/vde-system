@@ -10,12 +10,17 @@ typeset _ZSH_PURE=${(%):-%x}
 # base image it builds with vde_base_inputs_hash (vde.base-inputs); the push gate compares that label with the hash of the
 # tree under test and builds the base from the tree when they differ.
 #
-# The inputs are read from the base Dockerfile itself: the Dockerfile and the source of every COPY and ADD line (a COPY
-# --from=... source is not part of the build context and is skipped). A new COPY line joins the hash with no edit here.
+# The inputs are read from the base Dockerfile itself: the Dockerfile and the source of every COPY and ADD instruction, read as
+# Docker reads them (an instruction continued over lines with a backslash, any letter case, the JSON form ["src", "dst"], flags
+# such as --chown; a --from=... source is not part of the build context and is skipped). A new COPY line joins the hash with
+# no edit here. A source the gate cannot hash exactly (a URL, a pattern with * ? [, a here-document, a missing file or a dangling
+# link) makes the functions fail: an input that cannot be hashed must never be taken for an unchanged one.
 #
-#   vde_base_input_paths [root]   prints the input paths relative to root, one per line, sorted; status 1 without the Dockerfile
-#   vde_base_inputs_hash [root]   prints one sha256 over the inputs (path, mode bit and bytes of every file); status 1 when the
-#                                 Dockerfile or a COPY source is missing: the image could not be built from this tree
+#   vde_base_input_paths [root]   prints the input paths relative to root, one per line, sorted; status 1 without the Dockerfile or
+#                                 with a source that cannot be hashed (a message on stderr)
+#   vde_base_inputs_hash [root]   prints one sha256 over the inputs: the path and kind (file, executable file, directory, symlink
+#                                 with its target) of every entry, and the bytes of every file; status 1 when the Dockerfile or a
+#                                 COPY source is missing or cannot be hashed: the image could not be built from this tree
 #
 # Dependencies: sort, find, cat and sha256sum (or shasum -a 256).
 
@@ -25,44 +30,100 @@ fi
 
 typeset -g _VDE_BASE_DOCKERFILE="configs/docker/vde-base.Dockerfile"
 
+# _vde_base_sources <logical instruction>: prints the sources of one COPY or ADD instruction, one per line; nothing for any other
+# instruction and for a --from copy; status 1 (a message on stderr) for a source that cannot be hashed.
+_vde_base_sources() {
+    local logical="$1" kw rest w
+    local -a words srcs
+    [[ "${logical}" =~ '^[[:space:]]*([A-Za-z]+)[[:space:]]+(.*)$' ]] || return 0
+    kw="${(L)match[1]}"; rest="${match[2]}"
+    [[ "${kw}" == (copy|add) ]] || return 0
+    if [[ "${rest}" == *'<<'* ]]; then
+        print -u2 -r -- "vde-base-inputs: a here-document source cannot be hashed: ${logical}"
+        return 1
+    fi
+    while [[ "${rest}" == --* ]]; do
+        [[ "${rest}" == --from=* ]] && return 0
+        [[ "${rest}" == *[[:space:]]* ]] || return 0
+        rest="${rest#*[[:space:]]}"; rest="${rest##[[:space:]]#}"
+    done
+    if [[ "${rest}" == \[* ]]; then
+        rest="${rest#\[}"; rest="${rest%\]*}"
+        words=( ${(s:,:)rest} )
+        for w in "${words[@]}"; do
+            w="${w##[[:space:]]#}"; w="${w%%[[:space:]]#}"; w="${w#\"}"; w="${w%\"}"
+            srcs+=( "${w}" )
+        done
+        words=( "${srcs[@]}" ); srcs=()
+    else
+        words=( ${=rest} )
+    fi
+    (( ${#words} >= 2 )) || return 0
+    srcs=( "${(@)words[1,-2]}" )
+    for w in "${srcs[@]}"; do
+        if [[ "${w}" == *://* || "${w}" == git@* ]]; then
+            print -u2 -r -- "vde-base-inputs: a remote source cannot be hashed: ${w}"
+            return 1
+        fi
+        if [[ "${w}" == *[\*\?\[]* ]]; then
+            print -u2 -r -- "vde-base-inputs: a pattern source cannot be listed exactly: ${w}"
+            return 1
+        fi
+    done
+    print -rl -- "${(@)srcs}"
+}
+
 vde_base_input_paths() {
-    local root="${1:-${VDE_ROOT_DIR}}" line
-    local -a words
+    local root="${1:-${VDE_ROOT_DIR}}" line logical='' srcs
+    local -a found=()
     [[ -r "${root}/${_VDE_BASE_DOCKERFILE}" ]] || return 1
-    {
-        print -r -- "${_VDE_BASE_DOCKERFILE}"
-        while IFS= read -r line || [[ -n "${line}" ]]; do
-            [[ "${line}" =~ '^[[:space:]]*(COPY|ADD)[[:space:]]+(.*)$' ]] || continue
-            words=( ${=match[2]} )
-            (( ${words[(I)--from=*]} )) && continue
-            words=( ${words:#--*} )
-            (( ${#words} >= 2 )) || continue
-            print -rl -- "${(@)words[1,-2]}"
-        done < "${root}/${_VDE_BASE_DOCKERFILE}"
-    } | LC_ALL=C sort -u
+    found=( "${_VDE_BASE_DOCKERFILE}" )
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        [[ "${line}" =~ '^[[:space:]]*#' ]] && continue
+        line="${line%%[[:space:]]#}"
+        if [[ "${line}" == *\\ ]]; then
+            logical+="${line%\\} "
+            continue
+        fi
+        logical+="${line}"
+        srcs="$(_vde_base_sources "${logical}")" || return 1
+        found+=( ${(f)srcs} )
+        logical=''
+    done < "${root}/${_VDE_BASE_DOCKERFILE}"
+    if [[ -n "${logical}" ]]; then
+        srcs="$(_vde_base_sources "${logical}")" || return 1
+        found+=( ${(f)srcs} )
+    fi
+    print -rl -- "${(@)found}" | LC_ALL=C sort -u
 }
 
 vde_base_inputs_hash() {
     local root="${1:-${VDE_ROOT_DIR}}" p f out
     local -a paths files
-    paths=( ${(f)"$(vde_base_input_paths "${root}")"} )
+    paths=( ${(f)"$(vde_base_input_paths "${root}")"} ) || return 1
     (( ${#paths} )) || return 1
     for p in "${paths[@]}"; do
-        if [[ -d "${root}/${p}" ]]; then
-            files+=( ${(f)"$(cd "${root}" && find "${p}" -type f | LC_ALL=C sort)"} )
-        elif [[ -f "${root}/${p}" ]]; then
+        if [[ -L "${root}/${p}" || -f "${root}/${p}" ]]; then
             files+=( "${p}" )
+        elif [[ -d "${root}/${p}" ]]; then
+            files+=( ${(f)"$(cd "${root}" && find "${p}" \( -type f -o -type l -o -type d \) | LC_ALL=C sort)"} )
         else
             return 1
         fi
     done
     out="$(
+        # pipefail: a file that cannot be read stops the loop, and that must fail the whole pipeline, not only the loop's side of it
+        setopt pipefail
         cd "${root}" || exit 1
         for f in "${files[@]}"; do
             print -rn -- "${f}"$'\0'
-            [[ -x "${f}" ]] && print -rn -- "x" || print -rn -- "-"
+            if [[ -L "${f}" ]]; then print -rn -- "l:$(readlink -- "${f}")"
+            elif [[ -d "${f}" ]]; then print -rn -- "d"
+            elif [[ -x "${f}" ]]; then print -rn -- "x"
+            else print -rn -- "-"
+            fi
             print -rn -- $'\0'
-            cat -- "${f}"
+            [[ -d "${f}" && ! -L "${f}" ]] || cat -- "${f}" || exit 1
             print -rn -- $'\0'
         done | { command -v sha256sum >/dev/null 2>&1 && sha256sum || shasum -a 256; }
     )" || return 1

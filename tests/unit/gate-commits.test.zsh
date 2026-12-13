@@ -150,7 +150,7 @@ wl=( "${MM}" "${MM2}" "${MF2}" ); wl=( ${(on)wl} ); want="${(F)wl}"
 test_start "step names: each gate-tree exit status names its step"
 typeset -A want_step=(
     1 "the Sovereign Audit" 3 "the Sovereign suite" 2 "the Proof of Life" 5 "the Gospel Audit"
-    4 "the gate could not run" 9 "the gate could not run (status 9)"
+    4 "the gate could not run" 7 "the vde-base build" 9 "the gate could not run (status 9)"
 )
 typeset st got_step
 for st in ${(k)want_step}; do

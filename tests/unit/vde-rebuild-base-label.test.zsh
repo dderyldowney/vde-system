@@ -34,8 +34,9 @@ trap 'rm -rf -- "${SCRATCH}"' EXIT
 main() {
     local want build rc
     mkdir -p "${SCRATCH}/bin" "${SCRATCH}/home"
-    print -r -- '#!/bin/sh
-printf "%s\n" "$*" >> "'"${SCRATCH}"'/docker.log"
+    print -r -- '#!/usr/bin/env zsh
+typeset _ZSH_PURE=${(%):-%x}
+print -r -- "$*" >> "'"${SCRATCH}"'/docker.log"
 exit 0' > "${SCRATCH}/bin/docker"
     chmod +x "${SCRATCH}/bin/docker"
     source "${ROOT}/lib/vde-base-inputs" 2>/dev/null

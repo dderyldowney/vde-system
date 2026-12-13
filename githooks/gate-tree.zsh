@@ -93,8 +93,10 @@ typeset -i _GATE_CACHE_SECONDS=20
 [[ -r "${_GATE_CACHE_LIB}" ]] && command -v timeout >/dev/null 2>&1 && _GATE_HAS_CACHE_LIB=1
 # What vde-base is built from (issue #918): the gate builds the base from the tree when the image on this machine carries another hash.
 typeset _GATE_BASE_LIB="${0:A:h:h}/lib/vde-base-inputs"
-typeset -i _GATE_HAS_BASE_LIB=0
-[[ -r "${_GATE_BASE_LIB}" ]] && source "${_GATE_BASE_LIB}" && _GATE_HAS_BASE_LIB=1
+typeset -i _GATE_HAS_BASE_LIB=0 _GATE_BASE_LIB_BROKEN=0
+if [[ -r "${_GATE_BASE_LIB}" ]]; then
+    if source "${_GATE_BASE_LIB}"; then _GATE_HAS_BASE_LIB=1; else _GATE_BASE_LIB_BROKEN=1; fi
+fi
 vde_test_env_enter || { echo "[ERROR] cannot create a scratch Projects base"; exit 4; }
 vde_gate_history_init
 
@@ -359,26 +361,55 @@ _gate_judge_budget() {
     return 0
 }
 
-# _gate_base_stale: succeeds when vde-base:latest exists and was not built from this tree's base inputs (issue #918).
-# `bin/vde init` builds the base only when no image exists, and the Proof of Life builds only the python target FROM it, so an
-# image built from older inputs would be certified against a newer tree. bin/vde-rebuild labels the base it builds with the hash
-# of its inputs (vde.base-inputs): a different label, or none (an image built before the label), means "built from other inputs".
-# No image: `vde init` builds it from this tree, labelled. No library or no hash (a COPY source is missing): nothing to compare.
-_gate_base_stale() {
-    (( _GATE_HAS_BASE_LIB )) || return 1
-    typeset _want _have
-    _want="$(vde_base_inputs_hash "${VDE_ROOT_DIR}" 2>/dev/null)" || return 1
-    docker image inspect vde-base:latest >/dev/null 2>&1 || return 1
-    _have="$(docker image inspect --format '{{ index .Config.Labels "vde.base-inputs" }}' vde-base:latest 2>/dev/null)"
-    [[ "${_have}" != "${_want}" ]]
+# The base image check (issue #918). `bin/vde init` builds vde-base only when no image exists, and the Proof of Life builds only the
+# python target FROM it, so an image built from older inputs would be certified against a newer tree. bin/vde-rebuild labels the base
+# it builds with the hash of its inputs (vde.base-inputs). A base that cannot be compared is never taken for a current one.
+#
+# _gate_base_state: prints "current", "stale", "none" or "unknown <why>".
+#   current  the image carries this tree's hash (or this tree has no lib/vde-base-inputs: nothing to compare)
+#   stale    the image exists with another label, or none (built before the label existed)
+#   none     there is no image: `vde init` builds it from this tree, labelled
+#   unknown  the library does not load, the inputs cannot be hashed, or docker cannot answer
+_gate_base_state() {
+    typeset _want _have _ids
+    (( _GATE_BASE_LIB_BROKEN )) && { print -r -- "unknown lib/vde-base-inputs cannot be loaded"; return 0; }
+    (( _GATE_HAS_BASE_LIB )) || { print -r -- current; return 0; }
+    _want="$(vde_base_inputs_hash "${VDE_ROOT_DIR}" 2>/dev/null)" || { print -r -- "unknown the base image's inputs cannot be hashed from this tree"; return 0; }
+    _ids="$(docker images -q vde-base:latest 2>/dev/null)" || { print -r -- "unknown docker cannot list images"; return 0; }
+    [[ -n "${_ids}" ]] || { print -r -- none; return 0; }
+    _have="$(docker image inspect --format '{{ index .Config.Labels "vde.base-inputs" }}' vde-base:latest 2>/dev/null)" || { print -r -- "unknown docker cannot inspect vde-base:latest"; return 0; }
+    [[ "${_have}" == "${_want}" ]] && print -r -- current || print -r -- stale
 }
 
-# _gate_base_build: builds vde-base from this tree with the canonical tool (the label it sets is what _gate_base_stale reads).
+# _gate_base_seconds: the deadline of the base build: VDE_GATE_BASE_BUILD_SECONDS when it is a whole number of 1 or more, else 900
+# (timeout reads 0 as no deadline, which would let a stalled network fetch in the Dockerfile hang the push).
+_gate_base_seconds() {
+    typeset _v="${VDE_GATE_BASE_BUILD_SECONDS:-900}"
+    if [[ "${_v}" == <1-> ]]; then print -r -- "${_v}"; else print -r -- 900; fi
+}
+
+# _gate_base_build: builds vde-base from this tree with the canonical tool, within its deadline, and checks the outcome: the image
+# must carry this tree's hash afterwards. Status 7 for a build that fails, runs out of time or leaves another label.
 _gate_base_build() {
+    typeset _want _have _brc=0
     echo "[${_SENTINEL}] vde-base:latest was built from other inputs than this tree's (or before it carried a label): building it from this tree, so the Proof of Life exercises the base image."
-    if ! "${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base; then
-        echo -e "${RED}[ERROR] vde-base could not be built from this tree. Push blocked.${RESET}"
-        return 2
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -k 30 "$(_gate_base_seconds)" "${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base || _brc=$?
+    else
+        "${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base || _brc=$?
+    fi
+    if (( _brc == 124 || _brc == 137 )); then
+        echo -e "${RED}[ERROR] The vde-base build did not finish within $(_gate_base_seconds)s (VDE_GATE_BASE_BUILD_SECONDS). Push blocked.${RESET}"
+        return 7
+    elif (( _brc != 0 )); then
+        echo -e "${RED}[ERROR] vde-base could not be built from this tree (exit ${_brc}). Push blocked.${RESET}"
+        return 7
+    fi
+    _want="$(vde_base_inputs_hash "${VDE_ROOT_DIR}" 2>/dev/null)"
+    _have="$(docker image inspect --format '{{ index .Config.Labels "vde.base-inputs" }}' vde-base:latest 2>/dev/null)"
+    if [[ -z "${_want}" || "${_have}" != "${_want}" ]]; then
+        echo -e "${RED}[ERROR] vde-base was built, but its vde.base-inputs label is not this tree's hash, so the image cannot be shown to come from this tree. Push blocked.${RESET}"
+        return 7
     fi
     return 0
 }
@@ -390,9 +421,12 @@ main() {
     if [[ "${_TIER}" == full ]]; then
         _gate_timed "Sovereign suite" _gate_full_suite || return $?
         # The base image, when it was built from other inputs (rare): its own timed step, so it never lengthens the Proof of Life's.
-        if _gate_base_stale; then
-            _gate_timed "vde-base build" _gate_base_build || return $?
-        fi
+        typeset _base_state
+        _base_state="$(_gate_base_state)"
+        case "${_base_state%% *}" in
+            stale)   _gate_timed "vde-base build" _gate_base_build || return $? ;;
+            unknown) echo -e "${RED}[ERROR] The base image cannot be verified: ${_base_state#unknown }. Push blocked.${RESET}"; return 7 ;;
+        esac
         # The cache readings sit around the Proof of Life, outside its timed step, so the reading never lengthens the time it explains.
         typeset -i _pol_rc=0
         _gate_cache_note before

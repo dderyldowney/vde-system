@@ -105,6 +105,58 @@ main() {
     want="configs/docker/vde-base.Dockerfile configs/ssh/config.spoke scripts/vde-entrypoint.zsh scripts/vde-motd.zsh scripts/vde-usb-map.zsh"
     [[ -z "${missing}" && "${paths[*]}" == "${want}" && "${h0}" =~ '^[0-9a-f]{64}$' ]]; verdict "B6 five inputs, all present, a sha256" $? "list [${paths[*]}] missing [${missing}] hash [${h0}]; if the Dockerfile gained a COPY, update this list and the guide"
 
+    # B7 to B10: the Dockerfile forms (review of #920)
+    test_start "B7 a COPY continued over several lines, in lowercase, and in JSON form all give their sources"
+    mk_fixture fx
+    # each form names a file no other line names, so a form that is not read loses its file
+    print -r -- d > "${SCRATCH}/fx/scripts/d.zsh"; print -r -- e > "${SCRATCH}/fx/scripts/e.zsh"; print -r -- f > "${SCRATCH}/fx/scripts/f.zsh"
+    cat >> "${SCRATCH}/fx/configs/docker/vde-base.Dockerfile" <<'EOF'
+COPY scripts/d.zsh \
+     # a comment inside the continuation
+     scripts/b.zsh \
+     /opt/two/
+copy scripts/e.zsh /opt/lower/
+ADD ["scripts/f.zsh", "/opt/json/f"]
+EOF
+    paths=( ${(f)"$(vde_base_input_paths "${SCRATCH}/fx" 2>&1)"} )
+    want="configs/docker/vde-base.Dockerfile|configs/ssh/config.spoke|scripts/a.zsh|scripts/b.zsh|scripts/c.zsh|scripts/d.zsh|scripts/e.zsh|scripts/f.zsh|tree/"
+    [[ "${(j:|:)paths}" == "${want}" ]]; verdict "B7 nine inputs, none lost or invented, however the instruction is written" $? "got ${#paths} lines [${(j:|:)paths}]"
+
+    test_start "B8 a source the gate cannot hash (a URL, a pattern, a here-document) is refused: status 1, no hash"
+    local form bad='' err rc2
+    for form in 'ADD https://example.com/x.tar /opt/x' 'COPY scripts/*.zsh /opt/' 'COPY <<EOT /opt/x'; do
+        mk_fixture fx; print -r -- "${form}" >> "${SCRATCH}/fx/configs/docker/vde-base.Dockerfile"
+        # the files the form names exist, so a refusal can only come from the form itself
+        print -r -- x > "${SCRATCH}/fx/x.tar"; print -r -- y > "${SCRATCH}/fx/scripts/p.zsh"
+        got="$(vde_base_inputs_hash "${SCRATCH}/fx" 2>/dev/null)"; rc=$?
+        err="$(vde_base_input_paths "${SCRATCH}/fx" 2>&1 >/dev/null)"; rc2=$?
+        (( rc == 1 && rc2 == 1 )) && [[ -z "${got}" && "${err}" == *"cannot be"* ]] || bad+=" [${form}: hash rc ${rc} [${got}], paths rc ${rc2} stderr [${err}]]"
+    done
+    [[ -z "${bad}" ]]; verdict "B8 all three forms are refused" $? "not refused:${bad}"
+
+    test_start "B9 the hash changes when a directory is added under a COPY'd directory, even an empty one"
+    mk_fixture fx; h0="$(vde_base_inputs_hash "${SCRATCH}/fx")"
+    mkdir -p "${SCRATCH}/fx/tree/emptydir"
+    [[ "$(vde_base_inputs_hash "${SCRATCH}/fx")" != "${h0}" ]]; verdict "B9 an empty directory is an input" $? "the hash did not change"
+
+    test_start "B10 the hash changes when a source becomes a symlink to a byte-identical file, and when the link's target changes"
+    mk_fixture fx; h0="$(vde_base_inputs_hash "${SCRATCH}/fx")"
+    cp "${SCRATCH}/fx/scripts/a.zsh" "${SCRATCH}/fx/scripts/twin.zsh"
+    rm -f "${SCRATCH}/fx/scripts/a.zsh"; ln -s twin.zsh "${SCRATCH}/fx/scripts/a.zsh"
+    local hl1 hl2
+    hl1="$(vde_base_inputs_hash "${SCRATCH}/fx")"
+    cp "${SCRATCH}/fx/scripts/twin.zsh" "${SCRATCH}/fx/scripts/twin2.zsh"; rm -f "${SCRATCH}/fx/scripts/a.zsh"; ln -s twin2.zsh "${SCRATCH}/fx/scripts/a.zsh"
+    hl2="$(vde_base_inputs_hash "${SCRATCH}/fx")"
+    [[ -n "${hl1}" && "${hl1}" != "${h0}" && -n "${hl2}" && "${hl2}" != "${hl1}" ]]; verdict "B10 a symlink differs from the file, and two targets differ" $? "file ${h0[1,8]} link1 ${hl1[1,8]} link2 ${hl2[1,8]}"
+
+    test_start "B11 a source that exists but cannot be read (a dangling symlink, a file without read permission) gives status 1 and no hash"
+    mk_fixture fx; rm -f "${SCRATCH}/fx/scripts/a.zsh"; ln -s nowhere.zsh "${SCRATCH}/fx/scripts/a.zsh"
+    got="$(vde_base_inputs_hash "${SCRATCH}/fx" 2>/dev/null)"; rc=$?
+    mk_fixture fx; chmod 000 "${SCRATCH}/fx/scripts/b.zsh"
+    got2="$(vde_base_inputs_hash "${SCRATCH}/fx" 2>/dev/null)"; rc2=$?
+    chmod 644 "${SCRATCH}/fx/scripts/b.zsh"
+    (( rc == 1 && rc2 == 1 )) && [[ -z "${got}${got2}" ]]; verdict "B11 both give status 1 and print nothing" $? "dangling link: rc ${rc} [${got}]; unreadable file: rc ${rc2} [${got2}]"
+
     print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
     (( TESTS_FAILED == 0 )) || exit 1
     exit 0
