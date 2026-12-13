@@ -86,26 +86,33 @@ STUB
     } > "$1" && chmod +x "$1"
 }
 
+# scratch_home FIX HOME ISDIR: status 0 when HOME is set, is not the caller's HOME, exists, and lies inside the fixture's TMPDIR
+scratch_home() {
+    [[ -n "$2" && "$2" != UNSET && "$2" != "$1/callerhome" && "$3" == dir && "$2" == "$1/tmproot/"* ]]
+}
+
 # HM1
-test_start "HM1 pool: a suite's HOME is a scratch directory, not the caller's HOME"
-FIX1="${SCRATCH}/hm1"; new_fixture hm1 && home_suite "${FIX1}/tests/unit/a-home.test.zsh" 0
+test_start "HM1 pool: two suites each get an existing scratch HOME inside the fixture's TMPDIR, not the caller's, and not the same one"
+FIX1="${SCRATCH}/hm1"; new_fixture hm1 && home_suite "${FIX1}/tests/unit/a-home.test.zsh" 0 && home_suite "${FIX1}/tests/unit/c-home.test.zsh" 0
 run_par "${FIX1}" VDE_TEST_JOBS=3 VDE_TEST_HISTORY_FILE=off
-hm1="$(<"${FIX1}/state/home.a-home.test.zsh")"; hm1d="$(<"${FIX1}/state/home.a-home.test.zsh.isdir")"
-if [[ -n "${hm1}" && "${hm1}" != UNSET && "${hm1}" != "${FIX1}/callerhome" && "${hm1d}" == dir ]]; then
-    test_pass "HM1 pool: HOME is a scratch directory (not ${FIX1:t}/callerhome)"
+hma="$(<"${FIX1}/state/home.a-home.test.zsh")"; hmad="$(<"${FIX1}/state/home.a-home.test.zsh.isdir")"
+hmc="$(<"${FIX1}/state/home.c-home.test.zsh")"; hmcd="$(<"${FIX1}/state/home.c-home.test.zsh.isdir")"
+if [[ "${RC}" == 0 ]] && scratch_home "${FIX1}" "${hma}" "${hmad}" && scratch_home "${FIX1}" "${hmc}" "${hmcd}" && [[ "${hma}" != "${hmc}" ]]; then
+    test_pass "HM1 pool: two suites, two different scratch HOMEs inside the fixture's TMPDIR (runner rc 0)"
 else
-    test_fail "HM1 pool: HOME is a scratch directory" "HOME seen: '${hm1}', exists: '${hm1d}', caller HOME: ${FIX1}/callerhome"
+    test_fail "HM1 pool: scratch HOME per suite" "runner rc ${RC}; HOMEs seen: '${hma}' (${hmad}) and '${hmc}' (${hmcd}); caller HOME: ${FIX1}/callerhome"
 fi
 
 # HM2
-test_start "HM2 pool rerun: both runs of a failing-then-passing suite get a scratch HOME, and different ones"
+test_start "HM2 pool rerun: both runs of a failing-then-passing suite get an existing scratch HOME inside the fixture's TMPDIR, and different ones"
 FIX2="${SCRATCH}/hm2"; new_fixture hm2 && home_suite "${FIX2}/tests/unit/b-home.test.zsh" 1
 run_par "${FIX2}" VDE_TEST_JOBS=3 VDE_TEST_HISTORY_FILE=off
 hm2=( "${(@f)$(<"${FIX2}/state/home.b-home.test.zsh")}" )
-if (( ${#hm2} == 2 )) && [[ "${hm2[1]}" != "${FIX2}/callerhome" && "${hm2[2]}" != "${FIX2}/callerhome" && "${hm2[1]}" != "${hm2[2]}" && -n "${hm2[1]}" && -n "${hm2[2]}" ]]; then
-    test_pass "HM2 pool rerun: two runs, two scratch HOMEs, neither the caller's"
+hm2d=( "${(@f)$(<"${FIX2}/state/home.b-home.test.zsh.isdir")}" )
+if [[ "${RC}" == 0 ]] && (( ${#hm2} == 2 && ${#hm2d} == 2 )) && scratch_home "${FIX2}" "${hm2[1]}" "${hm2d[1]}" && scratch_home "${FIX2}" "${hm2[2]}" "${hm2d[2]}" && [[ "${hm2[1]}" != "${hm2[2]}" ]]; then
+    test_pass "HM2 pool rerun: two runs, two different scratch HOMEs inside the fixture's TMPDIR (runner rc 0)"
 else
-    test_fail "HM2 pool rerun: scratch HOME on both runs" "HOMEs seen (${#hm2}): ${hm2[*]}; caller HOME: ${FIX2}/callerhome"
+    test_fail "HM2 pool rerun: scratch HOME on both runs" "runner rc ${RC}; HOMEs seen (${#hm2}): ${hm2[*]} (${hm2d[*]}); caller HOME: ${FIX2}/callerhome"
 fi
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"

@@ -22,3 +22,6 @@ DR7-LEAK-EXIT-CODE-NOT-APPLIED	tests/run-sovereign-tests.zsh	::=${VDE_SCRATCH_LE
 DR7-LEAK-NOT-FLAGGED-FOR-RERUN	tests/run-sovereign-tests.zsh	_VDE_SCRATCH_LEAKED=1	_VDE_SCRATCH_LEAKED=0	tests/unit/suite-scratch-check.test.zsh
 DR4-POOL-SUITE-HOME-IS-CALLER-HOME	tests/run-sovereign-tests.zsh	HOME="${home}" zsh "${f}"	HOME="${HOME}" zsh "${f}"	tests/unit/runner-suite-home.test.zsh
 DR4-POOL-RERUN-HOME-IS-CALLER-HOME	tests/run-sovereign-tests.zsh	HOME="${rehome}" zsh "${f}"	HOME="${HOME}" zsh "${f}"	tests/unit/runner-suite-home.test.zsh
+DR4-POOL-HOME-OUTSIDE-SCRATCH	tests/run-sovereign-tests.zsh	HOME="${home}" zsh "${f}"	HOME="/tmp" zsh "${f}"	tests/unit/runner-suite-home.test.zsh
+DR4-POOL-HOME-SHARED-BETWEEN-SUITES	tests/run-sovereign-tests.zsh	local home="${UNIT_JOBS_DIR}/jobhome.${name}"	local home="${UNIT_JOBS_DIR}/jobhome"	tests/unit/runner-suite-home.test.zsh
+DR4-RUNNER-EXITS-FAILED-AFTER-HOMES-RECORDED	tests/run-sovereign-tests.zsh	if [[ ${TOTAL_FAILED} -eq 0 && ${timing_rc} -eq 0 ]]; then	if [[ ${TOTAL_FAILED} -eq 0 && ${timing_rc} -eq 99 ]]; then	tests/unit/runner-suite-home.test.zsh
