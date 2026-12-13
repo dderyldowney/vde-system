@@ -760,6 +760,7 @@ fi
 print -r -- "junit=${_j}" >> "@STATE@/junit.log"
 if (( _j > 0 )); then print -r -- "dir=${_a[_j+1]}" >> "@STATE@/junit.log"; fi
 print -r -- "behave=${LC_ALL-unset}" >> "@STATE@/env.log"
+print -r -- "cap=${VDE_BUILD_CACHE_MAX-unset}" >> "@STATE@/cap.log"
 typeset rc=0
 [[ -f "@STATE@/behave.rc" ]] && rc="$(<"@STATE@/behave.rc")"
 exit ${rc}'
@@ -1256,6 +1257,28 @@ GATE_OUT="$(cd "${GT}" && GIT_INDEX_FILE="${GT}/.git/index" PATH="${GT_STUBS}:${
 typeset probe_line=""
 [[ -f "${GSTATE}/probe.log" ]] && probe_line="$(<"${GSTATE}/probe.log")"
 [[ "${probe_line}" == home=*" index=unset" && "${probe_line}" != "home=${GT_BASE}/callerhome index="* ]]; verdict "HOME is the gate's scratch HOME and GIT_INDEX_FILE is unset in the suite" $? "the suite saw [${probe_line}] (rc ${GATE_RC})"
+
+# --- E: the Proof of Life keeps its Docker build cache from one gate to the next (issue #916) ---------------------------
+# The product's build cache cap (7722MB, measured for a student's disk) empties the cache after about three gates, because
+# the Proof of Life's own --no-cache rebuild adds about 1.9GB each run. The gate raises the cap for its own Proof of Life only.
+test_start "gate-tree full: the Proof of Life runs with the gate's build cache cap, not the product default"
+gt_reset; rm -f "${GSTATE}/cap.log"
+gt_run full
+[[ -f "${GSTATE}/cap.log" && "$(<"${GSTATE}/cap.log")" == "cap=16000MB" ]]; verdict "behave saw VDE_BUILD_CACHE_MAX=16000MB" $? "cap log: [$(<"${GSTATE}/cap.log" 2>/dev/null)] (rc ${GATE_RC}: ${GATE_OUT[1,200]})"
+
+test_start "gate-tree full: VDE_GATE_BUILD_CACHE_MAX overrides the gate's cap, and the caller's own VDE_BUILD_CACHE_MAX does not"
+gt_reset; rm -f "${GSTATE}/cap.log"
+GATE_OUT="$(cd "${GT}" && VDE_GATE_BUILD_CACHE_MAX=9GB VDE_BUILD_CACHE_MAX=1GB PATH="${GT_STUBS}:${PATH}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh full 2>&1)"; GATE_RC=$?
+typeset cap_override="$(<"${GSTATE}/cap.log" 2>/dev/null)"
+gt_reset; rm -f "${GSTATE}/cap.log"
+GATE_OUT="$(cd "${GT}" && VDE_BUILD_CACHE_MAX=1GB PATH="${GT_STUBS}:${PATH}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh full 2>&1)"; GATE_RC=$?
+typeset cap_caller="$(<"${GSTATE}/cap.log" 2>/dev/null)"
+[[ "${cap_override}" == "cap=9GB" && "${cap_caller}" == "cap=16000MB" ]]; verdict "the override gives 9GB; a caller's 1GB is replaced by the gate's 16000MB" $? "override run: [${cap_override}], caller run: [${cap_caller}]"
+
+test_start "gate-tree fast: the fast tier does not run the Proof of Life, so no cap is set"
+gt_reset; rm -f "${GSTATE}/cap.log"
+gt_run fast
+[[ ! -f "${GSTATE}/cap.log" ]]; verdict "no behave run, no cap log" $? "cap log: [$(<"${GSTATE}/cap.log" 2>/dev/null)]"
 
 gt_reset
 

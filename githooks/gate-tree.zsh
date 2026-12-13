@@ -227,7 +227,13 @@ _gate_behave() {
         echo -e "${RED}[ERROR] cannot create the JUnit directory for the timing report. The gate could not run. Push blocked.${RESET}"
         return 4
     }
-    python3 -m behave "${VDE_ROOT_DIR}/tests/features/core-infrastructure/proof-of-life-the-contract.feature" --quiet --no-summary --junit --junit-directory "${_junit_dir}" || _behave_rc=$?
+    # The Docker build cache cap for this run only (issue #916). The product's default cap (7722MB, measured for a student's
+    # disk) is crossed after about three gates, because the Proof of Life's own `rebuild --no-cache` adds about 1.9GB of cache
+    # each run (4.032GB to 5.903GB, six times in the gate history); the trim then empties everything (every record is younger
+    # than its shortest age filter) and the next gate builds the python image from scratch: 13.2 minutes instead of 8.5.
+    # 16000MB holds the cold build (4.032GB) and six more warm runs (6 x 1.871GB); the disk limit (90%) still applies.
+    # VDE_GATE_BUILD_CACHE_MAX changes it; a VDE_BUILD_CACHE_MAX in the caller's environment is replaced for this run.
+    VDE_BUILD_CACHE_MAX="${VDE_GATE_BUILD_CACHE_MAX:-16000MB}" python3 -m behave "${VDE_ROOT_DIR}/tests/features/core-infrastructure/proof-of-life-the-contract.feature" --quiet --no-summary --junit --junit-directory "${_junit_dir}" || _behave_rc=$?
     # The gate shows every scenario, not just the library's default top 10.
     vde_junit_timing_report "${_junit_dir}" 100000
     # History (Signet #837): one line per scenario, from the same JUnit rows the table above prints. Each row is
