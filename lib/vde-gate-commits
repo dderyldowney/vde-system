@@ -11,7 +11,8 @@ typeset _ZSH_PURE=${(%):-%x}
 # reused only for the same commit; a full result for the tree satisfies any commit with that tree.
 #
 # The caller sources lib/vde-test-env and lib/vde-pol-stamp first; this file sources nothing itself.
-#   vde_gate_range_commits <remote>                 reads ref lines on stdin, prints commits oldest first
+#   vde_gate_refresh_remote <remote>                fetches the remote so the remote-tracking refs are fresh (status 1: it could not)
+#   vde_gate_range_commits <remote> [strict]        reads ref lines on stdin, prints commits oldest first
 #   vde_gate_certify_commit <gate_root> <commit> <tier>   certifies one commit at tier fast|full
 #
 # After every vde_gate_certify_commit call, the global integer VDE_GATE_LAST_REUSED holds 1 when the
@@ -38,12 +39,23 @@ _vde_gate_is_zero() {
     [[ -n "$1" && -z "${1//0/}" ]]
 }
 
-# vde_gate_range_commits <remote>: prints the unique commit shas to certify, oldest first.
+# vde_gate_refresh_remote <remote>: fetches the remote (with prune, without tags) so the remote-tracking refs say what the
+# remote holds now, not what it held at the last fetch (issue #914). Status 0 when the fetch succeeded; 1 when it did not
+# (no such remote, offline, refused, or longer than VDE_GATE_FETCH_TIMEOUT seconds, default 60).
+vde_gate_refresh_remote() {
+    local remote="$1"
+    [[ -n "${remote}" ]] && git config --get "remote.${remote}.url" >/dev/null 2>&1 || return 1
+    timeout "${VDE_GATE_FETCH_TIMEOUT:-60}" git fetch --quiet --prune --no-tags "${remote}" >/dev/null 2>&1
+}
+
+# vde_gate_range_commits <remote> [strict]: prints the unique commit shas to certify, oldest first.
 # Ref lines are "<lref> <lsha> <rref> <rsha>". A delete contributes nothing; a new branch (or an
 # rsha this repository does not hold) takes the commits not on any remote-tracking ref of <remote>; an
 # existing branch takes the commits over its remote sha that are not on any remote-tracking ref either.
+# With strict=1 (the caller could not refresh the remote-tracking refs, so they may be stale) an existing branch takes every
+# commit over its remote sha: nothing a stale ref might hide is skipped. A new branch has no remote sha to fall back on.
 vde_gate_range_commits() {
-    local remote="$1" lref lsha rref rsha sha
+    local remote="$1" strict="${2:-0}" lref lsha rref rsha sha
     local -a commits seen onremote
     local listed
     while read -r lref lsha rref rsha || [[ -n "${lref}" ]]; do
@@ -58,6 +70,8 @@ vde_gate_range_commits() {
         fi
         if _vde_gate_is_zero "${rsha}" || ! git cat-file -e "${rsha}^{commit}" 2>/dev/null; then
             listed="$(git rev-list --topo-order --reverse "${lsha}" --not "${onremote[@]}")" || return 1
+        elif [[ "${strict}" == 1 ]]; then
+            listed="$(git rev-list --topo-order --reverse "${rsha}..${lsha}")" || return 1
         else
             listed="$(git rev-list --topo-order --reverse "${rsha}..${lsha}" --not "${onremote[@]}")" || return 1
         fi

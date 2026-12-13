@@ -37,6 +37,7 @@ source "${VDE_ROOT_DIR}/lib/vde-pol-stamp" || { echo "[ERROR] cannot load lib/vd
 # Colors
 typeset RED='\033[0;31m'
 typeset GREEN='\033[0;32m'
+typeset YELLOW='\033[1;33m'
 typeset RESET='\033[0m'
 
 # An interrupt removes the scratch area (and with it the throwaway worktrees), prunes their
@@ -82,7 +83,15 @@ else
         [[ -n "${_peeled}" ]] && _tips[${_peeled}]=1
     done <<< "${_ref_lines}"
 
-    _range_out="$(print -r -- "${_ref_lines}" | vde_gate_range_commits "${1:-}")" || {
+    # The remote-tracking refs say what the remote held at the last fetch. Refresh them first (issue #914), so a commit the
+    # remote has since lost is not taken for one it holds. When the fetch fails (offline, refused, unknown remote) the refs
+    # are not trusted: an existing branch is certified over its whole range, nothing a stale ref might hide is skipped.
+    typeset -i _strict=0
+    if ! vde_gate_refresh_remote "${1:-}"; then
+        _strict=1
+        echo -e "${YELLOW}[WARN] The remote '${1:-}' could not be fetched, so the local remote-tracking refs are not trusted: every commit over a branch's remote tip is certified, including commits a merge brought in from another branch.${RESET}"
+    fi
+    _range_out="$(print -r -- "${_ref_lines}" | vde_gate_range_commits "${1:-}" "${_strict}")" || {
         echo -e "${RED}[ERROR] Could not list the commits being pushed. Push blocked.${RESET}"
         vde_test_env_leave
         exit 1

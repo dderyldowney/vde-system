@@ -144,6 +144,59 @@ range_merge nosuch
 wl=( "${MM}" "${MM2}" "${MF2}" ); wl=( ${(on)wl} ); want="${(F)wl}"
 (( RC == 0 )) && [[ "${OUT}" == "${want}" ]]; verdict "both merges and the new commit; the side commit is on other/side, which counts here" $? "got [${OUT}] rc ${RC}; the side commit is ${MS}"
 
+# Issue #914: the local remote-tracking refs are only as fresh as the last fetch, so the hook fetches first, and when it cannot
+# the range does not trust them (second argument 1: an existing branch takes the plain rsha..lsha range).
+test_start "range: with the strict argument an existing branch lists every commit over the remote tip, merged ones included"
+OUT="$(cd "${mrepo}" && print -r -- "refs/heads/feat ${MF2} refs/heads/feat ${MF1}" | vde_gate_range_commits origin 1 2>&1)"; RC=$?
+typeset -a got5; got5=( ${(f)OUT} )
+(( RC == 0 && ${#got5} == 5 && ${got5[(I)${MD}]} )) && [[ "${got5[-1]}" == "${MF2}" ]]; verdict "five commits, oldest first (the tip last), the develop commit among them, although origin/dev holds it" $? "got [${OUT}] rc ${RC}; the develop commit is ${MD}"
+
+typeset frem="${base}/fetch-remote.git" fwork="${base}/fetch-work"
+git init -q --bare "${frem}" && git -C "${frem}" symbolic-ref HEAD refs/heads/trunk
+mkdir -p "${fwork}" && git -C "${fwork}" init -q && git -C "${fwork}" symbolic-ref HEAD refs/heads/trunk && git -C "${fwork}" config user.email t@t && git -C "${fwork}" config user.name t
+commit_in "${fwork}" base0 base0 base0
+typeset FB FS FM FF
+FB="$(git -C "${fwork}" rev-parse HEAD)"
+git -C "${fwork}" remote add origin "${frem}"
+git -C "${fwork}" push -q origin trunk
+git -C "${fwork}" checkout -q -b topic && commit_in "${fwork}" topic1 topic1 topic1; FS="$(git -C "${fwork}" rev-parse HEAD)"
+git -C "${fwork}" push -q origin topic
+git -C "${fwork}" fetch -q origin
+# The remote loses the topic branch after our last fetch: the local origin/topic ref is stale and points at a commit the remote no longer holds.
+git -C "${frem}" update-ref -d refs/heads/topic
+git -C "${fwork}" checkout -q -b feat "${FB}" && git -C "${fwork}" merge -q --no-ff --no-edit -m "merge topic" topic; FM="$(git -C "${fwork}" rev-parse HEAD)"
+commit_in "${fwork}" feat1 feat1 feat1; FF="$(git -C "${fwork}" rev-parse HEAD)"
+
+fresh_range() {  # fresh_range: the sorted range of a new push of feat in OUT (and its status in RC)
+    local -a got
+    OUT="$(cd "${fwork}" && print -r -- "refs/heads/feat ${FF} refs/heads/feat ${ZERO40}" | vde_gate_range_commits origin 2>&1)"; RC=$?
+    got=( ${(on)${(f)OUT}} )
+    OUT="${(F)got}"
+}
+
+test_start "refresh: before the fetch the stale origin/topic ref hides a commit the remote does not hold (the gap this issue closes)"
+fresh_range
+(( RC == 0 )) && [[ "${OUT}" != *"${FS}"* ]]; verdict "the topic commit is not listed while its stale ref is trusted" $? "got [${OUT}]; the topic commit is ${FS}"
+
+test_start "refresh: vde_gate_refresh_remote fetches with prune, and the stale ref is gone"
+(cd "${fwork}" && vde_gate_refresh_remote origin); RC=$?
+(( RC == 0 )) && ! git -C "${fwork}" show-ref --verify --quiet refs/remotes/origin/topic; verdict "status 0 and refs/remotes/origin/topic is pruned" $? "rc ${RC}"
+
+test_start "refresh: after the fetch the range lists the topic commit, the merge and the new commit"
+fresh_range
+wl=( "${FS}" "${FM}" "${FF}" ); wl=( ${(on)wl} ); want="${(F)wl}"
+(( RC == 0 )) && [[ "${OUT}" == "${want}" ]]; verdict "all three are certified" $? "got [${OUT}] rc ${RC}"
+
+test_start "refresh: a remote that cannot be fetched gives a non-zero status quickly, and so does a name that is not configured or is a URL"
+git -C "${fwork}" remote add broken /nonexistent-remote
+zmodload zsh/datetime; typeset -F fr0=${EPOCHREALTIME}
+(cd "${fwork}" && vde_gate_refresh_remote broken); typeset -i rc_broken=$?
+(cd "${fwork}" && vde_gate_refresh_remote nosuch); typeset -i rc_nosuch=$?
+(cd "${fwork}" && vde_gate_refresh_remote ""); typeset -i rc_empty=$?
+# A URL fetches fine but updates no remote-tracking ref, so it must not count as a refresh.
+(cd "${fwork}" && vde_gate_refresh_remote "${frem}"); typeset -i rc_url=$?
+(( rc_broken != 0 && rc_nosuch != 0 && rc_empty != 0 && rc_url != 0 && EPOCHREALTIME - fr0 < 30 )); verdict "broken, unknown, empty and URL remote names all fail within 30 s" $? "broken ${rc_broken}, nosuch ${rc_nosuch}, empty ${rc_empty}, url ${rc_url}"
+
 # =====================================================================================
 # B. vde_gate_step_name
 # =====================================================================================

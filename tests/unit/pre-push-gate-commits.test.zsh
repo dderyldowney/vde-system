@@ -1257,6 +1257,44 @@ typeset probe_line=""
 [[ -f "${GSTATE}/probe.log" ]] && probe_line="$(<"${GSTATE}/probe.log")"
 [[ "${probe_line}" == home=*" index=unset" && "${probe_line}" != "home=${GT_BASE}/callerhome index="* ]]; verdict "HOME is the gate's scratch HOME and GIT_INDEX_FILE is unset in the suite" $? "the suite saw [${probe_line}] (rc ${GATE_RC})"
 
+# --- D: the hook refreshes the remote-tracking refs before it decides what the remote holds (issue #914) ----------------
+# fx_commit <dir> <subject> <file>: a commit that adds its own file, so two branches merge without a conflict.
+fx_commit() {
+    print -r -- "$2" > "$1/$3"
+    git -C "$1" add "$3" && git -C "$1" commit -qm "$2"
+}
+
+test_start "orchestrator: a stale remote-tracking ref does not hide a commit the remote lost; the hook fetches first"
+mk_gate_fixture stale
+typeset SB="$(git -C "${GFIX}" rev-parse HEAD)" SR="${GBASE}/remote.git" SS SM SF
+git init -q --bare "${SR}"
+git -C "${GFIX}" remote add origin "${SR}"
+git -C "${GFIX}" push -q origin "${SB}:refs/heads/trunk"
+git -C "${GFIX}" checkout -q -b topic && fx_commit "${GFIX}" s1 topic1; SS="$(git -C "${GFIX}" rev-parse HEAD)"
+git -C "${GFIX}" push -q origin topic
+git -C "${GFIX}" fetch -q origin
+git -C "${SR}" update-ref -d refs/heads/topic
+git -C "${GFIX}" checkout -q -b feat "${SB}" && git -C "${GFIX}" merge -q --no-ff --no-edit -m "m1 merge topic" topic; SM="$(git -C "${GFIX}" rev-parse HEAD)"
+fx_commit "${GFIX}" f1 feat1; SF="$(git -C "${GFIX}" rev-parse HEAD)"
+gate_push "refs/heads/feat ${SF} refs/heads/feat ${ZERO40}"
+(( GATE_RC == 0 )); verdict "the push certifies (rc 0)" $? "rc ${GATE_RC}: ${GATE_OUT[1,300]}"
+gate_runs_set_is "the lost topic commit and the merge are fast, the tip is full" "fast ${SS}" "fast ${SM}" "full ${SF}"
+
+test_start "orchestrator: when the remote cannot be fetched the hook says so and an existing branch takes the plain range"
+mk_gate_fixture nofetch
+typeset NB="$(git -C "${GFIX}" rev-parse HEAD)" ND NF1 NM NF2
+git -C "${GFIX}" remote add origin /nonexistent-remote
+git -C "${GFIX}" checkout -q -b dev && fx_commit "${GFIX}" d1 dev1; ND="$(git -C "${GFIX}" rev-parse HEAD)"
+git -C "${GFIX}" checkout -q -b feat "${NB}" && fx_commit "${GFIX}" f1 feat1; NF1="$(git -C "${GFIX}" rev-parse HEAD)"
+git -C "${GFIX}" update-ref refs/remotes/origin/dev "${ND}"
+git -C "${GFIX}" update-ref refs/remotes/origin/feat "${NF1}"
+git -C "${GFIX}" merge -q --no-ff --no-edit -m "m1 merge dev" dev; NM="$(git -C "${GFIX}" rev-parse HEAD)"
+fx_commit "${GFIX}" f2 feat2; NF2="$(git -C "${GFIX}" rev-parse HEAD)"
+gate_push "refs/heads/feat ${NF2} refs/heads/feat ${NF1}"
+(( GATE_RC == 0 )); verdict "the push certifies (rc 0)" $? "rc ${GATE_RC}: ${GATE_OUT[1,300]}"
+[[ "${GATE_OUT}" == *"could not be fetched"* && "${GATE_OUT}" == *"not trusted"* ]]; verdict "the hook says the remote could not be fetched and the local refs are not trusted" $? "output was [${GATE_OUT[1,400]}]"
+gate_runs_set_is "the develop commit is checked again (its ref is not trusted): fast for it and the merge, full for the tip" "fast ${ND}" "fast ${NM}" "full ${NF2}"
+
 gt_reset
 
 echo "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
