@@ -1,0 +1,145 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Unit Tests: Dependabot's pull request titles follow the project's title rule (Refs #823, the Conventional Commits wiring).
+#
+# .github/workflows/verify-pr-title.yml requires a Conventional Commits title: a type from its list, an optional scope and a
+# subject that does not start with an uppercase letter. Dependabot's default title ("Bump x from 1 to 2") fails it, and a run
+# fails for every Dependabot pull request. The setting `commit-message` in .github/dependabot.yml gives each ecosystem a
+# prefix (the type) and, with `include: scope`, the scope `deps` or `deps-dev`.
+#
+# This suite proves the configuration, not Dependabot: that every ecosystem names a prefix that is a type the title rule
+# allows (read from the workflow itself) and includes the scope, and that the sample title built from it passes the rule.
+# The live title is proved by the first Dependabot pull request after the change (unverified until then).
+#
+#   D1  every ecosystem block in .github/dependabot.yml has a commit-message prefix and include: scope.
+#   D2  every prefix is a type in the types list of verify-pr-title.yml.
+#   D3  the sample title built from each block (<prefix>(deps): bump <name> from 1 to 2) satisfies the rule's subject check
+#       (the workflow still holds the subject pattern this suite mirrors).
+#   D4  controls: the reader reports a block without commit-message, one with an unknown type and one without the scope.
+
+typeset ROOT="${0:A:h:h:h}"
+typeset TESTS_PASSED=0 TESTS_FAILED=0
+if [[ -t 1 ]]; then
+    typeset GREEN=$'\e[32m' RED=$'\e[31m' YELLOW=$'\e[33m' RESET=$'\e[0m'
+else
+    typeset GREEN='' RED='' YELLOW='' RESET=''
+fi
+test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+
+typeset SCRATCH
+SCRATCH="$(vde_test_env_dir)" && [[ -n "${SCRATCH}" ]] || exit 1
+SCRATCH="$(mktemp -d "${SCRATCH}/dependabot-titles.XXXXXX")" || exit 1
+trap 'rm -rf -- "${SCRATCH}"' EXIT
+
+typeset -a BLOCKS=() TYPES=()
+
+read_blocks() {  # read_blocks FILE -> BLOCKS: one entry per package-ecosystem block: "ecosystem|prefix|include" (empty when absent)
+    local line eco='' pre='' inc='' have=0 in_cm=0
+    BLOCKS=()
+    for line in "${(@f)$(<"$1")}"; do
+        if [[ "${line}" =~ '^[[:space:]]*-[[:space:]]+package-ecosystem:[[:space:]]*"?([^"[:space:]]+)"?' ]]; then
+            (( have )) && BLOCKS+=( "${eco}|${pre}|${inc}" )
+            eco="${match[1]}"; pre=''; inc=''; have=1; in_cm=0
+        elif [[ "${line}" =~ '^[[:space:]]+commit-message:' ]]; then
+            in_cm=1
+        elif (( in_cm )) && [[ "${line}" =~ '^[[:space:]]+prefix:[[:space:]]*"?([^"#]*[^"#[:space:]])"?' ]]; then
+            pre="${match[1]}"
+        elif (( in_cm )) && [[ "${line}" =~ '^[[:space:]]+include:[[:space:]]*"?([a-z]+)"?' ]]; then
+            inc="${match[1]}"
+        elif [[ "${line}" =~ '^[[:space:]]{4}[a-z-]+:' && ! "${line}" =~ 'commit-message' ]]; then
+            in_cm=0
+        fi
+    done
+    (( have )) && BLOCKS+=( "${eco}|${pre}|${inc}" )
+}
+
+read_types() {  # read_types WORKFLOW -> TYPES: the lines of the `types: |` list
+    local line in_types=0
+    TYPES=()
+    for line in "${(@f)$(<"$1")}"; do
+        if (( in_types )); then
+            if [[ "${line}" =~ '^[[:space:]]+([a-z]+)[[:space:]]*$' ]]; then TYPES+=( "${match[1]}" ); else break; fi
+        elif [[ "${line}" =~ '^[[:space:]]+types:[[:space:]]*\|' ]]; then
+            in_types=1
+        fi
+    done
+}
+
+typeset DEPENDABOT="${ROOT}/.github/dependabot.yml" WORKFLOW="${ROOT}/.github/workflows/verify-pr-title.yml"
+read_blocks "${DEPENDABOT}"
+read_types "${WORKFLOW}"
+
+# D1
+test_start "D1 every ecosystem in dependabot.yml has a commit-message prefix and include: scope"
+d1=''
+(( ${#BLOCKS} )) || d1="no package-ecosystem block was read"
+for b in "${BLOCKS[@]}"; do
+    [[ "${${(s:|:)b}[2]}" != '' && "${${(s:|:)b}[3]}" == scope ]] || d1+=" ${${(s:|:)b}[1]}(prefix='${${(s:|:)b}[2]}' include='${${(s:|:)b}[3]}')"
+done
+[[ -z "${d1}" ]] && test_pass "D1 ${#BLOCKS} ecosystems, each with a prefix and include: scope" || test_fail "D1 commit-message" "${d1# }"
+
+# D2
+test_start "D2 every prefix is a type the title rule allows"
+d2=''
+(( ${#TYPES} )) || d2="no types were read from verify-pr-title.yml"
+for b in "${BLOCKS[@]}"; do
+    p="${${(s:|:)b}[2]}"
+    (( ${TYPES[(Ie)${p}]} )) || d2+=" ${${(s:|:)b}[1]}:'${p}'"
+done
+typeset -a prefixes=()
+for b in "${BLOCKS[@]}"; do prefixes+=( "${${(s:|:)b}[2]}" ); done
+[[ -z "${d2}" ]] && test_pass "D2 prefixes ${(j:, :)prefixes} are all in the ${#TYPES} allowed types" || test_fail "D2 allowed types" "${d2# } (allowed: ${TYPES[*]})"
+
+# D3
+test_start "D3 the sample title from each block satisfies the subject rule the workflow holds"
+d3=''
+grep -qF 'subjectPattern: ^(?![A-Z]).+$' "${WORKFLOW}" || d3="the workflow no longer holds subjectPattern ^(?![A-Z]).+\$; update this suite to mirror the new rule"
+for b in "${BLOCKS[@]}"; do
+    title="${${(s:|:)b}[2]}(deps): bump example from 1 to 2"
+    subject="${title#*: }"
+    [[ "${subject}" == [A-Z]* ]] && d3+=" '${title}'"
+    [[ "${title}" =~ '^([a-z]+)(\([a-z-]+\))?: .+' ]] || d3+=" '${title}' is not type(scope): subject"
+done
+[[ -z "${d3}" ]] && test_pass "D3 sample titles are lowercase-subject Conventional Commits titles" || test_fail "D3 sample title" "${d3# }"
+
+# D4: the reader itself must see the three defects
+test_start "D4 controls: a block without commit-message, one with an unknown type and one without the scope are all reported"
+cat > "${SCRATCH}/bad.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    commit-message:
+      prefix: Bump
+      include: scope
+  - package-ecosystem: github-actions
+    directory: /
+    commit-message:
+      prefix: ci
+YML
+read_blocks "${SCRATCH}/bad.yml"
+typeset -i bad=0
+for b in "${BLOCKS[@]}"; do
+    e="${${(s:|:)b}[1]}" p="${${(s:|:)b}[2]}" i="${${(s:|:)b}[3]}"
+    case "${e}" in
+        pip) [[ -z "${p}" ]] && bad+=1 ;;
+        npm) (( ! ${TYPES[(Ie)${p}]} )) && bad+=1 ;;
+        github-actions) [[ "${i}" != scope ]] && bad+=1 ;;
+    esac
+done
+(( ${#BLOCKS} == 3 && bad == 3 )) && test_pass "D4 all three defects are seen (${bad} of 3 in ${#BLOCKS} blocks)" || test_fail "D4 controls" "blocks ${#BLOCKS}, defects seen ${bad}: ${BLOCKS[*]}"
+
+print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+(( TESTS_FAILED == 0 )) || exit 1
+exit 0

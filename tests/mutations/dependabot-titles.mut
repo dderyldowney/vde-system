@@ -1,0 +1,8 @@
+# Mutants for the Dependabot title wiring (.github/dependabot.yml against .github/workflows/verify-pr-title.yml), judged by tests/unit/dependabot-titles.test.zsh (D1 to D4; Refs #823). The include: scope line occurs in both blocks, so a unique single-line FIND cannot mutate it alone; D1 guards it without a mutant. Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+DT-PIP-PREFIX-NOT-A-TYPE	.github/dependabot.yml	prefix: chore	prefix: Chore	tests/unit/dependabot-titles.test.zsh
+DT-ACTIONS-PREFIX-NOT-A-TYPE	.github/dependabot.yml	prefix: ci	prefix: deps	tests/unit/dependabot-titles.test.zsh
+DT-ACTIONS-PREFIX-DROPPED	.github/dependabot.yml	prefix: ci	scope: ci	tests/unit/dependabot-titles.test.zsh
+DT-TITLE-RULE-DROPS-CHORE	.github/workflows/verify-pr-title.yml	            chore	            chorex	tests/unit/dependabot-titles.test.zsh
+DT-TITLE-RULE-DROPS-CI	.github/workflows/verify-pr-title.yml	            ci	            cix	tests/unit/dependabot-titles.test.zsh
+DT-SUBJECT-RULE-LOOSENED	.github/workflows/verify-pr-title.yml	subjectPattern: ^(?![A-Z]).+$	subjectPattern: ^.+$	tests/unit/dependabot-titles.test.zsh
