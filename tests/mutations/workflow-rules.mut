@@ -6,3 +6,4 @@ WR-WO-BRANCHES-NOT-NAMED	.gemini/RULES/workflow.md	**Track:** `wo branches` list
 WR-WORKTREE-REMOVAL-DROPPED	.gemini/RULES/workflow.md	`git worktree remove <root>/wt`	`rm -rf <root>/wt`	tests/unit/project-isolation-wiring.test.zsh
 WR-CLAUDE-BRANCH-STEP-REVERTED	CLAUDE.md	`git worktree add -b <type>/<slug> <root>/wt develop` — create	`git checkout -b <type>/<slug>` from `develop` — create	tests/unit/project-isolation-wiring.test.zsh
 WR-AGENTS-BRANCH-STEP-REVERTED	AGENTS.md	`git worktree add -b <type>/<slug> <root>/wt develop` — feature	`git checkout -b <type>/<slug>` from `develop` — feature	tests/unit/project-isolation-wiring.test.zsh
+WR-TOUCHED-SUITES-STEP-DROPPED	.gemini/RULES/workflow.md	**Before every commit:** run `bin/vde-run-touched-suites.zsh --run`.	**Before every commit:** run the suites you remember.	tests/unit/project-isolation-wiring.test.zsh

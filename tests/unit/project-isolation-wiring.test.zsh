@@ -171,6 +171,8 @@ main() {
     expect_frags "P19c AGENTS.md branch step creates the branch as a worktree" AGENTS.md 'git worktree add -b <type>/<slug>' 'workflow.md'
     expect_absent "P19d neither entry point still says to switch the main checkout with git checkout -b" CLAUDE.md 'git checkout -b'
     expect_absent "P19e AGENTS.md no longer says git checkout -b" AGENTS.md 'git checkout -b'
+    expect_frags "P19f the workflow rule makes the suites that name a touched file a step before every commit" .gemini/RULES/workflow.md \
+        'bin/vde-run-touched-suites.zsh --run' 'Before every commit'
     expect_order "P14 the handoff reads the work order before the repository checks" .gemini/STATE/handoff.md '`wo brief`' 'git fetch origin'
     expect_order "P15 CLAUDE.md: the CHRONICLE step adds the PR to the item" CLAUDE.md '`gh pr create`' 'wo place pr'
     # P16: the order checker bites on in-memory text (a swapped pair is reported, a correct pair is not)
