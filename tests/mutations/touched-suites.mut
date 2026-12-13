@@ -1,0 +1,20 @@
+# Mutants for bin/vde-run-touched-suites.zsh, judged by tests/unit/run-touched-suites.test.zsh (R1 to R15; Refs #830). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+TS-FIXED-STRING-BECOMES-PATTERN	bin/vde-run-touched-suites.zsh	grep -lF -- "${f}"	grep -l -- "${f}"	tests/unit/run-touched-suites.test.zsh
+TS-UNTRACKED-FILES-DROPPED	bin/vde-run-touched-suites.zsh	ls-files -z --others	ls-files -z --deleted	tests/unit/run-touched-suites.test.zsh
+TS-SCRATCH-NOT-REMOVED	bin/vde-run-touched-suites.zsh	rm -rf -- "${_VRTS_ROOT}"	true	tests/unit/run-touched-suites.test.zsh
+TS-SUITE-GETS-CALLER-HOME	bin/vde-run-touched-suites.zsh	env HOME="${shome}"	env HOME="${HOME}"	tests/unit/run-touched-suites.test.zsh
+TS-UNKNOWN-OPTION-ACCEPTED	bin/vde-run-touched-suites.zsh	*) _vrts_usage 2 ;;	*) ;;	tests/unit/run-touched-suites.test.zsh
+TS-CHANGED-SUITE-NOT-LISTED	bin/vde-run-touched-suites.zsh	&& suites+=( "${f}" )	&& true	tests/unit/run-touched-suites.test.zsh
+TS-FAILURE-EXIT-LOST	bin/vde-run-touched-suites.zsh	(( failed == 0 ))	true	tests/unit/run-touched-suites.test.zsh
+TS-ONLY-LAST-CHANGED-FILE	bin/vde-run-touched-suites.zsh	for f in "${changed[@]}"; do	for f in "${changed[-1]}"; do	tests/unit/run-touched-suites.test.zsh
+TS-HOME-IS-THE-ROOT-ITSELF	bin/vde-run-touched-suites.zsh	shome="$(mktemp -d "$(vde_test_env_dir)/jobhome.XXXXXX")"	shome="${_VRTS_ROOT}"	tests/unit/run-touched-suites.test.zsh
+TS-LEAK-NOT-CHECKED	bin/vde-run-touched-suites.zsh	if (( rc == 0 && lrc == 0 )); then	if (( rc == 0 )); then	tests/unit/run-touched-suites.test.zsh
+TS-NO-KILL-AFTER	bin/vde-run-touched-suites.zsh	timeout -k "${killafter}" "${tmo}" zsh "${s}"	timeout "${tmo}" zsh "${s}"	tests/unit/run-touched-suites.test.zsh
+TS-GIT-VARS-KEPT	bin/vde-run-touched-suites.zsh	unset "${_VRTS_GIT_VARS[@]}"	true	tests/unit/run-touched-suites.test.zsh
+TS-ROOT-DIR-INHERITED	bin/vde-run-touched-suites.zsh	VDE_ROOT_DIR="${root}" 	VDE_PROBE=1 	tests/unit/run-touched-suites.test.zsh
+TS-RENAME-NOT-SPLIT	bin/vde-run-touched-suites.zsh	--name-only --no-renames -z	--name-only -z	tests/unit/run-touched-suites.test.zsh
+TS-SUITE-SEARCH-FAILURE-IGNORED	bin/vde-run-touched-suites.zsh	(( grc > 1 )) && _vrts_fail "cannot search the unit suites for ${f}"	true	tests/unit/run-touched-suites.test.zsh
+TS-HUP-NOT-HANDLED	bin/vde-run-touched-suites.zsh	TRAPHUP() { _vrts_on_signal 129; }	:	tests/unit/run-touched-suites.test.zsh
+TS-SCRATCH-ROOT-IN-CALLER-TMP	bin/vde-run-touched-suites.zsh	mktemp -d /tmp/vde-XXXXXX	mktemp -d "${TMPDIR:-/tmp}/vde-XXXXXX"	tests/unit/run-touched-suites.test.zsh
+TS-RUNNING-SUITE-NOT-STOPPED	bin/vde-run-touched-suites.zsh	[[ -n "${_VRTS_PID}" ]] && kill -TERM "${_VRTS_PID}" 2>/dev/null	true	tests/unit/run-touched-suites.test.zsh
