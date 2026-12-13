@@ -1,0 +1,12 @@
+# Mutants for the branch-workspace rule (worktree per Strike) in .gemini/RULES/workflow.md, CLAUDE.md and AGENTS.md, judged by tests/unit/project-isolation-wiring.test.zsh (P19a to P19j; Refs #830). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+WR-WORKFLOW-CREATE-STEP-REVERTED	.gemini/RULES/workflow.md	`git worktree add -b <type>/<slug> <root>/<slug> develop`, where	`git checkout -b <type>/<slug>`, where	tests/unit/project-isolation-wiring.test.zsh
+WR-ONE-GATE-RULE-DROPPED	.gemini/RULES/workflow.md	Run one gate at a time	Run gates in parallel	tests/unit/project-isolation-wiring.test.zsh
+WR-WO-BRANCHES-NOT-NAMED	.gemini/RULES/workflow.md	**Track:** `wo branches` lists	**Track:** `git branch` lists	tests/unit/project-isolation-wiring.test.zsh
+WR-WORKTREE-REMOVAL-DROPPED	.gemini/RULES/workflow.md	`git worktree remove <root>/<slug>`	`rm -rf <root>/<slug>`	tests/unit/project-isolation-wiring.test.zsh
+WR-CLAUDE-BRANCH-STEP-REVERTED	CLAUDE.md	`git worktree add -b <type>/<slug> <root>/<slug> develop` — create	`git checkout -b <type>/<slug>` from `develop` — create	tests/unit/project-isolation-wiring.test.zsh
+WR-AGENTS-BRANCH-STEP-REVERTED	AGENTS.md	`git worktree add -b <type>/<slug> <root>/<slug> develop` — feature	`git checkout -b <type>/<slug>` from `develop` — feature	tests/unit/project-isolation-wiring.test.zsh
+WR-TOUCHED-SUITES-STEP-DROPPED	.gemini/RULES/workflow.md	**Before every commit:** run `bin/vde-run-touched-suites.zsh --run`.	**Before every commit:** run the suites you remember.	tests/unit/project-isolation-wiring.test.zsh
+WR-FIXED-WORKTREE-PATH-RESTORED	.gemini/RULES/workflow.md	<root>/<slug> develop`, where	<root>/wt develop`, where	tests/unit/project-isolation-wiring.test.zsh
+WR-ROOT-REMOVAL-DROPPED	.gemini/RULES/workflow.md	`rmdir <root>` (it fails	`rm -rf <root>` (it fails	tests/unit/project-isolation-wiring.test.zsh
+WR-LIFECYCLE-GUIDE-REVERTED	docs/development/github-lifecycle.md	`git worktree add -b <type>/<slug> <root>/<slug> develop`	`git checkout -b <type>/<slug> develop`	tests/unit/project-isolation-wiring.test.zsh

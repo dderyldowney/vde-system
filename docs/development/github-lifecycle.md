@@ -27,7 +27,7 @@ All development on the Armor (Project 1) must be governed by the Forge (Project 
     - **`main` (Production)**: Reserved for certified releases of the Sovereign Baseline. All step tagging and GitHub releases occur here. `main` is always mirrored from `stable`.
     - **Flow**: `develop` → `stable` → `main`
 3.  **Strike (Branch)**: Create a feature branch from `develop`.
-    - Command: `git checkout -b <type>/<slug> develop`
+    - Command: `git worktree add -b <type>/<slug> <root>/<slug> develop` (one worktree per branch under the session scratch root, never a branch switch in the main checkout; see `.gemini/RULES/workflow.md`, "Branch workspace")
 4.  **Reforging (Development)**: Apply changes using the iterative **Plan -> Act -> Validate** cycle.
 5.  **Chronicle (PR)**: Create a Pull Request linking to the Signet.
     - Command: `gh pr create --title "..." --body "..."`
