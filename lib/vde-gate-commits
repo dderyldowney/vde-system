@@ -40,22 +40,26 @@ _vde_gate_is_zero() {
 
 # vde_gate_range_commits <remote>: prints the unique commit shas to certify, oldest first.
 # Ref lines are "<lref> <lsha> <rref> <rsha>". A delete contributes nothing; a new branch (or an
-# rsha this repository does not hold) takes the commits not on any remote-tracking ref of <remote>.
+# rsha this repository does not hold) takes the commits not on any remote-tracking ref of <remote>; an
+# existing branch takes the commits over its remote sha that are not on any remote-tracking ref either.
 vde_gate_range_commits() {
     local remote="$1" lref lsha rref rsha sha
-    local -a commits seen
+    local -a commits seen onremote
     local listed
     while read -r lref lsha rref rsha || [[ -n "${lref}" ]]; do
         [[ -n "${lsha}" ]] || continue
         _vde_gate_is_zero "${lsha}" && continue
-        if _vde_gate_is_zero "${rsha}" || ! git cat-file -e "${rsha}^{commit}" 2>/dev/null; then
-            if [[ -n "${remote}" ]] && git config --get "remote.${remote}.url" >/dev/null 2>&1; then
-                listed="$(git rev-list --topo-order --reverse "${lsha}" --not "--remotes=${remote}")" || return 1
-            else
-                listed="$(git rev-list --topo-order --reverse "${lsha}" --not --remotes)" || return 1
-            fi
+        # A commit that is on a remote-tracking ref of the remote was certified when it was pushed there, so it is never
+        # certified again: not for a new branch, and not for an existing branch that merged develop (issue #912).
+        if [[ -n "${remote}" ]] && git config --get "remote.${remote}.url" >/dev/null 2>&1; then
+            onremote=( "--remotes=${remote}" )
         else
-            listed="$(git rev-list --topo-order --reverse "${rsha}..${lsha}")" || return 1
+            onremote=( --remotes )
+        fi
+        if _vde_gate_is_zero "${rsha}" || ! git cat-file -e "${rsha}^{commit}" 2>/dev/null; then
+            listed="$(git rev-list --topo-order --reverse "${lsha}" --not "${onremote[@]}")" || return 1
+        else
+            listed="$(git rev-list --topo-order --reverse "${rsha}..${lsha}" --not "${onremote[@]}")" || return 1
         fi
         for sha in ${(f)listed}; do
             [[ -n "${sha}" ]] || continue
