@@ -5,6 +5,9 @@ DT-ACTIONS-PREFIX-NOT-A-TYPE	.github/dependabot.yml	prefix: ci	prefix: deps	test
 DT-ACTIONS-PREFIX-DROPPED	.github/dependabot.yml	prefix: ci	scope: ci	tests/unit/dependabot-titles.test.zsh
 DT-TITLE-RULE-DROPS-CHORE	.github/workflows/verify-pr-title.yml	            chore	            chorex	tests/unit/dependabot-titles.test.zsh
 DT-TITLE-RULE-DROPS-CI	.github/workflows/verify-pr-title.yml	            ci	            cix	tests/unit/dependabot-titles.test.zsh
-DT-SUBJECT-RULE-LOOSENED	.github/workflows/verify-pr-title.yml	subjectPattern: ^(?![A-Z]).+$	subjectPattern: ^.+$	tests/unit/dependabot-titles.test.zsh
 DT-PIP-COMMIT-MESSAGE-MISNESTED	.github/dependabot.yml	      prefix: chore	        prefix: chore	tests/unit/dependabot-titles.test.zsh
-DT-SUBJECT-RULE-ONLY-A-COMMENT	.github/workflows/verify-pr-title.yml	subjectPattern: ^(?![A-Z]).+$	#subjectPattern: ^(?![A-Z]).+$	tests/unit/dependabot-titles.test.zsh
+DT-SUBJECT-RULE-LOOSENED	.github/workflows/verify-pr-title.yml	|| '^(?![A-Z]).+$'	|| '^.+$'	tests/unit/dependabot-titles.test.zsh
+DT-SUBJECT-RULE-ONLY-A-COMMENT	.github/workflows/verify-pr-title.yml	subjectPattern: ${{ github	#subjectPattern: ${{ github	tests/unit/dependabot-titles.test.zsh
+DT-DEPENDABOT-PATTERN-DROPPED	.github/workflows/verify-pr-title.yml	&& '^([Bb]ump|[Uu]pdate) .+$'	&& '^(?![A-Z]).+$'	tests/unit/dependabot-titles.test.zsh
+DT-DEPENDABOT-PATTERN-LOWERCASE-ONLY	.github/workflows/verify-pr-title.yml	[Bb]ump|[Uu]pdate	bump|update	tests/unit/dependabot-titles.test.zsh
+DT-DEPENDABOT-CONDITION-INVERTED	.github/workflows/verify-pr-title.yml	== 'dependabot[bot]'	!= 'dependabot[bot]'	tests/unit/dependabot-titles.test.zsh
