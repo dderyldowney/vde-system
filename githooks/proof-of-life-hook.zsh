@@ -37,7 +37,7 @@ source "${VDE_ROOT_DIR}/lib/vde-pol-stamp" || { echo "[ERROR] cannot load lib/vd
 # Colors
 typeset RED='\033[0;31m'
 typeset GREEN='\033[0;32m'
-typeset YELLOW='\033[1;33m'
+typeset -r YELLOW='\033[1;33m'
 typeset RESET='\033[0m'
 
 # An interrupt removes the scratch area (and with it the throwaway worktrees), prunes their
@@ -86,10 +86,20 @@ else
     # The remote-tracking refs say what the remote held at the last fetch. Refresh them first (issue #914), so a commit the
     # remote has since lost is not taken for one it holds. When the fetch fails (offline, refused, unknown remote) the refs
     # are not trusted: an existing branch is certified over its whole range, nothing a stale ref might hide is skipped.
-    typeset -i _strict=0
-    if ! vde_gate_refresh_remote "${1:-}"; then
-        _strict=1
-        echo -e "${YELLOW}[WARN] The remote '${1:-}' could not be fetched, so the local remote-tracking refs are not trusted: every commit over a branch's remote tip is certified, including commits a merge brought in from another branch.${RESET}"
+    # A push with nothing to certify (a delete, or the same sha on both sides) needs no fetch: it would only wait, or warn.
+    typeset -i _strict=0 _carries=0
+    typeset _l2 _lsha2 _r2 _rsha2
+    while read -r _l2 _lsha2 _r2 _rsha2 || [[ -n "${_l2}" ]]; do
+        [[ -n "${_lsha2}" && -n "${_lsha2//0/}" && "${_lsha2}" != "${_rsha2}" ]] && _carries=1
+    done <<< "${_ref_lines}"
+    if (( _carries )); then
+        if vde_gate_refresh_remote "${1:-}"; then
+            # A remote tip Git advertised that the refreshed remote no longer holds is not an exclusion boundary.
+            _ref_lines="$(print -r -- "${_ref_lines}" | vde_gate_trust_ref_lines "${1:-}")"
+        else
+            _strict=1
+            echo -e "${YELLOW}[WARN] The remote '${1:-}' could not be fetched, so the local remote-tracking refs are not trusted: every commit over a branch's remote tip is certified, including commits a merge brought in from another branch.${RESET}" >&2
+        fi
     fi
     _range_out="$(print -r -- "${_ref_lines}" | vde_gate_range_commits "${1:-}" "${_strict}")" || {
         echo -e "${RED}[ERROR] Could not list the commits being pushed. Push blocked.${RESET}"

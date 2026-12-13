@@ -1295,6 +1295,42 @@ gate_push "refs/heads/feat ${NF2} refs/heads/feat ${NF1}"
 [[ "${GATE_OUT}" == *"could not be fetched"* && "${GATE_OUT}" == *"not trusted"* ]]; verdict "the hook says the remote could not be fetched and the local refs are not trusted" $? "output was [${GATE_OUT[1,400]}]"
 gate_runs_set_is "the develop commit is checked again (its ref is not trusted): fast for it and the merge, full for the tip" "fast ${ND}" "fast ${NM}" "full ${NF2}"
 
+# --- D2: review of #915 --------------------------------------------------------------------------------------------
+test_start "orchestrator: a push with nothing to certify (a delete, or the same sha on both sides) does not fetch, so it neither waits nor warns"
+mk_gate_fixture quiet
+typeset QB="$(git -C "${GFIX}" rev-parse HEAD)"
+git -C "${GFIX}" remote add origin /nonexistent-remote
+gate_push "refs/heads/gone ${ZERO40} refs/heads/gone ${QB}"
+typeset out_delete="${GATE_OUT}" rc_delete=${GATE_RC}
+gate_push "refs/heads/same ${QB} refs/heads/same ${QB}"
+(( rc_delete == 0 && GATE_RC == 0 )) && [[ "${out_delete}" != *"could not be fetched"* && "${GATE_OUT}" != *"could not be fetched"* && "${GATE_OUT}" == *"nothing to certify"* ]]; verdict "rc 0, no fetch warning, 'nothing to certify'" $? "delete: [${out_delete[1,200]}]; same: [${GATE_OUT[1,200]}]"
+
+test_start "orchestrator: the fetch-failure warning goes to stderr, not stdout"
+mk_gate_fixture stderr
+typeset EB="$(git -C "${GFIX}" rev-parse HEAD)"
+git -C "${GFIX}" remote add origin /nonexistent-remote
+fx_commit "${GFIX}" e1 e1file; typeset EF="$(git -C "${GFIX}" rev-parse HEAD)"
+(cd "${GFIX}" && print -r -- "refs/heads/feat ${EF} refs/heads/feat ${EB}" | HOME="${GBASE}/callerhome" zsh githooks/proof-of-life-hook.zsh origin >"${GBASE}/out.txt" 2>"${GBASE}/err.txt")
+[[ "$(<"${GBASE}/err.txt")" == *"could not be fetched"* && "$(<"${GBASE}/out.txt")" != *"could not be fetched"* ]]; verdict "the warning is on stderr only" $? "stderr: [$(<"${GBASE}/err.txt")] stdout has it: [$([[ "$(<"${GBASE}/out.txt")" == *"could not be fetched"* ]] && print yes || print no)]"
+
+test_start "orchestrator: the hook's warning colour is a constant (readonly)"
+grep -qE "^typeset -r YELLOW=" "${VDE_ROOT_DIR}/githooks/proof-of-life-hook.zsh"; verdict "YELLOW is declared with typeset -r" $? "the hook declares YELLOW without -r"
+
+test_start "orchestrator: a remote branch tip that the remote lost after Git advertised it does not hide its commits"
+mk_gate_fixture lost
+typeset LB="$(git -C "${GFIX}" rev-parse HEAD)" LR="${GBASE}/remote.git" LX LY
+git init -q --bare "${LR}"
+git -C "${GFIX}" remote add origin "${LR}"
+git -C "${GFIX}" push -q origin "${LB}:refs/heads/trunk"
+git -C "${GFIX}" checkout -q -b feat && fx_commit "${GFIX}" x1 xfile; LX="$(git -C "${GFIX}" rev-parse HEAD)"
+git -C "${GFIX}" push -q origin feat
+git -C "${GFIX}" fetch -q origin
+git -C "${LR}" update-ref -d refs/heads/feat
+fx_commit "${GFIX}" y1 yfile; LY="$(git -C "${GFIX}" rev-parse HEAD)"
+gate_push "refs/heads/feat ${LY} refs/heads/feat ${LX}"
+(( GATE_RC == 0 )); verdict "the push certifies (rc 0)" $? "rc ${GATE_RC}: ${GATE_OUT[1,300]}"
+gate_runs_set_is "the commit the remote lost (x1) is certified again, with the new tip" "fast ${LX}" "full ${LY}"
+
 gt_reset
 
 echo "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"

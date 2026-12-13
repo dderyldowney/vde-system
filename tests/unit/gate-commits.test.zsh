@@ -197,6 +197,52 @@ zmodload zsh/datetime; typeset -F fr0=${EPOCHREALTIME}
 (cd "${fwork}" && vde_gate_refresh_remote "${frem}"); typeset -i rc_url=$?
 (( rc_broken != 0 && rc_nosuch != 0 && rc_empty != 0 && rc_url != 0 && EPOCHREALTIME - fr0 < 30 )); verdict "broken, unknown, empty and URL remote names all fail within 30 s" $? "broken ${rc_broken}, nosuch ${rc_nosuch}, empty ${rc_empty}, url ${rc_url}"
 
+# Review of #915: what the refresh may touch, how long it may wait, and what it may leave behind.
+test_start "refresh: a remote whose fetch refspec maps outside refs/remotes/<remote>/ is refused, and nothing outside is pruned"
+git -C "${fwork}" remote add mirror "${frem}"
+git -C "${fwork}" config remote.mirror.fetch '+refs/heads/*:refs/mine/*'
+git -C "${fwork}" update-ref refs/mine/gone "${FB}"
+(cd "${fwork}" && vde_gate_refresh_remote mirror); RC=$?
+(( RC != 0 )) && git -C "${fwork}" show-ref --verify --quiet refs/mine/gone; verdict "status non-zero and refs/mine/gone is still there" $? "rc ${RC}"
+
+test_start "refresh: a remote whose push URL differs from its fetch URL is refused (the refs say nothing about where the push goes)"
+git -C "${fwork}" remote add split "${frem}"
+git -C "${fwork}" config remote.split.pushurl /somewhere/else.git
+(cd "${fwork}" && vde_gate_refresh_remote split); RC=$?
+(( RC != 0 )); verdict "status non-zero" $? "rc ${RC}"
+
+test_start "refresh: VDE_GATE_FETCH_TIMEOUT is a whole number of seconds of 1 or more, else 60 (0 would switch the deadline off)"
+typeset ft0 ftx ft5 ftd
+ft0="$(VDE_GATE_FETCH_TIMEOUT=0 _vde_gate_fetch_seconds)"; ftx="$(VDE_GATE_FETCH_TIMEOUT=abc _vde_gate_fetch_seconds)"
+ft5="$(VDE_GATE_FETCH_TIMEOUT=5 _vde_gate_fetch_seconds)"; ftd="$(env -u VDE_GATE_FETCH_TIMEOUT zsh -c 'source "$1"; _vde_gate_fetch_seconds' _ "${VDE_ROOT_DIR}/lib/vde-gate-commits")"
+[[ "${ft0}" == 60 && "${ftx}" == 60 && "${ft5}" == 5 && "${ftd}" == 60 ]]; verdict "0 and abc give 60, 5 gives 5, unset gives 60" $? "0:[${ft0}] abc:[${ftx}] 5:[${ft5}] unset:[${ftd}]"
+
+test_start "refresh: the caller's FETCH_HEAD is left as it was"
+print -r -- "caller-marker" > "${fwork}/.git/FETCH_HEAD"
+(cd "${fwork}" && vde_gate_refresh_remote origin); RC=$?
+(( RC == 0 )) && [[ "$(<"${fwork}/.git/FETCH_HEAD")" == "caller-marker" ]]; verdict "FETCH_HEAD still holds the caller's text" $? "rc ${RC}; FETCH_HEAD: [$(<"${fwork}/.git/FETCH_HEAD")]"
+
+# vde_gate_trust_ref_lines: a remote tip Git advertised that the refreshed remote no longer holds is not a boundary.
+test_start "trust: a remote tip that the refreshed remote no longer holds turns the line into a new-branch line"
+git -C "${fwork}" checkout -q -b old "${FB}" && commit_in "${fwork}" old1 old1 old1; typeset OX="$(git -C "${fwork}" rev-parse HEAD)"
+git -C "${fwork}" push -q origin old
+git -C "${fwork}" fetch -q origin
+git -C "${frem}" update-ref -d refs/heads/old
+(cd "${fwork}" && vde_gate_refresh_remote origin)
+git -C "${fwork}" checkout -q -b old2 && commit_in "${fwork}" old2 old2 old2; typeset OY="$(git -C "${fwork}" rev-parse HEAD)"
+typeset lines_in="refs/heads/old ${OY} refs/heads/old ${OX}"
+typeset lines_out="$(cd "${fwork}" && print -r -- "${lines_in}" | vde_gate_trust_ref_lines origin)"
+typeset plain="$(cd "${fwork}" && print -r -- "${lines_in}" | vde_gate_range_commits origin | paste -sd' ')"
+typeset trusted="$(cd "${fwork}" && print -r -- "${lines_out}" | vde_gate_range_commits origin | paste -sd' ')"
+[[ "${lines_out}" == "refs/heads/old ${OY} refs/heads/old ${ZERO40}" && "${plain}" == "${OY}" && "${trusted}" == "${OX} ${OY}" ]]; verdict "rsha becomes zero; the range grows from [${plain}] to the old commit and the new one" $? "lines [${lines_out}] plain [${plain}] trusted [${trusted}]"
+
+test_start "trust: a remote tip the refreshed remote still holds is kept, a new branch line stays, and a non-branch ref is left alone"
+git -C "${fwork}" push -q origin "${OY}:refs/heads/kept"
+git -C "${fwork}" fetch -q origin
+typeset kept_in="refs/heads/kept ${OY} refs/heads/kept ${OY}"$'\n'"refs/heads/new ${OY} refs/heads/new ${ZERO40}"$'\n'"refs/tags/v1 ${OY} refs/tags/v1 ${OX}"
+typeset kept_out="$(cd "${fwork}" && print -r -- "${kept_in}" | vde_gate_trust_ref_lines origin)"
+[[ "${kept_out}" == "${kept_in}" ]]; verdict "the three lines come back unchanged" $? "got [${kept_out}]"
+
 # =====================================================================================
 # B. vde_gate_step_name
 # =====================================================================================

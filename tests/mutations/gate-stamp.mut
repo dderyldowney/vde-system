@@ -43,5 +43,9 @@ GC-ONREMOTE-COUNTS-ANY-REMOTE	lib/vde-gate-commits	onremote=( "--remotes=${remot
 GC-EXISTING-BRANCH-COUNTS-ANY-REMOTE	lib/vde-gate-commits	"${rsha}..${lsha}" --not "${onremote[@]}")" || return 1	"${rsha}..${lsha}" --not --remotes)" || return 1	tests/unit/gate-commits.test.zsh
 GC-REFRESH-NO-PRUNE	lib/vde-gate-commits	fetch --quiet --prune --no-tags	fetch --quiet --no-tags	tests/unit/gate-commits.test.zsh
 GC-STRICT-IGNORED	lib/vde-gate-commits	elif [[ "${strict}" == 1 ]]; then	elif false; then	tests/unit/gate-commits.test.zsh
-GC-REFRESH-ALWAYS-SUCCEEDS	lib/vde-gate-commits	timeout "${VDE_GATE_FETCH_TIMEOUT:-60}" git fetch	true git fetch	tests/unit/gate-commits.test.zsh
-GC-REFRESH-NO-REMOTE-CHECK	lib/vde-gate-commits	[[ -n "${remote}" ]] && git config --get "remote.${remote}.url" >/dev/null 2>&1 || return 1	:	tests/unit/gate-commits.test.zsh
+GC-REFRESH-ALWAYS-SUCCEEDS	lib/vde-gate-commits	timeout "$(_vde_gate_fetch_seconds)" git fetch	true git fetch	tests/unit/gate-commits.test.zsh
+GC-REFRESH-ANY-REFSPEC	lib/vde-gate-commits	[[ "$(git config --get-all "remote.${remote}.fetch" 2>/dev/null)" == "+refs/heads/*:refs/remotes/${remote}/*" ]] || return 1	:	tests/unit/gate-commits.test.zsh
+GC-REFRESH-ANY-PUSH-URL	lib/vde-gate-commits	[[ -n "${fetch_url}" && "${fetch_url}" == "${push_url}" ]] || return 1	:	tests/unit/gate-commits.test.zsh
+GC-FETCH-TIMEOUT-ZERO-ACCEPTED	lib/vde-gate-commits	if [[ "${v}" == <1-> ]]; then	if [[ "${v}" == <0-> ]]; then	tests/unit/gate-commits.test.zsh
+GC-REFRESH-WRITES-FETCH-HEAD	lib/vde-gate-commits	--no-tags --no-write-fetch-head	--no-tags	tests/unit/gate-commits.test.zsh
+GC-TRUST-KEEPS-STALE-TIP	lib/vde-gate-commits	[[ "${now}" == "${tx}" ]] || tx="0000000000000000000000000000000000000000"	:	tests/unit/gate-commits.test.zsh
