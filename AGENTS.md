@@ -112,7 +112,7 @@ Violating any of these mandates is a failure of the agent's primary directive.
 - The agent is PRE-AUTHORIZED to use `gh issue create` and `gh pr create` to initialize missions and record the Signet of Intent and submit the Chronicle. The agent is also authorized for read access (`gh issue view/list`, `gh pr view/list`) to initialize, monitor, and submit missions.
 - **PRE-IMPLEMENTATION GATE (ABSOLUTE)**: Before writing a single line of implementation code or running any `git commit` on `develop`, the agent MUST have completed ALL of the following — no exceptions, no shortcuts, no "I'll retro-fix it later":
     1. `gh issue create` — Signet OPEN with Issue number confirmed
-    2. `git checkout -b <type>/<slug>` from `develop` — feature branch ACTIVE
+    2. `git worktree add -b <type>/<slug> <root>/wt develop` — feature branch ACTIVE in its own worktree under the session scratch root (`.gemini/RULES/workflow.md`, "Branch workspace")
     If either gate is missing, the agent MUST STOP, complete the gate, then proceed. Committing implementation directly to `develop` is a Creed violation that requires immediate retro-remediation and a process violation report to the User.
 
 All work must proceed through these phases in order. Skipping phases or "optimizing away" phases is a protocol violation. These structural checkpoints—scoping the mission at ignition and proving the work at finalization—are central to our core design goals and ensure the purity of the Forge.

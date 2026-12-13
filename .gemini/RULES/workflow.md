@@ -21,3 +21,10 @@ Entry: `/yume--review` CLEAN (Phase 3) | Action: Run `code-reviewer` agent on un
 ## Phase 5: Git Hygiene
 Entry: Code-reviewer approval AND user approval (Phase 4) | Action: Verify tests, verify `/yume--review` CLEAN, verify reviewer | Commit: Use `/yume--commit` for verified commit | **Push: DO NOT push to origin unless User explicitly authorizes** | Exit Gate: Changes committed to repository | Violation Protocol: Skipping verification steps → STOP immediately
 Project: the item stays in the owner's private Project through the PR (Waiting on = You at the approval halt, Done at the merge; if an update fails, retry it before any other work); only the main agent records it (`.gemini/RULES/project-isolation.md`).
+
+## Branch workspace (binding)
+Every Strike branch gets its own git worktree, so a push gate on one branch never blocks work on another and the main checkout stays free.
+- **Create:** `git worktree add -b <type>/<slug> <root>/wt develop`, where `<root>` is one per-session scratch root made with `mktemp -d /tmp/vde-XXXXXX` (outside the repository; `.gemini/RULES/scratch.md`). Not `git checkout -b` in the main checkout.
+- **Push:** from the branch's own worktree (its own hook runs there). Run one gate at a time: two gates at once break the Proof of Life because they share the `vde-python` Spoke. Work in the other worktrees while a gate runs.
+- **Track:** `wo branches` lists every worktree and local branch with its head, clean or dirty and pushed or not (local only, as of the last git fetch). Read it before saying a branch is pushed.
+- **Finish:** after the merge, `git worktree remove <root>/wt`, and delete the branch (`git branch -D`, and on the remote `gh api -X DELETE repos/dderyldowney/vde-system/git/refs/heads/<branch>` when `--delete-branch` could not). Remove the worktree before the documented merge command runs (it deletes the branch), or the local delete fails and the remote delete is skipped. Commits are safe in the main repository either way; uncommitted edits exist only in the worktree directory.

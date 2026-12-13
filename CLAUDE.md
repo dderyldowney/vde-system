@@ -9,7 +9,7 @@ Project state and rules live under `.gemini/`: read `.gemini/STATE/MEMORY.md` an
 Every unit of work (a "Strike") MUST follow this sequence. There is no bypass except an explicit written instruction from the User in the current session:
 
 1. **SIGNET**: `gh issue create` — open a GitHub Issue describing the work BEFORE any implementation begins; then record the item in the private Project with its Goal (`wo place`) when you are the main agent with the owner's session, otherwise tell the owner; a sub-agent reports the placement to the main agent and never writes there (see PROJECT ISOLATION)
-2. **BRANCH**: `git checkout -b <type>/<slug>` from `develop` — create a feature branch tied to the Issue
+2. **BRANCH**: `git worktree add -b <type>/<slug> <root>/wt develop` — create a feature branch tied to the Issue, in its own worktree under the session scratch root (`.gemini/RULES/workflow.md`, "Branch workspace"); never switch branches in the main checkout
 3. **IMPLEMENT**: All code changes on the feature branch only. NEVER commit implementation to `develop` directly.
 4. **CHRONICLE**: `gh pr create` — open a PR from the feature branch targeting `develop`, then add the PR to the item (`wo place pr N GOAL`)
 5. **PRE-MERGE HALT**: First set the item's Waiting on = You (`wo set N waiting You`). Then stop. Present the PR URL to the User. Wait for explicit written approval before merging.

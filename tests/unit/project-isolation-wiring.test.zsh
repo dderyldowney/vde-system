@@ -163,6 +163,14 @@ main() {
     expect_line "P18a the RED evidence line asks for the literal failing run" .github/PULL_REQUEST_TEMPLATE.md '- [ ] **RED**' 'literal failing run'
     expect_line "P18c the GREEN evidence line asks for the literal passing run and says both runs must appear" .github/PULL_REQUEST_TEMPLATE.md '- [ ] **GREEN**' 'literal passing run' 'Both the RED run and the GREEN run must appear in this PR'
     expect_absent "P18b the PR template no longer names the evidence in story words" .github/PULL_REQUEST_TEMPLATE.md 'Red Gauntlet' 'Green Victory' 'Trial of the Gauntlet'
+
+    # P19: one git worktree per Strike branch, so a push gate on one branch never blocks work on another (owner's order, 2026-12-13; Refs #830)
+    expect_frags "P19a the workflow rule sets out the branch workspace" .gemini/RULES/workflow.md \
+        'Branch workspace' 'git worktree add -b' '/tmp/vde-' 'one gate at a time' 'git worktree remove' 'wo branches'
+    expect_frags "P19b CLAUDE.md BRANCH step creates the branch as a worktree" CLAUDE.md 'git worktree add -b <type>/<slug>' 'workflow.md'
+    expect_frags "P19c AGENTS.md branch step creates the branch as a worktree" AGENTS.md 'git worktree add -b <type>/<slug>' 'workflow.md'
+    expect_absent "P19d neither entry point still says to switch the main checkout with git checkout -b" CLAUDE.md 'git checkout -b'
+    expect_absent "P19e AGENTS.md no longer says git checkout -b" AGENTS.md 'git checkout -b'
     expect_order "P14 the handoff reads the work order before the repository checks" .gemini/STATE/handoff.md '`wo brief`' 'git fetch origin'
     expect_order "P15 CLAUDE.md: the CHRONICLE step adds the PR to the item" CLAUDE.md '`gh pr create`' 'wo place pr'
     # P16: the order checker bites on in-memory text (a swapped pair is reported, a correct pair is not)
