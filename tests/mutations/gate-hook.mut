@@ -36,3 +36,10 @@ GT-HISTORY-RESULT-ALWAYS-PASS	githooks/gate-tree.zsh	(( rc == 0 )) && _result=pa
 GT-POL-CAP-DROPPED	githooks/gate-tree.zsh	VDE_BUILD_CACHE_MAX="${VDE_GATE_BUILD_CACHE_MAX:-16000MB}" python3 -m behave	python3 -m behave	tests/unit/pre-push-gate-commits.test.zsh
 GT-POL-CAP-OVERRIDE-IGNORED	githooks/gate-tree.zsh	${VDE_GATE_BUILD_CACHE_MAX:-16000MB}	16000MB	tests/unit/pre-push-gate-commits.test.zsh
 GT-POL-CAP-BACK-TO-DEFAULT	githooks/gate-tree.zsh	:-16000MB}	:-7722MB}	tests/unit/pre-push-gate-commits.test.zsh
+PH-FETCH-NOT-RUN	githooks/proof-of-life-hook.zsh	if vde_gate_refresh_remote "${1:-}"; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-STRICT-NOT-PASSED	githooks/proof-of-life-hook.zsh	vde_gate_range_commits "${1:-}" "${_strict}")	vde_gate_range_commits "${1:-}")	tests/unit/pre-push-gate-commits.test.zsh
+PH-FETCH-FAILURE-NOT-SAID	githooks/proof-of-life-hook.zsh	could not be fetched, so the local	was fetched, so the local	tests/unit/pre-push-gate-commits.test.zsh
+PH-FETCH-WHEN-NOTHING-TO-CERTIFY	githooks/proof-of-life-hook.zsh	if (( _carries )); then	if true; then	tests/unit/pre-push-gate-commits.test.zsh
+PH-WARNING-ON-STDOUT	githooks/proof-of-life-hook.zsh	from another branch.${RESET}" >&2	from another branch.${RESET}"	tests/unit/pre-push-gate-commits.test.zsh
+PH-TRUST-NOT-APPLIED	githooks/proof-of-life-hook.zsh	| vde_gate_trust_ref_lines "${1:-}")"	| cat)"	tests/unit/pre-push-gate-commits.test.zsh
+PH-YELLOW-MUTABLE	githooks/proof-of-life-hook.zsh	typeset -r YELLOW=	typeset YELLOW=	tests/unit/pre-push-gate-commits.test.zsh
