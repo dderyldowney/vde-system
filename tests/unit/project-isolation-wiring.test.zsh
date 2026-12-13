@@ -173,6 +173,12 @@ main() {
     expect_absent "P19e AGENTS.md no longer says git checkout -b" AGENTS.md 'git checkout -b'
     expect_frags "P19f the workflow rule makes the suites that name a touched file a step before every commit" .gemini/RULES/workflow.md \
         'bin/vde-run-touched-suites.zsh --run' 'Before every commit'
+    expect_absent "P19g no entry names one fixed worktree directory, which a second Strike would collide with" .gemini/RULES/workflow.md '<root>/wt'
+    expect_absent "P19g2 CLAUDE.md does not name one fixed worktree directory" CLAUDE.md '<root>/wt'
+    expect_absent "P19g3 AGENTS.md does not name one fixed worktree directory" AGENTS.md '<root>/wt'
+    expect_frags "P19h the finish step removes the emptied session root" .gemini/RULES/workflow.md 'rmdir <root>' 'git worktree remove <root>/<slug>'
+    expect_frags "P19i the lifecycle guide creates the branch as a worktree" docs/development/github-lifecycle.md 'git worktree add -b <type>/<slug>'
+    expect_absent "P19j the lifecycle guide no longer says to switch the main checkout" docs/development/github-lifecycle.md 'git checkout -b'
     expect_order "P14 the handoff reads the work order before the repository checks" .gemini/STATE/handoff.md '`wo brief`' 'git fetch origin'
     expect_order "P15 CLAUDE.md: the CHRONICLE step adds the PR to the item" CLAUDE.md '`gh pr create`' 'wo place pr'
     # P16: the order checker bites on in-memory text (a swapped pair is reported, a correct pair is not)
