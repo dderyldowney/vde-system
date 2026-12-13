@@ -12,8 +12,8 @@
 
 ### **III. Test evidence (RED and GREEN)**
 **Mandatory Evidence of the Heartbeat**:
-- [ ] **RED**: *Describe/Link the failing test created, and paste its failing run.*
-- [ ] **GREEN**: the same test passing after the change.
+- [ ] **RED**: *Describe/Link the failing test created, and paste its literal failing run below.*
+- [ ] **GREEN**: *The same test passing after the change; paste its literal passing run below. Both the RED run and the GREEN run must appear in this PR.*
 > **MANDATE**: Paste the **LITERAL TERMINAL OUTPUT** of the verification suite below. Paraphrasing or summaries are forbidden.
 ```text
 (Paste terminal output here)
