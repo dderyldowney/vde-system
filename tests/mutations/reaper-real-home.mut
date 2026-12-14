@@ -1,0 +1,9 @@
+# Mutants for the reaper's real-home guard and the gate's hand-over of the real home (Refs #782), judged by tests/unit/vde-reap-scratch.test.zsh (V1 to V3, W1). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+RRH-REAPER-IGNORES-VDE-REAL-HOME	bin/vde-reap-scratch.zsh	&& ! -L "${VDE_REAL_HOME}" ]] && real_home="${VDE_REAL_HOME}"	&& ! -L "${VDE_REAL_HOME}" ]] && :	tests/unit/vde-reap-scratch.test.zsh
+RRH-REAPER-GUARD-CHECKS-HOME-NOT-THE-REAL-HOME	bin/vde-reap-scratch.zsh	"${real_home:A}/"	"${HOME:A}/"	tests/unit/vde-reap-scratch.test.zsh
+RRH-RELATIVE-REAL-HOME-TRUSTED	bin/vde-reap-scratch.zsh	[[ "${VDE_REAL_HOME-}" == /* &&	[[ -n "${VDE_REAL_HOME-}" &&	tests/unit/vde-reap-scratch.test.zsh
+RRH-SYMLINK-REAL-HOME-TRUSTED	bin/vde-reap-scratch.zsh	&& ! -L "${VDE_REAL_HOME}" ]] && real_home	]] && real_home	tests/unit/vde-reap-scratch.test.zsh
+RRH-MISSING-REAL-HOME-TRUSTED	bin/vde-reap-scratch.zsh	&& -d "${VDE_REAL_HOME}" &&	&&	tests/unit/vde-reap-scratch.test.zsh
+RRH-GATE-DOES-NOT-PASS-THE-REAL-HOME	githooks/gate-tree.zsh	VDE_REAL_HOME="${VDE_REAL_HOME:-${_GATE_REAL_HOME}}"	VDE_REAL_HOME="${VDE_REAL_HOME:-}"	tests/unit/vde-reap-scratch.test.zsh
+RRH-GATE-RECORDS-THE-WRONG-HOME	githooks/gate-tree.zsh	typeset _GATE_REAL_HOME="${HOME}"	typeset _GATE_REAL_HOME="${TMPDIR-}"	tests/unit/vde-reap-scratch.test.zsh

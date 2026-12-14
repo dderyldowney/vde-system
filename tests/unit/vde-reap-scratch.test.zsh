@@ -81,6 +81,13 @@ if [[ ! -x "${REAPER}" ]]; then
 fi
 
 main() {
+    # W1 below reads the gate script as text; the rule in gate-private-markers (G11) asks every suite that names it to start clean of the
+    # private word list variables, as the suites that really run the gate do. This suite does not run the gate; it complies anyway.
+    vde_test_env_clear_private_list
+    # The push gate runs the runner, and so this suite, with VDE_REAL_HOME set (the reaper checks it instead of HOME). Every case below that
+    # needs it sets it explicitly (V1 to V3); the others, B1 included, must see the reaper as a hand run sees it, with HOME as the real home.
+    # Found by the gate on the first push of this change: B1 failed because the scratch HOME was no longer refused as a base.
+    unset VDE_REAL_HOME
     # ---------------------------------------------------------------------------
     test_start "D1 the default is a dry run: it names what it would remove and removes nothing"
     new_base; make_old_dir "${B}/vde-Ab3dEf"
@@ -233,6 +240,48 @@ main() {
         (( RC == 2 )) || { bad_ok=0; print -r -- "  base ${bad}: rc=${RC}"; }
     done
     if (( bad_ok )) && [[ -d "${B}/vde-Ab3dEf" ]]; then test_pass "B1"; else test_fail "B1" "a refused base was accepted or the fixture changed"; fi
+
+    # V: the push gate runs the test runner, which calls this reaper, under a SCRATCH HOME inside /tmp (githooks/gate-tree.zsh). The guard
+    # compared that scratch HOME with the base, found it inside /tmp and refused, so the backstop never ran in the gate (found 2026-12-14:
+    # "reaper failed (ignored): --base: refused: the real home or a parent of it"). The gate now passes the real home as VDE_REAL_HOME and the
+    # guard checks that when it is a real absolute directory.
+    reap_with() {  # reap_with HOME_VALUE REAL_HOME_VALUE|- ARGS...: the reaper under that HOME (and that VDE_REAL_HOME, unless "-")
+        typeset h="$1" rh="$2"; shift 2
+        if [[ "${rh}" == - ]]; then OUT="$(env -u VDE_REAL_HOME HOME="${h}" "${REAPER}" "$@" 2>&1)"; RC=$?
+        else OUT="$(env HOME="${h}" VDE_REAL_HOME="${rh}" "${REAPER}" "$@" 2>&1)"; RC=$?; fi
+    }
+    test_start "V1 a scratch HOME inside the base is accepted when VDE_REAL_HOME names the real home outside it, and the reaper works"
+    new_base; make_old_dir "${B}/vde-Ab3dEf"; mkdir -p "${B}/home" "${SCRATCH}/realhome${CASE}"
+    reap_with "${B}/home" "${SCRATCH}/realhome${CASE}" --base "${B}" --min-age 3600 --apply
+    if (( RC == 0 )) && [[ ! -e "${B}/vde-Ab3dEf" ]]; then test_pass "V1"; else test_fail "V1" "rc=${RC}, old directory still there: $([[ -e "${B}/vde-Ab3dEf" ]] && print yes || print no); ${OUT[1,160]}"; fi
+
+    test_start "V2 the real home is still guarded: VDE_REAL_HOME equal to the base, or inside it, is refused and removes nothing"
+    new_base; make_old_dir "${B}/vde-Ab3dEf"; mkdir -p "${B}/home" "${SCRATCH}/elsewhere${CASE}"
+    typeset v2_ok=1 v2_rh
+    for v2_rh in "${B}" "${B}/home"; do
+        reap_with "${SCRATCH}/elsewhere${CASE}" "${v2_rh}" --base "${B}" --min-age 3600 --apply
+        (( RC == 2 )) || { v2_ok=0; print -r -- "  VDE_REAL_HOME=${v2_rh}: rc=${RC}"; }
+    done
+    if (( v2_ok )) && [[ -d "${B}/vde-Ab3dEf" ]]; then test_pass "V2"; else test_fail "V2" "a real home inside the base was accepted, or the fixture changed"; fi
+
+    test_start "V3 a VDE_REAL_HOME that is not an absolute, existing, non-symlink directory is ignored: the scratch HOME inside the base is then refused"
+    new_base; make_old_dir "${B}/vde-Ab3dEf"; mkdir -p "${B}/home" "${SCRATCH}/target${CASE}"
+    ln -s "${SCRATCH}/target${CASE}" "${SCRATCH}/rhlink${CASE}"
+    typeset v3_ok=1 v3_rh
+    # relative/dir: relative and missing; "." : relative and it exists; the next: absolute and missing; the link: absolute, exists, a symlink; "": empty
+    for v3_rh in relative/dir . "${SCRATCH}/no-such-dir${CASE}" "${SCRATCH}/rhlink${CASE}" ""; do
+        reap_with "${B}/home" "${v3_rh}" --base "${B}" --min-age 3600 --apply
+        (( RC == 2 )) || { v3_ok=0; print -r -- "  VDE_REAL_HOME='${v3_rh}': rc=${RC}"; }
+    done
+    if (( v3_ok )) && [[ -d "${B}/vde-Ab3dEf" ]]; then test_pass "V3"; else test_fail "V3" "an unusable VDE_REAL_HOME was trusted, or the fixture changed"; fi
+
+    test_start "W1 the gate hands its steps the real home: githooks/gate-tree.zsh records HOME before the scrub and passes it as VDE_REAL_HOME"
+    typeset gt="${ROOT}/githooks/gate-tree.zsh" w1_set w1_pass w1_line
+    w1_set="$(grep -n -F '_GATE_REAL_HOME="${HOME}"' "${gt}" | head -1 | cut -d: -f1)"
+    w1_line="$(grep -n -F '_GATE_SCRATCH="$(vde_test_env_dir)"' "${gt}" | head -1 | cut -d: -f1)"
+    w1_pass="$(grep -c -F 'VDE_REAL_HOME="${VDE_REAL_HOME:-${_GATE_REAL_HOME}}"' "${gt}")"
+    if [[ -n "${w1_set}" && -n "${w1_line}" ]] && (( w1_set < w1_line )) && (( w1_pass == 1 )); then test_pass "W1"
+    else test_fail "W1" "recorded at line '${w1_set}' (scratch HOME is made at '${w1_line}'), passed in ${w1_pass} place(s)"; fi
 
     test_start "B2 a bad option or a bad age exits 2 and removes nothing"
     new_base; make_old_dir "${B}/vde-Ab3dEf"

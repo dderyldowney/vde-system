@@ -97,6 +97,10 @@ typeset _GATE_BASE_LIB="${0:A:h:h}/lib/vde-base-inputs"
 vde_test_env_enter || { echo "[ERROR] cannot create a scratch Projects base"; exit 4; }
 vde_gate_history_init
 
+# The caller's real home, recorded before the scratch HOME below replaces it. The steps get it as VDE_REAL_HOME (see _gate_scrubbed): the test
+# runner calls the scratch reaper under the scratch HOME, and the reaper refuses a base that holds HOME, so without it the backstop for killed
+# runs never ran in the gate (found 2026-12-14).
+typeset _GATE_REAL_HOME="${HOME}"
 # The suites run under a throwaway HOME inside the gate's scratch directory, never the caller's HOME.
 typeset _GATE_SCRATCH="$(vde_test_env_dir)"
 if [[ -z "${_GATE_SCRATCH}" ]]; then
@@ -139,9 +143,10 @@ esac
 # repository-selecting variables into a hook; the suites build their own throwaway repositories, so with
 # those variables set their git commands land in the REAL repository (Signet #656). The variables removed
 # are the single list _VDE_GATE_SCRUB, defined in lib/vde-gate-commits. The resolved private word list path
-# is passed too, because the suites cannot see the real home; HOME itself stays the scratch HOME.
+# is passed too, because the suites cannot see the real home; HOME itself stays the scratch HOME. So is the real home itself, as
+# VDE_REAL_HOME, which the scratch reaper checks instead of the scratch HOME (an inherited value is kept).
 _gate_scrubbed() {
-    env "${_VDE_GATE_SCRUB[@]}" HOME="${_GATE_HOME}" ${_GATE_MARKERS_FILE:+"VDE_PRIVATE_MARKERS_FILE=${_GATE_MARKERS_FILE}"} "$@"
+    env "${_VDE_GATE_SCRUB[@]}" HOME="${_GATE_HOME}" VDE_REAL_HOME="${VDE_REAL_HOME:-${_GATE_REAL_HOME}}" ${_GATE_MARKERS_FILE:+"VDE_PRIVATE_MARKERS_FILE=${_GATE_MARKERS_FILE}"} "$@"
 }
 
 # _gate_audit: the Sovereign Audit (Rule A). 1 = failed, 4 = could not run.
