@@ -1,4 +1,4 @@
-# Mutants for bin/vde-run-touched-suites.zsh, judged by tests/unit/run-touched-suites.test.zsh (R1 to R22; Refs #830 and #782). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# Mutants for bin/vde-run-touched-suites.zsh, judged by tests/unit/run-touched-suites.test.zsh (R1 to R25; Refs #830 and #782). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
 # @forge (Governance Sentinel)
 TS-FIXED-STRING-BECOMES-PATTERN	bin/vde-run-touched-suites.zsh	grep -lF -- "${f}"	grep -l -- "${f}"	tests/unit/run-touched-suites.test.zsh
 TS-UNTRACKED-FILES-DROPPED	bin/vde-run-touched-suites.zsh	ls-files -z --others	ls-files -z --deleted	tests/unit/run-touched-suites.test.zsh
@@ -19,8 +19,11 @@ TS-HUP-NOT-HANDLED	bin/vde-run-touched-suites.zsh	TRAPHUP() { _vrts_on_signal 12
 TS-SCRATCH-ROOT-IN-CALLER-TMP	bin/vde-run-touched-suites.zsh	mktemp -d /tmp/vde-XXXXXX	mktemp -d "${TMPDIR:-/tmp}/vde-XXXXXX"	tests/unit/run-touched-suites.test.zsh
 TS-RUNNING-SUITE-NOT-STOPPED	bin/vde-run-touched-suites.zsh	[[ -n "${_VRTS_PID}" ]] && kill -TERM "${_VRTS_PID}" 2>/dev/null	true	tests/unit/run-touched-suites.test.zsh
 TS-GLOB-MATCHING-SKIPPED	bin/vde-run-touched-suites.zsh	[[ "${dir}" == . ]] && continue	continue	tests/unit/run-touched-suites.test.zsh
-TS-GLOB-IGNORES-THE-FILE-NAME	bin/vde-run-touched-suites.zsh	[[ "${f:t}" == ${~gtail} ]] && suites+=( "${hit%%:*}" )	suites+=( "${hit%%:*}" )	tests/unit/run-touched-suites.test.zsh
 TS-GLOB-DIRECTORY-LEVEL-COUNTS	bin/vde-run-touched-suites.zsh	[A-Za-z0-9_.*?-]*[*?][A-Za-z0-9_.*?-]*/?"	[A-Za-z0-9_.*?-]*[*?][A-Za-z0-9_.*?-]*"	tests/unit/run-touched-suites.test.zsh
 TS-GLOB-DIRECTORY-NOT-ESCAPED	bin/vde-run-touched-suites.zsh	['][\.^$*+?(){}|']) out+="\\${c}" ;;	['][\.^$*+?(){}|']) out+="${c}" ;;	tests/unit/run-touched-suites.test.zsh
 TS-GLOB-PARENT-DIRECTORY	bin/vde-run-touched-suites.zsh	dir="${f:h}"	dir="${f:h:h}"	tests/unit/run-touched-suites.test.zsh
 TS-GLOB-SEARCH-FAILURE-IGNORED	bin/vde-run-touched-suites.zsh	(( grc > 1 )) && _vrts_fail "cannot search the unit suites for a glob over ${dir}"	:	tests/unit/run-touched-suites.test.zsh
+TS-GLOB-IGNORES-THE-FILE-NAME	bin/vde-run-touched-suites.zsh	if [[ "${f:t}" == ${~gtail} ]]; then	if true; then	tests/unit/run-touched-suites.test.zsh
+TS-GLOB-DIRECTORY-MAY-BE-A-TAIL	bin/vde-run-touched-suites.zsh	re="(^|[^A-Za-z0-9_.-])$(	re="()$(	tests/unit/run-touched-suites.test.zsh
+TS-GLOB-SUITE-NAME-CUT-AT-A-COLON	bin/vde-run-touched-suites.zsh	suites+=( "${s}" )	suites+=( "${s%%:*}" )	tests/unit/run-touched-suites.test.zsh
+TS-GLOB-CANDIDATE-READ-FAILURE-IGNORED	bin/vde-run-touched-suites.zsh	(( grc > 1 )) && _vrts_fail "cannot search ${s} for a glob over ${dir}"	:	tests/unit/run-touched-suites.test.zsh

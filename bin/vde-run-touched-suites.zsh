@@ -19,10 +19,14 @@ typeset _ZSH_PURE=${(%):-%x}
 #
 # A file is matched to a suite when the suite's text holds the file's path as a fixed string (never a pattern), or holds the
 # file's directory, a slash and a glob that matches the file name (a suite that loops over .github/workflows/*.yml names every
-# workflow; found 2026-12-14). The glob is read from letters, digits, . _ - * ? only, so a class [a-z], a brace list, a
-# recursive **/ and a glob built from a variable are not seen, and a glob followed by a slash is a directory level and does not
-# count. A file at the root of the repository has no directory to match, so only its name does. A changed unit suite is
-# listed itself. Without --run the tool only prints the suite paths, one per line.
+# workflow; found 2026-12-14). The directory must start a path component (otherlib/z* is not lib/z*). The glob is read from
+# letters, digits, . _ - * ? only, so a class [a-z], a brace list, a recursive **/, a glob built from a variable and a quote
+# between the directory and the wildcard ("dir/"*.x) are not seen (no suite uses such a spelling today), and a glob followed by
+# a slash is a directory level and does not count. The tool errs toward listing: it matches the name with the shell's pattern
+# rules, not its filename-glob rules, so a suite whose glob has a qualifier, a class after the wildcard, or skips hidden files
+# may be listed for a file it does not reach (an extra suite costs seconds, a missed one cost an 18-minute gate). A file at
+# the root of the repository has no directory to match, so only its name does. A changed unit suite is listed itself.
+# Without --run the tool only prints the suite paths, one per line.
 #
 # What each suite gets (with --run): one per-run scratch root /tmp/vde-XXXXXX (.gemini/RULES/scratch.md) that holds a
 # private TMPDIR and a HOME for every suite, from lib/vde-test-env, the library the test runner uses. A suite that exits 0
@@ -117,7 +121,7 @@ main() {
     git rev-parse --verify -q "${base}^{commit}" >/dev/null || _vrts_fail "not a commit: ${base}"
 
     local -aU changed suites
-    local f s diffout lsout found dir hit gtail
+    local f s diffout lsout found dir hit hits gtail re
     diffout="$(git diff --name-only --no-renames -z "${base}")" || _vrts_fail "cannot list the files that differ from ${base}"
     lsout="$(git ls-files -z --others --exclude-standard)" || _vrts_fail "cannot list the untracked files"
     changed=( ${(0)diffout} ${(0)lsout} )
@@ -138,13 +142,24 @@ main() {
         # a suite that reaches the file through a glob: "<dir>/<glob>" in its text, the glob matching the file name
         dir="${f:h}"
         [[ "${dir}" == . ]] && continue
-        found="$(grep -oHE -- "$(_vrts_ere_escape "${dir}")/[A-Za-z0-9_.*?-]*[*?][A-Za-z0-9_.*?-]*/?" "${allsuites[@]}" 2>/dev/null </dev/null)"
+        # the directory must start a path component (not the tail of a longer word: otherlib/z* is not lib/z*); the suites that hold
+        # such a text are found first, by name, and each is then read on its own, so no suite name is ever split at a colon
+        re="(^|[^A-Za-z0-9_.-])$(_vrts_ere_escape "${dir}")/[A-Za-z0-9_.*?-]*[*?][A-Za-z0-9_.*?-]*/?"
+        found="$(grep -lE -- "${re}" "${allsuites[@]}" 2>/dev/null </dev/null)"
         grc=$?
         (( grc > 1 )) && _vrts_fail "cannot search the unit suites for a glob over ${dir}"
-        for hit in ${(f)found}; do
-            # a glob followed by a slash was read with that slash (the regex ends in /?), so it is a directory level and cannot match a name
-            gtail="${hit#*:"${dir}"/}"
-            [[ "${f:t}" == ${~gtail} ]] && suites+=( "${hit%%:*}" )
+        for s in ${(f)found}; do
+            hits="$(grep -oE -- "${re}" "${s}" 2>/dev/null </dev/null)"
+            grc=$?
+            (( grc > 1 )) && _vrts_fail "cannot search ${s} for a glob over ${dir}"
+            for hit in ${(f)hits}; do
+                # a glob followed by a slash was read with that slash (the regex ends in /?), so it is a directory level and cannot match a name
+                gtail="${hit#*"${dir}"/}"
+                if [[ "${f:t}" == ${~gtail} ]]; then
+                    suites+=( "${s}" )
+                    break
+                fi
+            done
         done
     done
     suites=( ${(o)suites:#} )
