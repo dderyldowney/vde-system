@@ -1,0 +1,11 @@
+# Mutants for the PR Evidence workflow's handling of the review bot's body edits, judged by tests/unit/pr-evidence-bot-edits.test.zsh (T0 to T5; Refs #782). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+PBE-BOT-EDIT-SHARES-THE-GROUP	.github/workflows/pr-evidence.yml	== 'sourcery-ai[bot]' && format('-bot-edit-{0}', github.run_id)	== 'sourcery-ai[bot]' && ''	tests/unit/pr-evidence-bot-edits.test.zsh
+PBE-BOT-GROUP-NOT-UNIQUE-TO-THE-RUN	.github/workflows/pr-evidence.yml	format('-bot-edit-{0}', github.run_id)	'-bot-edit'	tests/unit/pr-evidence-bot-edits.test.zsh
+PBE-EVERY-EVENT-GETS-THE-SUFFIX	.github/workflows/pr-evidence.yml	|| '' }}	|| format('-bot-edit-{0}', github.run_id) }}	tests/unit/pr-evidence-bot-edits.test.zsh
+PBE-GROUP-LOGIN-WITHOUT-BOT-SUFFIX	.github/workflows/pr-evidence.yml	sender.login == 'sourcery-ai[bot]' && format(	sender.login == 'sourcery-ai' && format(	tests/unit/pr-evidence-bot-edits.test.zsh
+PBE-BOT-EDIT-JOB-SKIPPED	.github/workflows/pr-evidence.yml	    runs-on: ubuntu-latest	    if: ${{ github.event.sender.login != 'sourcery-ai[bot]' }}	tests/unit/pr-evidence-bot-edits.test.zsh
+PBE-CHECK-STEP-SKIPPED	.github/workflows/pr-evidence.yml	      - name: Check pull request evidence (Testing Policy)	      - if: ${{ github.event.action != 'edited' }}	tests/unit/pr-evidence-bot-edits.test.zsh
+PBE-EDITED-TRIGGER-DROPPED	.github/workflows/pr-evidence.yml	types: [opened, edited, synchronize, reopened]	types: [opened, synchronize, reopened]	tests/unit/pr-evidence-bot-edits.test.zsh
+PBE-CANCEL-IN-PROGRESS-OFF	.github/workflows/pr-evidence.yml	cancel-in-progress: true	cancel-in-progress: false	tests/unit/pr-evidence-bot-edits.test.zsh
+PBE-REVIEWERS-LOGIN-CHANGED	bin/vde-pr-reviewers.zsh	SOURCERY_LOGIN:-sourcery-ai[bot]}	SOURCERY_LOGIN:-sourcery[bot]}	tests/unit/pr-evidence-bot-edits.test.zsh
