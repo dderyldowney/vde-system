@@ -327,12 +327,24 @@ main() {
         'test-health baseline'
         'active use'
         'layer-removal proof'
-        'start the test-health baseline'
+        'the baseline study is complete'
         'PAUSED until the baseline'
+        '#908'
+        '#909'
+        '#910'
+        '#911'
+        '#913'
+        '#915'
+        '#917'
+        '#920'
+        'one worktree per Strike'
+        'bin/vde-run-touched-suites.zsh'
+        'never touches'
+        'active-use loop'
     )
-    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' 'VDE2 direction' '#902' '#904' '#905' '#906' 'test-health baseline' 'layer-removal proof')
-    typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875' 'NEXT ACTION: the test-health baseline')
-    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' 'VDE2 direction' '#904' '#905' 'test-health baseline' 'layer-removal proof')
+    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' 'VDE2 direction' '#902' '#904' '#905' '#906' 'test-health baseline' 'layer-removal proof' '#908' '#909' '#910' '#911' '#913' '#915' '#917' '#920' 'the baseline study is complete')
+    typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875' 'NEXT ACTION: the baseline study is complete')
+    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' 'VDE2 direction' '#904' '#905' 'test-health baseline' 'layer-removal proof' '#909' '#910' '#913' '#917' '#920' 'the baseline study is complete')
     # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
     # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
     # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -422,6 +434,20 @@ main() {
         'the coverage ratchet)'
         'PR #743). This state refresh'
         'is DONE in PR #743; next is'
+        # Refresh of 2026-12-14: the baseline study is complete, so no file may still name it as the next session or hold the 2026-12-12 snapshot.
+        'State snapshot: 2026-12-12'
+        '# VDE Session Handover: 2026-12-12'
+        'NEXT ACTION: the test-health baseline, in its own session'
+        'Next session (the User, 2026-12-11): the test-health baseline'
+        'then start the test-health baseline (section 5)'
+        # Review of the refresh pull request (Sourcery): the gate still rebuilds vde-python:latest on the local Docker, so no file may
+        # say it never touches any local deployment; the baseline paragraph of the active workset is a finished study, not an
+        # upcoming one; the optional starters wait for adoption step 3; a pointer to "the next bullet" breaks when the order changes.
+        'never touches `vde-base:latest` or any local deployment'
+        'Test-health baseline (the User, 2026-12-11), after the open pull requests'
+        'or #836.` (the baseline study is complete)'
+        'start #823, the standards map.` (the baseline study is complete)'
+        'both are done, see the next bullet'
     )
 
 
