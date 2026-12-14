@@ -101,7 +101,7 @@ Targets `test-ai-api`, `test-real-ai-api`, `test-docker-lifecycle`, `test-docker
 
 **A3. Stale test documents.** [CHECKED] `tests/README.md` (683 lines) and `tests/GITHUB_CI_RESTRICTIONS.md` (124 lines) reference scripts that do not exist, including `tests/run-all-known-tests.sh`, `tests/bug-fix-validation.test.sh`, `tests/unit/vde-parser.test.sh`, `tests/unit/vm-common.test.sh`, and `tests/integration/vm-lifecycle-integration.test.sh` (each tested with `-e`: absent; each named in those two files).
 
-**A4. Failure swallowed in CI.** [CHECKED] `vde-ci.yml` line 110: `yamllint ... || true`, in a step that runs under `shell: zsh {0}`.
+**A4. Failure swallowed in CI.** [CHECKED] `vde-ci.yml` line 110: `yamllint ... || true`, in a step that runs under `shell: zsh {0}`. **Fixed (adoption step 3, Refs #782):** the step is now `bin/vde-lint-yaml.zsh`, blocking, and it also runs actionlint. Two facts the first reading missed [RUN]: the second path of that command, `configs/docker/*/docker-compose.yml`, matched no file (the compose files sit one level deeper, under `languages/` and `services/`), so only the workflows were ever judged; and yamllint reported 9 errors in three workflow files and `.github/dependabot.yml` (trailing spaces, and blank lines at the end of a file), which were fixed with it.
 
 ### B. Tests that exist but do not run where they should
 
@@ -166,7 +166,7 @@ Nothing else is trustworthy until these land.
 - For each of the 8 missing scripts decide per target: implement it, or repoint the target at an existing suite. Record the decision. Removal needs a written reason.
 - Add a suite, modelled on `test-runner-coverage.test.zsh`, that fails when the Makefile, `tests/README.md`, or `docs/development/*.md` names a `tests/...` path that does not exist.
 - Rewrite `tests/README.md` and `tests/GITHUB_CI_RESTRICTIONS.md` to match the real tree. Remove or regenerate claims like "158/158 passing".
-- Remove `|| true` from the yamllint step, then fix whatever it reveals.
+- Remove `|| true` from the yamllint step, then fix whatever it reveals. **Done** in adoption step 3 (Refs #782, finding A4); the rest of TS-02 is still not released.
 - RED: the reference-checker fails on the current tree. GREEN: it passes after repair.
 
 **TS-03. Make `security` gate the CI summary.** (B3)
@@ -290,7 +290,7 @@ States: **Open** (released by the owner, nothing started), **In progress** (clai
 | Adopt this file as the driver | Done | #879 (related) | PR #884 merged `f7c1a957` |
 | TS-22 (retire this file) | Waiting | none | last, when section 8 holds; an issue needs the owner's approval |
 | TS-01 | Waiting | none | owner approval to open an issue; not released |
-| TS-02 | Waiting | #830 (related) | not released |
+| TS-02 | Waiting | #830 (related) | not released; its yamllint bullet (A4) was done in adoption step 3, Refs #782 |
 | TS-03 | Waiting | none | owner approval to open an issue; not released |
 | TS-04 | Waiting | none | owner approval to open an issue; not released |
 | TS-05 | Waiting | none | owner approval to open an issue; not released |

@@ -22,7 +22,7 @@ jobs:
           script: |
             const body = context.payload.pull_request.body;
             if (!body) return;
-            
+
             const issueRegex = /(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)\s+#(\d+)/gi;
             let match;
             while ((match = issueRegex.exec(body)) !== null) {

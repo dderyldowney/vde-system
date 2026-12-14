@@ -24,26 +24,26 @@ jobs:
           script: |
             const title = context.payload.pull_request.title;
             const labels = [];
-            
+
             // Regex to match type and optional breaking change (!)
             // Pattern: type(scope)!: description or type!: description
             const regex = /^(\w+)(?:\(.*\))?(!?):/;
             const match = title.match(regex);
-            
+
             if (match) {
               const type = match[1];
               const isBreaking = match[2] === '!';
-              
+
               const validTypes = ['feat', 'fix', 'docs', 'style', 'refactor', 'perf', 'test', 'build', 'ci', 'chore', 'revert'];
-              
+
               if (validTypes.includes(type)) {
                 labels.push(type);
               }
-              
+
               if (isBreaking) {
                 labels.push('breaking-change');
               }
-              
+
               if (labels.length > 0) {
                 await github.rest.issues.addLabels({
                   owner: context.repo.owner,

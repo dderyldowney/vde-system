@@ -1,0 +1,27 @@
+# Mutants for bin/vde-lint-yaml.zsh, its CI wiring and the shared tool-install action, judged by tests/unit/lint-yaml.test.zsh (T1 to T14; Refs #782). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+LY-TEMPLATES-JUDGED	bin/vde-lint-yaml.zsh	[[ "${rel}" == templates/* ]] && continue	[[ "${rel}" == templatesx/* ]] && continue	tests/unit/lint-yaml.test.zsh
+LY-YAML-EXTENSION-DROPPED	bin/vde-lint-yaml.zsh	[[ "${rel}" == *.(yml|yaml) ]] || continue	[[ "${rel}" == *.yml ]] || continue	tests/unit/lint-yaml.test.zsh
+LY-DELETED-FILE-NOT-SKIPPED	bin/vde-lint-yaml.zsh	[[ -f "${root}/${rel}" ]] || continue	[[ -e "${root}" ]] || continue	tests/unit/lint-yaml.test.zsh
+LY-PLAIN-YAML-GOES-TO-ACTIONLINT	bin/vde-lint-yaml.zsh	[[ "${rel}" == .github/workflows/*.(yml|yaml) && "${rel}" != .github/workflows/*/* ]]	[[ "${rel}" == *.(yml|yaml) ]]	tests/unit/lint-yaml.test.zsh
+LY-ACTIONLINT-NEVER-RUNS	bin/vde-lint-yaml.zsh	    if (( ${#WORKFLOW_FILES} )); then	    if (( 0 )); then	tests/unit/lint-yaml.test.zsh
+LY-ACTIONLINT-STATUS-IGNORED	bin/vde-lint-yaml.zsh	        ( cd -- "${root}" && actionlint -no-color -- "${WORKFLOW_FILES[@]}" )	        ( cd -- "${root}" && actionlint -no-color -- "${WORKFLOW_FILES[@]}" ) || true	tests/unit/lint-yaml.test.zsh
+LY-ACTIONLINT-FAILURE-NOT-COUNTED	bin/vde-lint-yaml.zsh	            failed=1	            : 	tests/unit/lint-yaml.test.zsh
+LY-YAMLLINT-STATUS-IGNORED	bin/vde-lint-yaml.zsh	    ( cd -- "${root}" && yamllint -c "${YAMLLINT_CONFIG}" --no-warnings -f standard -- "${YAML_FILES[@]}" )	    ( cd -- "${root}" && yamllint -c "${YAMLLINT_CONFIG}" --no-warnings -f standard -- "${YAML_FILES[@]}" ) || true	tests/unit/lint-yaml.test.zsh
+LY-WARNINGS-SHOWN	bin/vde-lint-yaml.zsh	--no-warnings -f standard	-f standard	tests/unit/lint-yaml.test.zsh
+LY-REPO-CONFIG-DROPPED	bin/vde-lint-yaml.zsh	yamllint -c "${YAMLLINT_CONFIG}" --no-warnings	yamllint --no-warnings	tests/unit/lint-yaml.test.zsh
+LY-GIT-ENVIRONMENT-NOT-SCRUBBED	bin/vde-lint-yaml.zsh	tracked=( "${(@0)$(env "${_VDE_GATE_SCRUB[@]}" git -C	tracked=( "${(@0)$(env git -C	tests/unit/lint-yaml.test.zsh
+LY-ROOT-MAY-BE-A-SUBDIRECTORY	bin/vde-lint-yaml.zsh	[[ -n "${top}" && "${top:A}" == "${root:A}" ]] ||	[[ -n "${top}" ]] ||	tests/unit/lint-yaml.test.zsh
+LY-NO-YAML-PASSES	bin/vde-lint-yaml.zsh	no YAML file is tracked in ${root}"; return 2; }	no YAML file is tracked in ${root}"; return 0; }	tests/unit/lint-yaml.test.zsh
+LY-MISSING-TOOL-PASSES	bin/vde-lint-yaml.zsh	        return 3	        return 0	tests/unit/lint-yaml.test.zsh
+LY-ACTIONLINT-NOT-REQUIRED	bin/vde-lint-yaml.zsh	for tool in actionlint yamllint git; do	for tool in yamllint git; do	tests/unit/lint-yaml.test.zsh
+LY-YAMLLINT-NOT-REQUIRED	bin/vde-lint-yaml.zsh	for tool in actionlint yamllint git; do	for tool in actionlint git; do	tests/unit/lint-yaml.test.zsh
+LY-CI-STEP-ADVISORY	.github/workflows/vde-ci.yml	        run: bin/vde-lint-yaml.zsh	        run: bin/vde-lint-yaml.zsh || true	tests/unit/lint-yaml.test.zsh
+LY-CI-STEP-MISNAMED	.github/workflows/vde-ci.yml	        run: bin/vde-lint-yaml.zsh	        run: bin/vde-lint-yml.zsh	tests/unit/lint-yaml.test.zsh
+LY-CI-ADVISORY-COMMENT-HOLDS-OR-TRUE	.github/workflows/vde-ci.yml	yamllint on every tracked YAML file but templates/.	yamllint on every tracked YAML file but templates/. || true	tests/unit/lint-yaml.test.zsh
+LY-CI-LINT-JOB-TOOLS-NOT-INSTALLED	.github/workflows/vde-ci.yml	uses: ./.github/actions/lint-tools # the step below runs them	uses: ./.github/actions/lint-tool # the step below runs them	tests/unit/lint-yaml.test.zsh
+LY-CI-SOVEREIGN-TOOLS-NOT-INSTALLED	.github/workflows/vde-ci.yml	uses: ./.github/actions/lint-tools # the unit suite runs them	uses: ./.github/actions/lint-tool # the unit suite runs them	tests/unit/lint-yaml.test.zsh
+LY-ACTION-ACTIONLINT-FLOATS	.github/actions/lint-tools/action.yml	actionlint/cmd/actionlint@v1.7.12	actionlint/cmd/actionlint@latest	tests/unit/lint-yaml.test.zsh
+LY-ACTION-YAMLLINT-FLOATS	.github/actions/lint-tools/action.yml	pip install "yamllint==1.33.0"	pip install yamllint	tests/unit/lint-yaml.test.zsh
+LY-IGNORED-FILES-JUDGED	bin/vde-lint-yaml.zsh	--cached --others --exclude-standard)}" )	--cached --others)}" )	tests/unit/lint-yaml.test.zsh
+LY-NEW-FILES-SKIPPED	bin/vde-lint-yaml.zsh	--cached --others --exclude-standard)}" )	--cached)}" )	tests/unit/lint-yaml.test.zsh

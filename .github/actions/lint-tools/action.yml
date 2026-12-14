@@ -1,0 +1,26 @@
+# lint-tools: pinned actionlint and yamllint for bin/vde-lint-yaml.zsh
+# @forge (Governance Sentinel)
+# Installs the two lint tools that bin/vde-lint-yaml.zsh needs, at pinned versions (Refs #782). Used by the lint job
+# and by the Sovereign Tests job, whose unit suite tests/unit/lint-yaml.test.zsh runs the real tools. A floating
+# version would change what the check judges between two runs; to bump one, change the version here and run the
+# suite. The steps run in zsh (Mandate C), so a job uses this action after the step that installs zsh.
+---
+name: Install lint tools
+description: Install pinned actionlint and yamllint for bin/vde-lint-yaml.zsh
+
+runs:
+  using: composite
+  steps:
+    - name: Install yamllint
+      shell: zsh {0}
+      run: |
+        setopt errexit pipefail
+        pip install "yamllint==1.33.0"
+
+    # go install checks the module against the Go checksum database, so the download is verified without a hash here.
+    - name: Install actionlint
+      shell: zsh {0}
+      run: |
+        setopt errexit pipefail
+        go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+        print -r -- "$(go env GOPATH)/bin" >> "${GITHUB_PATH}"
