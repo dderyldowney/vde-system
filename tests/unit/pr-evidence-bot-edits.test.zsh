@@ -11,8 +11,10 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 # trigger, starts a second run, and `cancel-in-progress` cancels the run the push had started, so every head carried a CANCELLED
 # pr-evidence row beside its green one (gh pr view and wo read it as a failure). The fix keeps the owner's body edits meaningful
 # (an edit still re-runs the check and still supersedes an older run) and takes the bot's edit out of that picture: it runs in a
-# concurrency group of its own, so it cannot cancel the push's run, and its job is skipped, because the bot only appends a summary
-# and the evidence the checker reads is the owner's text.
+# concurrency group of its own, unique to that run, so it cannot cancel the push's run, the push's run cannot cancel it, and two
+# bot edits cannot cancel each other. The job is NOT skipped: pr-evidence is a required check on the default branch, and GitHub
+# reports a job skipped by a conditional as a success under the same name (docs.github.com, "Troubleshooting required status
+# checks"), so a skipped bot-edit run could stand in for a failed evidence run (review of the first version of this change).
 #
 # This suite pins the workflow text (a unit suite cannot run GitHub's concurrency); the behaviour is shown on a real pull request.
 
@@ -46,9 +48,12 @@ main() {
     else test_fail "T0" "no default login found in ${REVIEWERS:t}"; return; fi
 
     typeset bot_edit="github.event.action == 'edited' && github.event.sender.login == '${login}'"
-    typeset group_line if_line
+    typeset group_line if_lines
     group_line="$(grep -E '^[[:space:]]+group: ' "${WF}" | head -1)"
-    if_line="$(grep -E '^    if: ' "${WF}" | head -1)"
+    if_lines="$(grep -E '^[[:space:]]+(- )?if:' "${WF}")"
+    # the whole line, not pieces of it: only the bot's branch may add a suffix, the suffix is unique to the run, and every other event
+    # (a push, the owner's edit) falls back to the shared group, where a newer run supersedes an older one
+    typeset -r expected_group="  group: pr-evidence-\${{ github.event.pull_request.number }}\${{ ${bot_edit} && format('-bot-edit-{0}', github.run_id) || '' }}"
 
     # T1: the trigger still re-runs the check when the owner edits the body (that is how evidence is added or fixed)
     check "T1: the workflow still fires on opened, edited, synchronize and reopened" "types line changed" \
@@ -60,16 +65,18 @@ main() {
     test_start "T3a: the concurrency group keeps the pull request number"
     if [[ "${group_line}" == *'${{ github.event.pull_request.number }}'* ]]; then test_pass "T3a: the concurrency group keeps the pull request number"
     else test_fail "T3a" "group line: ${group_line:-<none>}"; fi
-    test_start "T3b: the group puts the bot's edit in a group of its own"
-    if [[ "${group_line}" == *"${bot_edit}"* && "${group_line}" == *"'-bot-edit'"* ]]; then test_pass "T3b: the group puts the bot's edit in a group of its own"
-    else test_fail "T3b" "the group line lacks the bot condition for '${login}' or the '-bot-edit' suffix: ${group_line:-<none>}"; fi
-    # T4: the bot's edit does not run the check (it only appends a summary)
-    test_start "T4: the job is skipped for the bot's edit and for nothing else"
-    if [[ "${if_line}" == "    if: \${{ !(${bot_edit}) }}" ]]; then test_pass "T4: the job is skipped for the bot's edit and for nothing else"
-    else test_fail "T4" "job if line: ${if_line:-<none>}"; fi
+    test_start "T3b: only the bot's edit gets a group of its own, unique to the run; every other event keeps the shared group"
+    if [[ "${group_line}" == "${expected_group}" ]]; then test_pass "T3b: only the bot's edit gets a group of its own, unique to the run; every other event keeps the shared group"
+    else test_fail "T3b" "wanted: ${expected_group} got: ${group_line:-<none>}"; fi
+    # T4: nothing in the workflow skips the check. pr-evidence is a required check on the default branch and GitHub reports a job
+    # skipped by a conditional as a success under the same name, so a skipped run could stand in for a failed one. This covers a
+    # job-level `if` and a step-level `if` on the checker.
+    test_start "T4: the workflow has no if: anywhere, so every run publishes a real verdict under the required name"
+    if [[ -z "${if_lines}" ]]; then test_pass "T4: the workflow has no if: anywhere, so every run publishes a real verdict under the required name"
+    else test_fail "T4" "the workflow skips something: ${if_lines//$'\n'/ | }"; fi
     # T5: the owner's own edits are not mistaken for the bot's: the login is compared with ==, never with a prefix or a contains
     test_start "T5: the bot is recognised by its exact login"
-    if [[ "${group_line}" != *startsWith* && "${group_line}" != *contains* && "${if_line}" != *startsWith* && "${if_line}" != *contains* ]]; then
+    if [[ "${group_line}" != *startsWith* && "${group_line}" != *contains* ]]; then
         test_pass "T5: the bot is recognised by its exact login"
     else test_fail "T5" "a prefix or contains test would also match another account"; fi
 }

@@ -9,11 +9,13 @@ permissions:
   contents: read
 
 # an older run of an edited body must never finish after, and overwrite, a newer one.
-# The review bot (Sourcery) edits the body about five seconds after every push; that edit is its own group, so it can no longer
-# cancel the run the push started (it left a CANCELLED row beside every green one), and its job is skipped (see the job).
-# tests/unit/pr-evidence-bot-edits.test.zsh pins this; the login is the one bin/vde-pr-reviewers.zsh reads.
+# The review bot (Sourcery) edits the body about five seconds after every push; that edit runs in a group of its own, unique to the
+# run, so it can no longer cancel the run the push started (it left a CANCELLED row beside every green one), the push's run cannot
+# cancel it, and two bot edits cannot cancel each other. Nothing is skipped: pr-evidence is a required check, and GitHub reports a
+# job skipped by a conditional as a success under the same name, which could stand in for a failed run. The bot's edit runs the
+# real check on the body it left. tests/unit/pr-evidence-bot-edits.test.zsh pins this; the login is the one bin/vde-pr-reviewers.zsh reads.
 concurrency:
-  group: pr-evidence-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && github.event.sender.login == 'sourcery-ai[bot]' && '-bot-edit' || '' }}
+  group: pr-evidence-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && github.event.sender.login == 'sourcery-ai[bot]' && format('-bot-edit-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 # Enforce zsh as the default shell for all jobs and steps
@@ -27,8 +29,6 @@ env:
 jobs:
   pr-evidence:
     name: pr-evidence
-    # the bot's edit only appends its summary to the body; the evidence the checker reads is the owner's text, judged on the push
-    if: ${{ !(github.event.action == 'edited' && github.event.sender.login == 'sourcery-ai[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
