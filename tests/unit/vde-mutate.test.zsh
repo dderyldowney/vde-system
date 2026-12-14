@@ -100,6 +100,14 @@ main() {
         $'[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- $\'\\e[31m[FAIL]\\e[0m the coloured failure\'; exit 1; }' > "${FIX}/tests/colourpass.test.zsh"
     print -rl -- 'print -r -- "[PASS] an earlier line that mentions FAIL"' \
         '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- "FAIL: the unbracketed failure"; exit 1; }' > "${FIX}/tests/bare.test.zsh"
+    # review of the first version (Sourcery): blanks BEFORE a colour code, the colon form of a colour code (38:5:n), and a passing line whose
+    # first word only starts with FAIL (FAILSAFE) must not hide the real failure
+    print -rl -- 'print -r -- "[PASS] an earlier line that mentions FAIL"' \
+        $'[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- $\'   \\e[31m[FAIL]\\e[0m the indented coloured failure\'; exit 1; }' > "${FIX}/tests/indented.test.zsh"
+    print -rl -- 'print -r -- "[PASS] an earlier line that mentions FAIL"' \
+        $'[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- $\'\\e[38:5:196m[FAIL]\\e[0m the colon-code failure\'; exit 1; }' > "${FIX}/tests/colon.test.zsh"
+    print -rl -- 'print -r -- "FAILSAFE mode is on, and this line passes"' \
+        '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- "FAIL: the real failure after FAILSAFE"; exit 1; }' > "${FIX}/tests/failsafe.test.zsh"
     typeset BEFORE="$(cd "${FIX}" && cat calc.zsh tests/*.zsh | cksum)"
 
     # --- usage and catalogue errors -----------------------------------------------------------------------------------
@@ -129,6 +137,12 @@ main() {
     expect "T7f a line that starts with FAIL (no brackets) counts as a failure marker" 0 "KILLED P3" "first failure: FAIL: the unbracketed failure" -- --root "${FIX}" "${FIX}/bare.mut"
     mkcat mid.mut "P4${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/midline.test.zsh"
     expect "T7g a suite whose only mention of FAIL is mid-line still names that line (the fallback)" 0 "KILLED P4" "first failure: result: FAIL (no marker at the line start)" -- --root "${FIX}" "${FIX}/mid.mut"
+    mkcat ind.mut "P5${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/indented.test.zsh"
+    expect "T7h blanks before a colour code do not hide the [FAIL] line, and the line is printed without them" 0 "KILLED P5" "first failure: [FAIL] the indented coloured failure" -- --root "${FIX}" "${FIX}/ind.mut"
+    mkcat col.mut "P6${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/colon.test.zsh"
+    expect "T7i the colon form of a colour code (38:5:n) is recognised and removed" 0 "KILLED P6" "first failure: [FAIL] the colon-code failure" -- --root "${FIX}" "${FIX}/col.mut"
+    mkcat fs.mut "P7${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/failsafe.test.zsh"
+    expect "T7j a passing line whose first word only starts with FAIL (FAILSAFE) is not a failure marker" 0 "KILLED P7" "first failure: FAIL: the real failure after FAILSAFE" -- --root "${FIX}" "${FIX}/fs.mut"
     mkcat nofail.mut "M8${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/isolated.test.zsh"
     expect "T7c the suites run under a scratch HOME and TMPDIR, never the caller's (a suite that needs that passes unmutated)" 0 "KILLED M8" -- --root "${FIX}" "${FIX}/nofail.mut"
     mkcat survivor.mut "M2${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/weak.test.zsh"

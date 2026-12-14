@@ -34,6 +34,11 @@ VM-COUNT-LINES-NOT-OCCURRENCES	bin/vde-mutate.zsh	grep -oF -e "$2"	grep -cF -e "
 VM-ROOT-DIR-NOT-POINTED	bin/vde-mutate.zsh	 VDE_ROOT_DIR="${copy}" timeout	 timeout	tests/unit/vde-mutate.test.zsh
 VM-SELF-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	catalogue: [vde-mutate, pr-reviewers,	catalogue: [pr-reviewers,	tests/unit/vde-mutate.test.zsh
 VM-COUNT-FAILURE-AS-ZERO	bin/vde-mutate.zsh	(( rc <= 1 )) || return 2	true	tests/unit/vde-mutate.test.zsh
-VM-FIRST-FAILURE-IS-ANY-LINE-WITH-THE-WORD	bin/vde-mutate.zsh	l="$(grep -m1 -a -E $'^(\e\\[[0-9;]*m)*[[:space:]]*(\\[FAIL\\]|FAIL)' "${SCRATCH}/out.txt" 2>/dev/null)"	l=""	tests/unit/vde-mutate.test.zsh
 VM-FIRST-FAILURE-HAS-NO-FALLBACK	bin/vde-mutate.zsh	[[ -n "${l}" ]] || l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"	:	tests/unit/vde-mutate.test.zsh
 VM-FIRST-FAILURE-KEEPS-COLOUR-CODES	bin/vde-mutate.zsh	        setopt localoptions extendedglob	        :	tests/unit/vde-mutate.test.zsh
+VM-FIRST-FAILURE-IS-ANY-LINE-WITH-THE-WORD	bin/vde-mutate.zsh	l="$(grep -m1 -a -E $'^	l="$(grep -m1 -a -E $'^NEVER	tests/unit/vde-mutate.test.zsh
+VM-FIRST-FAILURE-BLANKS-BEFORE-A-COLOUR-CODE-MISSED	bin/vde-mutate.zsh	$'^[[:space:]]*(\e	$'^(\e	tests/unit/vde-mutate.test.zsh
+VM-FIRST-FAILURE-COLON-COLOUR-CODE-NOT-A-PREFIX	bin/vde-mutate.zsh	[0-9;:]*m)*[[:space:]]*(	[0-9;]*m)*[[:space:]]*(	tests/unit/vde-mutate.test.zsh
+VM-FIRST-FAILURE-COLON-COLOUR-CODE-NOT-REMOVED	bin/vde-mutate.zsh	\[[0-9;:]#m/}"	\[[0-9;]#m/}"	tests/unit/vde-mutate.test.zsh
+VM-FIRST-FAILURE-WORD-ONLY-STARTS-WITH-FAIL	bin/vde-mutate.zsh	FAIL([^[:alnum:]_]|$))'	FAIL)'	tests/unit/vde-mutate.test.zsh
+VM-FIRST-FAILURE-LEADING-BLANKS-KEPT	bin/vde-mutate.zsh	l="${l##[[:space:]]#}"	:	tests/unit/vde-mutate.test.zsh
