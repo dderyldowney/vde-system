@@ -91,6 +91,15 @@ for line in open(sys.argv[1]):
     json.loads(line)' "$1" 2>&1
 }
 main() {
+    # fixture suites whose failure output the first-failure cases (T7d to T7g) judge. They are written before the checksum below, which T16
+    # compares at the end: the fixture must not change after it is taken. Each prints a PASSING line that mentions FAIL before its real failure.
+    print -rl -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- "result: FAIL (no marker at the line start)"; exit 1; }' > "${FIX}/tests/midline.test.zsh"
+    print -rl -- 'print -r -- "[PASS] R5 two changed files: b FAIL with its first FAIL line"' \
+        '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- "[FAIL] the real failure"; exit 1; }' > "${FIX}/tests/passfirst.test.zsh"
+    print -rl -- $'print -r -- $\'\\e[32m[PASS]\\e[0m an earlier line that mentions FAIL\'' \
+        $'[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- $\'\\e[31m[FAIL]\\e[0m the coloured failure\'; exit 1; }' > "${FIX}/tests/colourpass.test.zsh"
+    print -rl -- 'print -r -- "[PASS] an earlier line that mentions FAIL"' \
+        '[[ "$(zsh calc.zsh 2 3)" == 5 ]] || { print -r -- "FAIL: the unbracketed failure"; exit 1; }' > "${FIX}/tests/bare.test.zsh"
     typeset BEFORE="$(cd "${FIX}" && cat calc.zsh tests/*.zsh | cksum)"
 
     # --- usage and catalogue errors -----------------------------------------------------------------------------------
@@ -109,6 +118,17 @@ main() {
     expect "T7 a mutant the suite notices is KILLED: exit 0 and the count says so" 0 "KILLED M1" "1 killed of 1 tried" -- --root "${FIX}" "${FIX}/killed.mut"
     # kill evidence: the first line the suite printed with FAIL in it names WHY it died, so a kill by an artifact shows
     expect "T7b a kill names the first failing line of the suite" 0 "KILLED M1" "first failure: [FAIL] sum is wrong" -- --root "${FIX}" "${FIX}/killed.mut"
+    # The first failure is the first line that STARTS with a failure marker, not the first line that contains the word: a passing line
+    # whose text mentions FAIL (found on the touched-suites catalogue, where every kill quoted "[PASS] R5 ... b FAIL with its first FAIL
+    # line") must not be named as the reason a mutant died. A line with the word only in the middle is the fallback.
+    mkcat pf.mut "P1${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/passfirst.test.zsh"
+    expect "T7d a passing line that mentions FAIL is not the first failure; the [FAIL] line is" 0 "KILLED P1" "first failure: [FAIL] the real failure" -- --root "${FIX}" "${FIX}/pf.mut"
+    mkcat cp.mut "P2${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/colourpass.test.zsh"
+    expect "T7e the same with colour codes: they are removed and the [FAIL] line is named" 0 "KILLED P2" "first failure: [FAIL] the coloured failure" -- --root "${FIX}" "${FIX}/cp.mut"
+    mkcat bare.mut "P3${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/bare.test.zsh"
+    expect "T7f a line that starts with FAIL (no brackets) counts as a failure marker" 0 "KILLED P3" "first failure: FAIL: the unbracketed failure" -- --root "${FIX}" "${FIX}/bare.mut"
+    mkcat mid.mut "P4${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/midline.test.zsh"
+    expect "T7g a suite whose only mention of FAIL is mid-line still names that line (the fallback)" 0 "KILLED P4" "first failure: result: FAIL (no marker at the line start)" -- --root "${FIX}" "${FIX}/mid.mut"
     mkcat nofail.mut "M8${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/isolated.test.zsh"
     expect "T7c the suites run under a scratch HOME and TMPDIR, never the caller's (a suite that needs that passes unmutated)" 0 "KILLED M8" -- --root "${FIX}" "${FIX}/nofail.mut"
     mkcat survivor.mut "M2${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/weak.test.zsh"

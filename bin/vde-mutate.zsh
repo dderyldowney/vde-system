@@ -243,10 +243,15 @@ main() {
         rm -rf -- "${rd}"
         return ${rs}
     }
-    # first line of the last run's output that says FAIL, without colour codes, trimmed and safe inside a JSON string
+    # the first failure of the last run's output, without colour codes, trimmed and safe inside a JSON string: the first line that STARTS
+    # with a failure marker ([FAIL] or FAIL, after any colour codes and blanks), else the first line that mentions FAIL anywhere. The
+    # word alone is not enough: a passing line such as "[PASS] R5 ... b FAIL with its first FAIL line" would be named as the reason a
+    # mutant died (shown on the touched-suites catalogue), and a kill by the wrong test is not evidence.
     first_fail() {
+        setopt localoptions extendedglob
         local l=""
-        l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"
+        l="$(grep -m1 -a -E $'^(\e\\[[0-9;]*m)*[[:space:]]*(\\[FAIL\\]|FAIL)' "${SCRATCH}/out.txt" 2>/dev/null)"
+        [[ -n "${l}" ]] || l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"
         l="${l//$'\e'\[[0-9;]#m/}"
         l="${l//\\/}"; l="${l//\"/\'}"; l="${l//[[:cntrl:]]/ }"
         print -r -- "${l[1,160]}"
