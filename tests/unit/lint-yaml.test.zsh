@@ -176,6 +176,13 @@ else test_fail "T14a" "${ACTION:t} does not pin actionlint to a vX.Y.Z version (
 test_start "T14b: yamllint is installed at a pinned version"
 if [[ -f "${ACTION}" ]] && grep -qE 'yamllint==[0-9]+\.[0-9]+\.[0-9]+' "${ACTION}"; then test_pass "T14b: yamllint is installed at a pinned version"
 else test_fail "T14b" "${ACTION:t} does not pin yamllint with =="; fi
+# CI run 49212542592 (the first of this check): `pip install` put yamllint in the user site under /home/runner/.local, and the
+# unit suite runs under its own scratch HOME, which hides that site (ModuleNotFoundError: No module named 'yamllint').
+test_start "T14c: yamllint is installed in a virtual environment whose bin directory goes on the PATH, not in the user site"
+if [[ -f "${ACTION}" ]] && grep -qE 'python3 -m venv ' "${ACTION}" && grep -qE '/bin/pip" install "yamllint==' "${ACTION}" \
+    && grep -qE 'lint-venv/bin" >> "\$\{GITHUB_PATH\}"' "${ACTION}"; then
+    test_pass "T14c: yamllint is installed in a virtual environment whose bin directory goes on the PATH, not in the user site"
+else test_fail "T14c" "${ACTION:t} does not create a venv, install yamllint with the venv's pip and add the venv bin to GITHUB_PATH"; fi
 
 print
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"

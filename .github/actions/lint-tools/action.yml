@@ -11,11 +11,15 @@ description: Install pinned actionlint and yamllint for bin/vde-lint-yaml.zsh
 runs:
   using: composite
   steps:
+    # A virtual environment, not `pip install` into the user site: the unit suite runs under its own scratch HOME, which hides
+    # the user site (/home/runner/.local) and breaks the yamllint command (CI run 49212542592).
     - name: Install yamllint
       shell: zsh {0}
       run: |
         setopt errexit pipefail
-        pip install "yamllint==1.33.0"
+        python3 -m venv "${RUNNER_TEMP}/lint-venv"
+        "${RUNNER_TEMP}/lint-venv/bin/pip" install "yamllint==1.33.0"
+        print -r -- "${RUNNER_TEMP}/lint-venv/bin" >> "${GITHUB_PATH}"
 
     # go install checks the module against the Go checksum database, so the download is verified without a hash here.
     - name: Install actionlint

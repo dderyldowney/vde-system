@@ -22,6 +22,8 @@ LY-CI-ADVISORY-COMMENT-HOLDS-OR-TRUE	.github/workflows/vde-ci.yml	yamllint on ev
 LY-CI-LINT-JOB-TOOLS-NOT-INSTALLED	.github/workflows/vde-ci.yml	uses: ./.github/actions/lint-tools # the step below runs them	uses: ./.github/actions/lint-tool # the step below runs them	tests/unit/lint-yaml.test.zsh
 LY-CI-SOVEREIGN-TOOLS-NOT-INSTALLED	.github/workflows/vde-ci.yml	uses: ./.github/actions/lint-tools # the unit suite runs them	uses: ./.github/actions/lint-tool # the unit suite runs them	tests/unit/lint-yaml.test.zsh
 LY-ACTION-ACTIONLINT-FLOATS	.github/actions/lint-tools/action.yml	actionlint/cmd/actionlint@v1.7.12	actionlint/cmd/actionlint@latest	tests/unit/lint-yaml.test.zsh
-LY-ACTION-YAMLLINT-FLOATS	.github/actions/lint-tools/action.yml	pip install "yamllint==1.33.0"	pip install yamllint	tests/unit/lint-yaml.test.zsh
+LY-ACTION-YAMLLINT-FLOATS	.github/actions/lint-tools/action.yml	install "yamllint==1.33.0"	install yamllint	tests/unit/lint-yaml.test.zsh
 LY-IGNORED-FILES-JUDGED	bin/vde-lint-yaml.zsh	--cached --others --exclude-standard)}" )	--cached --others)}" )	tests/unit/lint-yaml.test.zsh
 LY-NEW-FILES-SKIPPED	bin/vde-lint-yaml.zsh	--cached --others --exclude-standard)}" )	--cached)}" )	tests/unit/lint-yaml.test.zsh
+LY-ACTION-YAMLLINT-IN-USER-SITE	.github/actions/lint-tools/action.yml	python3 -m venv "${RUNNER_TEMP}/lint-venv"	mkdir -p "${RUNNER_TEMP}/lint-venv"	tests/unit/lint-yaml.test.zsh
+LY-ACTION-VENV-NOT-ON-PATH	.github/actions/lint-tools/action.yml	print -r -- "${RUNNER_TEMP}/lint-venv/bin" >> "${GITHUB_PATH}"	print -r -- "${RUNNER_TEMP}/lint-venv/bin" >> /dev/null	tests/unit/lint-yaml.test.zsh
