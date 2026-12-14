@@ -440,6 +440,14 @@ main() {
         'NEXT ACTION: the test-health baseline, in its own session'
         'Next session (the User, 2026-12-11): the test-health baseline'
         'then start the test-health baseline (section 5)'
+        # Review of the refresh pull request (Sourcery): the gate still rebuilds vde-python:latest on the local Docker, so no file may
+        # say it never touches any local deployment; the baseline paragraph of the active workset is a finished study, not an
+        # upcoming one; the optional starters wait for adoption step 3; a pointer to "the next bullet" breaks when the order changes.
+        'never touches `vde-base:latest` or any local deployment'
+        'Test-health baseline (the User, 2026-12-11), after the open pull requests'
+        'or #836.` (the baseline study is complete)'
+        'start #823, the standards map.` (the baseline study is complete)'
+        'both are done, see the next bullet'
     )
 
 
