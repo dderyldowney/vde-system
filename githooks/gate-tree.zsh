@@ -93,10 +93,7 @@ typeset -i _GATE_CACHE_SECONDS=20
 [[ -r "${_GATE_CACHE_LIB}" ]] && command -v timeout >/dev/null 2>&1 && _GATE_HAS_CACHE_LIB=1
 # What vde-base is built from (issue #918): the gate builds the base from the tree when the image on this machine carries another hash.
 typeset _GATE_BASE_LIB="${0:A:h:h}/lib/vde-base-inputs"
-typeset -i _GATE_HAS_BASE_LIB=0 _GATE_BASE_LIB_BROKEN=0
-if [[ -r "${_GATE_BASE_LIB}" ]]; then
-    if source "${_GATE_BASE_LIB}"; then _GATE_HAS_BASE_LIB=1; else _GATE_BASE_LIB_BROKEN=1; fi
-fi
+[[ -r "${_GATE_BASE_LIB}" ]] && source "${_GATE_BASE_LIB}"
 vde_test_env_enter || { echo "[ERROR] cannot create a scratch Projects base"; exit 4; }
 vde_gate_history_init
 
@@ -374,13 +371,11 @@ _gate_judge_budget() {
 #
 # _gate_base_changed: succeeds when the push may have changed the base image's inputs, which are listed from the base Dockerfile
 # itself (lib/vde-base-inputs), compared with develop (the merge base with origin/develop). It also succeeds when it cannot tell: no
-# origin/develop, a source that cannot be listed exactly, a library that does not load, a git that fails. It fails (nothing to do)
-# for a push that left the inputs as develop has them, for a tree with no base Dockerfile and for a tree without the library.
+# origin/develop, a source that cannot be listed exactly, a library that is missing or does not load (the list cannot be made), a git
+# that fails. It fails (nothing to do) for a push that left the inputs as develop has them and for a tree with no base Dockerfile.
 _gate_base_changed() {
     typeset _listed _base _rc
     typeset -a _paths
-    (( _GATE_BASE_LIB_BROKEN )) && return 0
-    (( _GATE_HAS_BASE_LIB )) || return 1
     [[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || return 1
     _listed="$(vde_base_input_paths "${VDE_ROOT_DIR}" 2>/dev/null)" || return 0
     _paths=( ${(f)_listed} )
@@ -408,11 +403,9 @@ typeset -r _GATE_BASE_SMOKE='test "$(id -u devuser)" = 1000 && test -x /usr/loca
 # throwaway container with no network. Status 7 for a build that fails or runs out of time and for a check that fails.
 _gate_base_build_and_check() {
     typeset _tag="$1" _brc=0
-    if command -v timeout >/dev/null 2>&1; then
-        timeout -k 30 "$(_gate_base_seconds)" docker build -t "${_tag}" -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" "${VDE_ROOT_DIR}" || _brc=$?
-    else
-        docker build -t "${_tag}" -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" "${VDE_ROOT_DIR}" || _brc=$?
-    fi
+    # A build that cannot be bounded can hold the push for ever (a stalled fetch in the Dockerfile): without timeout it is not run.
+    command -v timeout >/dev/null 2>&1 || { echo -e "${RED}[ERROR] The vde-base build cannot be bounded: there is no timeout command. Push blocked.${RESET}"; return 7; }
+    timeout -k 30 "$(_gate_base_seconds)" docker build -t "${_tag}" -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" "${VDE_ROOT_DIR}" || _brc=$?
     if (( _brc == 124 || _brc == 137 )); then
         echo -e "${RED}[ERROR] The vde-base build did not finish within $(_gate_base_seconds)s (VDE_GATE_BASE_BUILD_SECONDS). Push blocked.${RESET}"
         return 7

@@ -1362,6 +1362,23 @@ gt_base_run full X=1
 [[ "$(gt_docker_calls)" == *"build "* && ${GATE_RC} -eq 0 ]]; verdict "the base is built" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
 gt_base_reset
 
+test_start "gate-tree full: a tree that has a base Dockerfile but no input library cannot compare, so it builds"
+mv "${GT}/lib/vde-base-inputs" "${GT}/lib/vde-base-inputs.away"
+gt_base_run full X=1
+mv "${GT}/lib/vde-base-inputs.away" "${GT}/lib/vde-base-inputs"
+[[ "$(gt_docker_calls)" == *"build "* && ${GATE_RC} -eq 0 ]]; verdict "the base is built although git shows no difference" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
+
+test_start "gate-tree full: without a timeout command the base build cannot be bounded, so the gate fails with status 7 and builds nothing"
+typeset NOTIMEOUT="${GT_BASE}/no-timeout-path" nt_f
+mkdir -p "${NOTIMEOUT}"
+for nt_f in /usr/bin/*(N) /bin/*(N); do [[ "${nt_f:t}" == timeout ]] || ln -sf "${nt_f}" "${NOTIMEOUT}/${nt_f:t}"; done
+gt_base_changed
+gt_reset; rm -f "${GSTATE}/docker.log"
+GATE_OUT="$(cd "${GT}" && env X=1 PATH="${GT_DOCKER}:${GT_STUBS}:${NOTIMEOUT}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh full 2>&1)"; GATE_RC=$?
+(( GATE_RC == 7 )) && [[ "$(gt_docker_calls)" != *"build "* && "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"cannot be bounded"* && "${GATE_OUT}" != *"command not found"* ]]; verdict "rc 7, no build, behave did not run, the gate's own message (not the shell's)" $? "rc ${GATE_RC}; calls [$(gt_docker_calls)]: ${GATE_OUT[1,300]}"
+gt_base_reset
+rm -rf -- "${NOTIMEOUT}"
+
 test_start "gate-tree full: a tree with no base Dockerfile builds no base image"
 mv "${GT}/configs/docker/vde-base.Dockerfile" "${GT}/configs/docker/vde-base.Dockerfile.away"
 gt_base_run full X=1

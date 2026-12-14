@@ -50,7 +50,8 @@ GT-BASE-TAG-NOT-REMOVED	githooks/gate-tree.zsh	docker rmi "${_tag}" >/dev/null 2
 GT-BASE-SMOKE-IGNORED	githooks/gate-tree.zsh	if ! docker run --rm --network none --entrypoint zsh "${_tag}" -c "${_GATE_BASE_SMOKE}"; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
 GT-BASE-SMOKE-WITH-NETWORK	githooks/gate-tree.zsh	--rm --network none --entrypoint zsh	--rm --entrypoint zsh	tests/unit/pre-push-gate-commits.test.zsh
 GT-BASE-BUILD-FAILURE-IGNORED	githooks/gate-tree.zsh	elif (( _brc != 0 )); then	elif false; then	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-DEADLINE-DROPPED	githooks/gate-tree.zsh	timeout -k 30 "$(_gate_base_seconds)" docker build -t "${_tag}"	docker build -t "${_tag}"	tests/unit/pre-push-gate-commits.test.zsh
 GT-BASE-UNLISTABLE-IS-UNCHANGED	githooks/gate-tree.zsh	_listed="$(vde_base_input_paths "${VDE_ROOT_DIR}" 2>/dev/null)" || return 0	_listed="$(vde_base_input_paths "${VDE_ROOT_DIR}" 2>/dev/null)" || return 1	tests/unit/pre-push-gate-commits.test.zsh
 GT-BASE-NO-DEVELOP-IS-UNCHANGED	githooks/gate-tree.zsh	_base="$(git merge-base HEAD origin/develop 2>/dev/null)" || return 0	_base="$(git merge-base HEAD origin/develop 2>/dev/null)" || return 1	tests/unit/pre-push-gate-commits.test.zsh
 GT-BASE-NO-DOCKERFILE-IS-BUILT	githooks/gate-tree.zsh	[[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || return 1	:	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-DEADLINE-DROPPED	githooks/gate-tree.zsh	timeout -k 30 "$(_gate_base_seconds)" docker build -t "${_tag}"	docker build -t "${_tag}"	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-NO-TIMEOUT-RUNS-UNBOUNDED	githooks/gate-tree.zsh	command -v timeout >/dev/null 2>&1 || { echo -e "${RED}[ERROR] The vde-base build cannot be bounded: there is no timeout command. Push blocked.${RESET}"; return 7; }	:	tests/unit/pre-push-gate-commits.test.zsh
