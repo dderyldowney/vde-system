@@ -29,3 +29,4 @@ LY-ACTION-YAMLLINT-IN-USER-SITE	.github/actions/lint-tools/action.yml	python3 -m
 LY-ACTION-VENV-NOT-ON-PATH	.github/actions/lint-tools/action.yml	print -r -- "${RUNNER_TEMP}/lint-venv/bin" >> "${GITHUB_PATH}"	print -r -- "${RUNNER_TEMP}/lint-venv/bin" >> /dev/null	tests/unit/lint-yaml.test.zsh
 LY-CI-MUTATION-LEG-TOOLS-NOT-INSTALLED	.github/workflows/vde-ci.yml	uses: ./.github/actions/lint-tools # the mutation leg runs the suite	uses: ./.github/actions/lint-tool # the mutation leg runs the suite	tests/unit/lint-yaml.test.zsh
 LY-CI-MUTATION-LEG-CONDITION-WRONG	.github/workflows/vde-ci.yml	if: matrix.catalogue == 'lint-yaml'	if: matrix.catalogue == 'lint-yam'	tests/unit/lint-yaml.test.zsh
+LY-CI-STEP-CONTINUES-ON-ERROR	.github/workflows/vde-ci.yml	        timeout-minutes: 5	        continue-on-error: true	tests/unit/lint-yaml.test.zsh

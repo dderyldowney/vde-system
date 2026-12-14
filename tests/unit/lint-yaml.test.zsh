@@ -156,22 +156,62 @@ expect "T6c: a repository with no YAML file is a usage error, not a silent pass"
 expect "T6d: an unknown option is a usage error" 2 "usage" --nope
 expect "T6e: --root without a value is a usage error" 2 "usage" --root
 
-# T13: the CI wiring. The lint job runs the tool as a blocking step; no yamllint call may end in `|| true` again.
-test_start "T13a: the lint job runs bin/vde-lint-yaml.zsh"
-if grep -qE '^[[:space:]]+run: bin/vde-lint-yaml\.zsh[[:space:]]*$' "${CI}"; then test_pass "T13a: the lint job runs bin/vde-lint-yaml.zsh"
-else test_fail "T13a" "no 'run: bin/vde-lint-yaml.zsh' step in ${CI:t}"; fi
+# T13: the CI wiring, judged inside each job and each step. A search over the whole workflow passes when the right text sits in the
+# wrong place (review of this change: an advisory step or a stray use in another job went unseen).
+# job_block <file> <job>: the lines of one job of the workflow, from its key to the next job key.
+job_block() {
+    typeset line inside=0
+    while IFS= read -r line; do
+        if (( inside )) && [[ "${line}" =~ '^  [A-Za-z0-9_-]+:[[:space:]]*$' ]]; then break; fi
+        [[ "${line}" == "  $2:" ]] && inside=1
+        (( inside )) && print -r -- "${line}"
+    done < "$1"
+}
+# step_block <name>: reads a job block on stdin and prints the step whose "- name:" line is <name>, up to the next step.
+step_block() {
+    typeset line inside=0
+    while IFS= read -r line; do
+        if (( inside )) && [[ "${line}" == '      - '* ]]; then break; fi
+        [[ "${line}" == "      - name: $1" ]] && inside=1
+        (( inside )) && print -r -- "${line}"
+    done
+}
+# count_uses: reads text on stdin and prints how many lines use the shared tool-install action.
+count_uses() { grep -cE '^[[:space:]]+uses: \./\.github/actions/lint-tools([[:space:]]+#.*)?$' || true; }
+
+typeset -r LINT_JOB="$(job_block "${CI}" lint)"
+typeset -r LINT_STEP="$(print -r -- "${LINT_JOB}" | step_block 'Lint workflows and YAML')"
+test_start "T13a: the lint job has the step \"Lint workflows and YAML\" and it runs bin/vde-lint-yaml.zsh"
+if [[ -n "${LINT_STEP}" ]] && print -r -- "${LINT_STEP}" | grep -qE '^        run: bin/vde-lint-yaml\.zsh[[:space:]]*$'; then
+    test_pass "T13a: the lint job has the step \"Lint workflows and YAML\" and it runs bin/vde-lint-yaml.zsh"
+else test_fail "T13a" "no step 'Lint workflows and YAML' with 'run: bin/vde-lint-yaml.zsh' in the lint job of ${CI:t}"; fi
 test_start "T13b: no yamllint or actionlint call in vde-ci.yml ends in || true"
 if grep -nE '(yamllint|actionlint).*\|\|[[:space:]]*true' "${CI}" >/dev/null; then test_fail "T13b" "$(grep -nE '(yamllint|actionlint).*\|\|[[:space:]]*true' "${CI}" | head -1)"
 else test_pass "T13b: no yamllint or actionlint call in vde-ci.yml ends in || true"; fi
-# Three jobs run the real tools: the lint job (the check), the Sovereign Tests job (this suite) and the lint-yaml mutation leg (this
-# suite again, on mutated copies). CI run 49212542592 showed the mutation leg failing for want of the tools.
-test_start "T13c: the lint job, the Sovereign Tests job and the lint-yaml mutation leg install the tools through the shared action"
-typeset -i uses_n=$(grep -cE '^[[:space:]]+uses: \./\.github/actions/lint-tools([[:space:]]+#.*)?$' "${CI}")
-if (( uses_n == 3 )); then test_pass "T13c: the lint job, the Sovereign Tests job and the lint-yaml mutation leg install the tools through the shared action"
-else test_fail "T13c" "the shared action is used ${uses_n} time(s), wanted 3"; fi
-test_start "T13d: the mutation job installs the tools only for the lint-yaml catalogue"
-if grep -qE "^[[:space:]]+if: matrix\.catalogue == 'lint-yaml'[[:space:]]*$" "${CI}"; then test_pass "T13d: the mutation job installs the tools only for the lint-yaml catalogue"
-else test_fail "T13d" "no \"if: matrix.catalogue == 'lint-yaml'\" line in ${CI:t}"; fi
+test_start "T13b2: nothing in the lint job swallows a failure (no continue-on-error on the job or any of its steps)"
+if print -r -- "${LINT_JOB}" | grep -q 'continue-on-error'; then test_fail "T13b2" "$(print -r -- "${LINT_JOB}" | grep -n 'continue-on-error' | head -1)"
+else test_pass "T13b2: nothing in the lint job swallows a failure (no continue-on-error on the job or any of its steps)"; fi
+typeset job n
+for job in lint sovereign-tests mutation-checks; do
+    test_start "T13c: the ${job} job installs the tools through the shared action, exactly once"
+    n="$(job_block "${CI}" "${job}" | count_uses)"
+    if (( n == 1 )); then test_pass "T13c: the ${job} job installs the tools through the shared action, exactly once"
+    else test_fail "T13c" "the ${job} job uses the shared action ${n} time(s), wanted 1"; fi
+done
+test_start "T13d: the mutation job installs the tools only for the lint-yaml catalogue (the condition is on that step)"
+if job_block "${CI}" mutation-checks | step_block 'Set up workflow and YAML lint tools (lint-yaml catalogue only)' | grep -qE "^        if: matrix\.catalogue == 'lint-yaml'[[:space:]]*\$"; then
+    test_pass "T13d: the mutation job installs the tools only for the lint-yaml catalogue (the condition is on that step)"
+else test_fail "T13d" "the tool setup step of the mutation job has no \"if: matrix.catalogue == 'lint-yaml'\""; fi
+# T13e: controls for the helpers: the right text in the wrong job must not satisfy the check
+typeset -r FXWF="${SCRATCH}/jobs.yml"
+print -rn -- $'jobs:\n  a:\n    steps:\n      - name: X\n        run: echo\n  b:\n    steps:\n      - name: Y\n        uses: ./.github/actions/lint-tools\n      - name: Z\n        uses: ./.github/actions/lint-tools # again\n' > "${FXWF}"
+test_start "T13e: a job without the action counts 0 and a job with it twice counts 2 (a workflow-wide count of 2 would hide both)"
+if [[ "$(job_block "${FXWF}" a | count_uses)" == 0 && "$(job_block "${FXWF}" b | count_uses)" == 2 ]]; then
+    test_pass "T13e: a job without the action counts 0 and a job with it twice counts 2 (a workflow-wide count of 2 would hide both)"
+else test_fail "T13e" "a: $(job_block "${FXWF}" a | count_uses), b: $(job_block "${FXWF}" b | count_uses)"; fi
+test_start "T13f: a step block stops at the next step"
+if [[ "$(job_block "${FXWF}" b | step_block Y | count_uses)" == 1 ]]; then test_pass "T13f: a step block stops at the next step"
+else test_fail "T13f" "step Y holds $(job_block "${FXWF}" b | step_block Y | count_uses) uses, wanted 1"; fi
 
 # T14: the shared action pins the tool versions: a floating version would change what the check judges
 test_start "T14a: actionlint is installed at a pinned version, never latest"

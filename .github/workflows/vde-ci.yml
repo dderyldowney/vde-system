@@ -121,6 +121,7 @@ jobs:
       # tests/unit/lint-yaml.test.zsh. Both tools are installed at pinned versions by .github/actions/lint-tools.
       - name: Lint workflows and YAML
         shell: zsh {0}
+        timeout-minutes: 5
         run: bin/vde-lint-yaml.zsh
 
       - name: Run ruff Python linter
