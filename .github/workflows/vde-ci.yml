@@ -91,7 +91,12 @@ jobs:
           wget -qO- "https://github.com/mvdan/sh/releases/download/v3.7.0/shfmt_v3.7.0_linux_amd64" > shfmt
           chmod +x shfmt
           sudo mv shfmt /usr/bin/
-          pip install ruff yamllint
+          pip install ruff
+
+      # actionlint and yamllint at pinned versions, shared with the Sovereign Tests job (Refs #782).
+      - name: Set up workflow and YAML lint tools
+        uses: ./.github/actions/lint-tools # the step below runs them
+        timeout-minutes: 10
 
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
@@ -111,10 +116,13 @@ jobs:
           done
           echo "✓ All zsh scripts passed syntax check"
 
-      - name: Run yamllint
+      # Blocking (Refs #782): actionlint on the workflow files and yamllint on every tracked YAML file but templates/.
+      # An error of either fails the job; the tool and its exit codes are bin/vde-lint-yaml.zsh, judged by
+      # tests/unit/lint-yaml.test.zsh. Both tools are installed at pinned versions by .github/actions/lint-tools.
+      - name: Lint workflows and YAML
         shell: zsh {0}
-        # (N): a glob with no match is dropped (zsh would otherwise stop with "no matches found").
-        run: yamllint .github/workflows/ configs/docker/*/docker-compose.yml(N) || true
+        timeout-minutes: 5
+        run: bin/vde-lint-yaml.zsh
 
       - name: Run ruff Python linter
         shell: zsh {0}
@@ -150,6 +158,11 @@ jobs:
         run: |
           import subprocess, sys
           sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
+
+      # tests/unit/lint-yaml.test.zsh runs the real actionlint and yamllint and fails closed when one is missing (Refs #782).
+      - name: Set up workflow and YAML lint tools
+        uses: ./.github/actions/lint-tools # the unit suite runs them
+        timeout-minutes: 10
 
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
@@ -352,7 +365,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner, test-budget, gate-full-tier-budget, test-size, gate-pol-cache, pol-cache-report, pr-template, workflow-rules, touched-suites, dependabot-titles, base-inputs]
+        catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner, test-budget, gate-full-tier-budget, test-size, gate-pol-cache, pol-cache-report, pr-template, workflow-rules, touched-suites, dependabot-titles, base-inputs, lint-yaml]
     permissions:
       contents: read
       checks: read
@@ -374,6 +387,13 @@ jobs:
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
         run: bin/vde-enforce-uap.zsh
+
+      # The lint-yaml catalogue runs tests/unit/lint-yaml.test.zsh, which runs the real tools and fails closed without them
+      # (Refs #782). No other catalogue needs them.
+      - name: Set up workflow and YAML lint tools (lint-yaml catalogue only)
+        if: matrix.catalogue == 'lint-yaml'
+        uses: ./.github/actions/lint-tools # the mutation leg runs the suite
+        timeout-minutes: 10
 
       - name: Mutation checks
         shell: zsh {0}
