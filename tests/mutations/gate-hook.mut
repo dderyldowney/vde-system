@@ -33,14 +33,6 @@ GT-SUITE-FAILURE-CONTINUES	githooks/gate-tree.zsh	_gate_timed "unit suite ${_s}"
 GT-EXIT-CODE-LOST	githooks/gate-tree.zsh	exit ${_gate_rc}	exit 0	tests/unit/pre-push-gate-commits.test.zsh
 GT-STEP-STATUS-LOST	githooks/gate-tree.zsh	"$@" || rc=$?	"$@" || rc=0	tests/unit/pre-push-gate-commits.test.zsh
 GT-HISTORY-RESULT-ALWAYS-PASS	githooks/gate-tree.zsh	(( rc == 0 )) && _result=pass	_result=pass	tests/unit/gate-step-history.test.zsh
-GT-BASE-ALWAYS-CURRENT	githooks/gate-tree.zsh	[[ "${_have}" == "${_want}" ]] && print -r -- current || print -r -- stale	print -r -- current	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-ALWAYS-REBUILT	githooks/gate-tree.zsh	[[ "${_have}" == "${_want}" ]] && print -r -- current || print -r -- stale	print -r -- stale	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-NO-IMAGE-REBUILT	githooks/gate-tree.zsh	[[ -n "${_ids}" ]] || { print -r -- none; return 0; }	:	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-UNVERIFIABLE-TAKEN-FOR-CURRENT	githooks/gate-tree.zsh	${_base_state#unknown }. Push blocked.${RESET}"; return 7 ;;	${_base_state#unknown }. Push blocked.${RESET}" ;;	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-BUILD-FAILURE-IGNORED	githooks/gate-tree.zsh	elif (( _brc != 0 )); then	elif false; then	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-DEADLINE-DROPPED	githooks/gate-tree.zsh	timeout -k 30 "$(_gate_base_seconds)" "${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base || _brc=$?	"${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base || _brc=$?	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-LABEL-NOT-VERIFIED	githooks/gate-tree.zsh	if [[ -z "${_want}" || "${_have}" != "${_want}" ]]; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-DOCKER-ERROR-IS-NO-IMAGE	githooks/gate-tree.zsh	_ids="$(docker images -q vde-base:latest 2>/dev/null)" || { print -r -- "unknown docker cannot list images"; return 0; }	_ids="$(docker images -q vde-base:latest 2>/dev/null)"	tests/unit/pre-push-gate-commits.test.zsh
 GT-POL-CAP-DROPPED	githooks/gate-tree.zsh	VDE_BUILD_CACHE_MAX="${VDE_GATE_BUILD_CACHE_MAX:-16000MB}" python3 -m behave	python3 -m behave	tests/unit/pre-push-gate-commits.test.zsh
 GT-POL-CAP-OVERRIDE-IGNORED	githooks/gate-tree.zsh	${VDE_GATE_BUILD_CACHE_MAX:-16000MB}	16000MB	tests/unit/pre-push-gate-commits.test.zsh
 GT-POL-CAP-BACK-TO-DEFAULT	githooks/gate-tree.zsh	:-16000MB}	:-7722MB}	tests/unit/pre-push-gate-commits.test.zsh
@@ -51,4 +43,14 @@ PH-FETCH-WHEN-NOTHING-TO-CERTIFY	githooks/proof-of-life-hook.zsh	if (( _carries 
 PH-WARNING-ON-STDOUT	githooks/proof-of-life-hook.zsh	from another branch.${RESET}" >&2	from another branch.${RESET}"	tests/unit/pre-push-gate-commits.test.zsh
 PH-TRUST-NOT-APPLIED	githooks/proof-of-life-hook.zsh	| vde_gate_trust_ref_lines "${1:-}")"	| cat)"	tests/unit/pre-push-gate-commits.test.zsh
 PH-YELLOW-MUTABLE	githooks/proof-of-life-hook.zsh	typeset -r YELLOW=	typeset YELLOW=	tests/unit/pre-push-gate-commits.test.zsh
-GT-BASE-NO-DOCKERFILE-IS-ERROR	githooks/gate-tree.zsh	[[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || { print -r -- current; return 0; }	:	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-ALWAYS-UNCHANGED	githooks/gate-tree.zsh	(( _rc == 0 )) && return 1	return 1	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-ALWAYS-CHANGED	githooks/gate-tree.zsh	(( _rc == 0 )) && return 1	:	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-LATEST-TAG	githooks/gate-tree.zsh	_tag="vde-base:gate-$(git rev-parse --short=12 'HEAD^{tree}' 2>/dev/null)"	_tag="vde-base:latest"	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-TAG-NOT-REMOVED	githooks/gate-tree.zsh	docker rmi "${_tag}" >/dev/null 2>&1 || :	:	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-SMOKE-IGNORED	githooks/gate-tree.zsh	if ! docker run --rm --network none --entrypoint zsh "${_tag}" -c "${_GATE_BASE_SMOKE}"; then	if false; then	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-SMOKE-WITH-NETWORK	githooks/gate-tree.zsh	--rm --network none --entrypoint zsh	--rm --entrypoint zsh	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-BUILD-FAILURE-IGNORED	githooks/gate-tree.zsh	elif (( _brc != 0 )); then	elif false; then	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-DEADLINE-DROPPED	githooks/gate-tree.zsh	timeout -k 30 "$(_gate_base_seconds)" docker build -t "${_tag}"	docker build -t "${_tag}"	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-UNLISTABLE-IS-UNCHANGED	githooks/gate-tree.zsh	_listed="$(vde_base_input_paths "${VDE_ROOT_DIR}" 2>/dev/null)" || return 0	_listed="$(vde_base_input_paths "${VDE_ROOT_DIR}" 2>/dev/null)" || return 1	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-NO-DEVELOP-IS-UNCHANGED	githooks/gate-tree.zsh	_base="$(git merge-base HEAD origin/develop 2>/dev/null)" || return 0	_base="$(git merge-base HEAD origin/develop 2>/dev/null)" || return 1	tests/unit/pre-push-gate-commits.test.zsh
+GT-BASE-NO-DOCKERFILE-IS-BUILT	githooks/gate-tree.zsh	[[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || return 1	:	tests/unit/pre-push-gate-commits.test.zsh

@@ -368,25 +368,29 @@ _gate_judge_budget() {
 }
 
 # The base image check (issue #918). `bin/vde init` builds vde-base only when no image exists, and the Proof of Life builds only the
-# python target FROM it, so an image built from older inputs would be certified against a newer tree. bin/vde-rebuild labels the base
-# it builds with the hash of its inputs (vde.base-inputs). A base that cannot be compared is never taken for a current one.
+# python target FROM it, so a push that changes the base image's inputs would be certified against an image built from older ones.
+# The machine's vde-base:latest is somebody's local deployment (a person may run develop or stable on it) and is never touched: the
+# question is asked of git, not of Docker, and the image is built under a private tag.
 #
-# _gate_base_state: prints "current", "stale", "none" or "unknown <why>".
-#   current  the image carries this tree's hash (or this tree has no lib/vde-base-inputs or no base Dockerfile: nothing to compare)
-#   stale    the image exists with another label, or none (built before the label existed)
-#   none     there is no image: `vde init` builds it from this tree, labelled
-#   unknown  the library does not load, the inputs cannot be hashed, or docker cannot answer
-_gate_base_state() {
-    typeset _want _have _ids
-    (( _GATE_BASE_LIB_BROKEN )) && { print -r -- "unknown lib/vde-base-inputs cannot be loaded"; return 0; }
-    (( _GATE_HAS_BASE_LIB )) || { print -r -- current; return 0; }
-    # A tree with no base Dockerfile builds no base image: nothing to compare. A Dockerfile that exists but cannot be hashed is unknown.
-    [[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || { print -r -- current; return 0; }
-    _want="$(vde_base_inputs_hash "${VDE_ROOT_DIR}" 2>/dev/null)" || { print -r -- "unknown the base image's inputs cannot be hashed from this tree"; return 0; }
-    _ids="$(docker images -q vde-base:latest 2>/dev/null)" || { print -r -- "unknown docker cannot list images"; return 0; }
-    [[ -n "${_ids}" ]] || { print -r -- none; return 0; }
-    _have="$(docker image inspect --format '{{ index .Config.Labels "vde.base-inputs" }}' vde-base:latest 2>/dev/null)" || { print -r -- "unknown docker cannot inspect vde-base:latest"; return 0; }
-    [[ "${_have}" == "${_want}" ]] && print -r -- current || print -r -- stale
+# _gate_base_changed: succeeds when the push may have changed the base image's inputs, which are listed from the base Dockerfile
+# itself (lib/vde-base-inputs), compared with develop (the merge base with origin/develop). It also succeeds when it cannot tell: no
+# origin/develop, a source that cannot be listed exactly, a library that does not load, a git that fails. It fails (nothing to do)
+# for a push that left the inputs as develop has them, for a tree with no base Dockerfile and for a tree without the library.
+_gate_base_changed() {
+    typeset _listed _base _rc
+    typeset -a _paths
+    (( _GATE_BASE_LIB_BROKEN )) && return 0
+    (( _GATE_HAS_BASE_LIB )) || return 1
+    [[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || return 1
+    _listed="$(vde_base_input_paths "${VDE_ROOT_DIR}" 2>/dev/null)" || return 0
+    _paths=( ${(f)_listed} )
+    (( ${#_paths} )) || return 0
+    _base="$(git merge-base HEAD origin/develop 2>/dev/null)" || return 0
+    [[ -n "${_base}" ]] || return 0
+    git diff --quiet "${_base}" HEAD -- "${_paths[@]}" 2>/dev/null
+    _rc=$?
+    (( _rc == 0 )) && return 1
+    return 0
 }
 
 # _gate_base_seconds: the deadline of the base build: VDE_GATE_BASE_BUILD_SECONDS when it is a whole number of 1 or more, else 900
@@ -396,15 +400,18 @@ _gate_base_seconds() {
     if [[ "${_v}" == <1-> ]]; then print -r -- "${_v}"; else print -r -- 900; fi
 }
 
-# _gate_base_build: builds vde-base from this tree with the canonical tool, within its deadline, and checks the outcome: the image
-# must carry this tree's hash afterwards. Status 7 for a build that fails, runs out of time or leaves another label.
-_gate_base_build() {
-    typeset _want _have _brc=0
-    echo "[${_SENTINEL}] vde-base:latest was built from other inputs than this tree's (or before it carried a label): building it from this tree, so the Proof of Life exercises the base image."
+# What a working base image has, from configs/docker/vde-base.Dockerfile: the user devuser (uid 1000), the three scripts made
+# executable in /usr/local/bin, the ssh config at mode 600, and the MOTD line in /etc/zsh/zprofile.
+typeset -r _GATE_BASE_SMOKE='test "$(id -u devuser)" = 1000 && test -x /usr/local/bin/vde-entrypoint.zsh && test -x /usr/local/bin/vde-motd.zsh && test -x /usr/local/bin/vde-usb-map.zsh && test "$(stat -c %a /home/devuser/.ssh/config)" = 600 && grep -q vde-motd /etc/zsh/zprofile'
+
+# _gate_base_build_and_check <tag>: builds the base from this tree as <tag>, within the deadline, and runs the smoke check in a
+# throwaway container with no network. Status 7 for a build that fails or runs out of time and for a check that fails.
+_gate_base_build_and_check() {
+    typeset _tag="$1" _brc=0
     if command -v timeout >/dev/null 2>&1; then
-        timeout -k 30 "$(_gate_base_seconds)" "${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base || _brc=$?
+        timeout -k 30 "$(_gate_base_seconds)" docker build -t "${_tag}" -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" "${VDE_ROOT_DIR}" || _brc=$?
     else
-        "${VDE_ROOT_DIR}/bin/vde-rebuild" --vm base || _brc=$?
+        docker build -t "${_tag}" -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" "${VDE_ROOT_DIR}" || _brc=$?
     fi
     if (( _brc == 124 || _brc == 137 )); then
         echo -e "${RED}[ERROR] The vde-base build did not finish within $(_gate_base_seconds)s (VDE_GATE_BASE_BUILD_SECONDS). Push blocked.${RESET}"
@@ -413,13 +420,21 @@ _gate_base_build() {
         echo -e "${RED}[ERROR] vde-base could not be built from this tree (exit ${_brc}). Push blocked.${RESET}"
         return 7
     fi
-    _want="$(vde_base_inputs_hash "${VDE_ROOT_DIR}" 2>/dev/null)"
-    _have="$(docker image inspect --format '{{ index .Config.Labels "vde.base-inputs" }}' vde-base:latest 2>/dev/null)"
-    if [[ -z "${_want}" || "${_have}" != "${_want}" ]]; then
-        echo -e "${RED}[ERROR] vde-base was built, but its vde.base-inputs label is not this tree's hash, so the image cannot be shown to come from this tree. Push blocked.${RESET}"
+    if ! docker run --rm --network none --entrypoint zsh "${_tag}" -c "${_GATE_BASE_SMOKE}"; then
+        echo -e "${RED}[ERROR] The vde-base image built from this tree failed its smoke check (user, scripts, ssh config, MOTD). Push blocked.${RESET}"
         return 7
     fi
     return 0
+}
+
+# _gate_base_check: the step. The tag is vde-base:gate-<12 digits of the tree>, private to this tree; it is removed on every path.
+_gate_base_check() {
+    typeset _tag _rc=0
+    _tag="vde-base:gate-$(git rev-parse --short=12 'HEAD^{tree}' 2>/dev/null)"
+    echo "[${_SENTINEL}] The base image's inputs differ from develop's (or cannot be compared): building ${_tag} from this tree and checking it. vde-base:latest, the image a local VDE uses, is not touched."
+    _gate_base_build_and_check "${_tag}" || _rc=$?
+    docker rmi "${_tag}" >/dev/null 2>&1 || :
+    return ${_rc}
 }
 
 # main: the steps of the chosen tier, stopping at the first failure. Returns that step's exit code.
@@ -429,12 +444,9 @@ main() {
     if [[ "${_TIER}" == full ]]; then
         _gate_timed "Sovereign suite" _gate_full_suite || return $?
         # The base image, when it was built from other inputs (rare): its own timed step, so it never lengthens the Proof of Life's.
-        typeset _base_state
-        _base_state="$(_gate_base_state)"
-        case "${_base_state%% *}" in
-            stale)   _gate_timed "vde-base build" _gate_base_build || return $? ;;
-            unknown) echo -e "${RED}[ERROR] The base image cannot be verified: ${_base_state#unknown }. Push blocked.${RESET}"; return 7 ;;
-        esac
+        if _gate_base_changed; then
+            _gate_timed "vde-base build" _gate_base_check || return $?
+        fi
         # The cache readings sit around the Proof of Life, outside its timed step, so the reading never lengthens the time it explains.
         typeset -i _pol_rc=0
         _gate_cache_note before

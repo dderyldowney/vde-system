@@ -3,28 +3,25 @@
 # ZSH-native shibboleth (Rule 1)
 typeset _ZSH_PURE=${(%):-%x}
 
-# lib/vde-base-inputs - what the vde-base image is built from, and one hash of it (issue #918)
+# lib/vde-base-inputs - what the vde-base image is built from (issue #918)
 #
-# `bin/vde init` builds vde-base:latest only when no such image exists, and the Proof of Life builds only the python
-# target FROM it, so an image built from older inputs would be certified against a newer tree. bin/vde-rebuild labels the
-# base image it builds with vde_base_inputs_hash (vde.base-inputs); the push gate compares that label with the hash of the
-# tree under test and builds the base from the tree when they differ.
+# `bin/vde init` builds vde-base:latest only when no such image exists, and the Proof of Life builds only the python target FROM it,
+# so a push that changes the base image's inputs would be certified against an image built from older ones. The push gate asks git,
+# not the machine's Docker, whether a push changed them (the machine's image is somebody's local deployment and is never touched):
+# when the inputs differ from develop's, it builds the base from the tree under a private tag and checks it (githooks/gate-tree.zsh).
 #
 # The inputs are read from the base Dockerfile itself: the Dockerfile and the source of every COPY and ADD instruction, read as
-# Docker reads them (an instruction continued over lines with a backslash, any letter case, the JSON form ["src", "dst"], flags
-# such as --chown; a --from=... source is not part of the build context and is skipped). A new COPY line joins the hash with
-# no edit here. A source the gate cannot hash exactly (a URL, a pattern with * ? [, a here-document, a missing file or a dangling
-# link) makes the functions fail: an input that cannot be hashed must never be taken for an unchanged one.
+# Docker reads them (an instruction continued over lines with a backslash, any letter case, the JSON form ["src", "dst"], flags such
+# as --chown; a --from=... source is not part of the build context and is skipped). A new COPY line joins the list with no edit here.
+# A source the gate cannot list exactly (a URL, a pattern with * ? [, a here-document) makes the function fail: an input that cannot
+# be listed must never be taken for an unchanged one.
 #
 #   vde_base_input_paths [root]   prints the input paths relative to root, one per line, sorted; status 1 without the Dockerfile or
-#                                 with a source that cannot be hashed (a message on stderr)
-#   vde_base_inputs_hash [root]   prints one sha256 over the inputs: the path and kind (file, executable file, directory, symlink
-#                                 with its target) of every entry, and the bytes of every file; status 1 when the Dockerfile or a
-#                                 COPY source is missing or cannot be hashed: the image could not be built from this tree
+#                                 with a source that cannot be listed (a message on stderr)
 #
-# Dependencies: sort, find, cat and sha256sum (or shasum -a 256).
+# Dependencies: sort.
 
-if (( ${+functions[vde_base_inputs_hash]} )); then
+if (( ${+functions[vde_base_input_paths]} )); then
     return 0
 fi
 
@@ -95,38 +92,4 @@ vde_base_input_paths() {
         found+=( ${(f)srcs} )
     fi
     print -rl -- "${(@)found}" | LC_ALL=C sort -u
-}
-
-vde_base_inputs_hash() {
-    local root="${1:-${VDE_ROOT_DIR}}" p f out
-    local -a paths files
-    paths=( ${(f)"$(vde_base_input_paths "${root}")"} ) || return 1
-    (( ${#paths} )) || return 1
-    for p in "${paths[@]}"; do
-        if [[ -L "${root}/${p}" || -f "${root}/${p}" ]]; then
-            files+=( "${p}" )
-        elif [[ -d "${root}/${p}" ]]; then
-            files+=( ${(f)"$(cd "${root}" && find "${p}" \( -type f -o -type l -o -type d \) | LC_ALL=C sort)"} )
-        else
-            return 1
-        fi
-    done
-    out="$(
-        # pipefail: a file that cannot be read stops the loop, and that must fail the whole pipeline, not only the loop's side of it
-        setopt pipefail
-        cd "${root}" || exit 1
-        for f in "${files[@]}"; do
-            print -rn -- "${f}"$'\0'
-            if [[ -L "${f}" ]]; then print -rn -- "l:$(readlink -- "${f}")"
-            elif [[ -d "${f}" ]]; then print -rn -- "d"
-            elif [[ -x "${f}" ]]; then print -rn -- "x"
-            else print -rn -- "-"
-            fi
-            print -rn -- $'\0'
-            [[ -d "${f}" && ! -L "${f}" ]] || cat -- "${f}" || exit 1
-            print -rn -- $'\0'
-        done | { command -v sha256sum >/dev/null 2>&1 && sha256sum || shasum -a 256; }
-    )" || return 1
-    [[ -n "${out}" ]] || return 1
-    print -r -- "${out%% *}"
 }

@@ -1279,104 +1279,101 @@ test_start "gate-tree fast: the fast tier does not run the Proof of Life, so no 
 gt_reset; rm -f "${GSTATE}/cap.log"
 gt_run fast
 [[ ! -f "${GSTATE}/cap.log" ]]; verdict "no behave run, no cap log" $? "cap log: [$(<"${GSTATE}/cap.log" 2>/dev/null)]"
-# --- F: the gate builds vde-base from the tree when the image on the machine was built from other inputs (issue #918) ------
-# `vde init` builds vde-base only when no image exists and the Proof of Life builds only the python target FROM it, so a base image
-# built from older inputs would be certified against a newer tree. bin/vde-rebuild labels the base image with a hash of its inputs
-# (vde.base-inputs); the gate compares that label with the hash of the tree and builds the base from the tree when they differ.
-# An image it cannot compare (the inputs cannot be hashed, docker cannot answer), a build that fails, runs out of time or leaves the
-# wrong label all fail the gate with status 7: a base that cannot be verified is never taken for a current one.
+# --- F: the gate builds a changed base image from the tree, under a private tag (issue #918) -------------------------------------------
+# `vde init` builds vde-base only when no image exists and the Proof of Life builds only the python target FROM it, so a push that
+# changes the base image's inputs would be certified against an image built from older ones. The machine's vde-base:latest is
+# somebody's local deployment (a person may run develop or stable on it) and is never touched. The gate asks git, not Docker, whether
+# the push changed the inputs compared with develop (the merge base with origin/develop); when it did, or cannot tell, it builds the
+# base from the tree as vde-base:gate-<tree>, runs a smoke check on that image and removes the tag. A build or a check that fails or
+# runs out of time fails the gate with status 7.
 typeset GT_DOCKER="${GT_BASE}/docker-stubs"
 mkdir -p "${GT_DOCKER}" "${GT}/configs/docker" "${GT}/scripts"
 cp "${VDE_ROOT_DIR}/lib/vde-base-inputs" "${GT}/lib/" 2>/dev/null
 print -rl -- 'FROM scratch' 'COPY scripts/s.zsh /s.zsh' > "${GT}/configs/docker/vde-base.Dockerfile"
 print -r -- "base input" > "${GT}/scripts/s.zsh"
-put_stub "${GT}/bin/vde-rebuild" '#!/usr/bin/env zsh
-typeset _ZSH_PURE=${(%):-%x}
-print -r -- "$*" >> "@STATE@/rebuild.log"
-if [[ -f "@STATE@/rebuild.sleep" ]]; then zmodload zsh/zselect; zselect -t 600; fi
-typeset rc=0
-[[ -f "@STATE@/rebuild.rc" ]] && rc="$(<"@STATE@/rebuild.rc")"
-# a real build leaves the label of its inputs on the image: the stub does the same when told to
-[[ -f "@STATE@/rebuild.sets" ]] && cp "@STATE@/rebuild.sets" "@STATE@/label"
-exit ${rc}'
-chmod +x "${GT}/bin/vde-rebuild"
 put_stub "${GT_DOCKER}/docker" '#!/usr/bin/env zsh
 typeset _ZSH_PURE=${(%):-%x}
-# "images -q vde-base:latest" prints an id when @STATE@/image exists; "image inspect --format" prints @STATE@/label; either fails
-# when @STATE@/docker.broken exists (a daemon that cannot answer)
-[[ -f "@STATE@/docker.broken" ]] && exit 1
-if [[ "$1 $2" == "images -q" ]]; then [[ -f "@STATE@/image" ]] && print -r -- "sha256:0123456789ab"; exit 0; fi
-if [[ "$1 $2" == "image inspect" ]]; then [[ -f "@STATE@/image" ]] || exit 1; print -r -- "$(<"@STATE@/label")"; exit 0; fi
-exit 1'
+# every call is logged; build, run and rmi answer by control file (build.rc, run.rc), and build outlasts a deadline with build.sleep
+print -r -- "$*" >> "@STATE@/docker.log"
+typeset rc=0
+case "$1" in
+    build) [[ -f "@STATE@/build.sleep" ]] && { zmodload zsh/zselect; zselect -t 600; }
+           [[ -f "@STATE@/build.rc" ]] && rc="$(<"@STATE@/build.rc")" ;;
+    run)   [[ -f "@STATE@/run.rc" ]] && rc="$(<"@STATE@/run.rc")" ;;
+    rmi)   rc=0 ;;
+    *)     rc=1 ;;
+esac
+exit ${rc}'
 chmod +x "${GT_DOCKER}/docker"
-source "${VDE_ROOT_DIR}/lib/vde-base-inputs" 2>/dev/null
-typeset BASE_HASH="$(vde_base_inputs_hash "${GT}")"
+git -C "${GT}" add -A && git -C "${GT}" commit -qm "base inputs"
+typeset GT_DEVELOP="$(git -C "${GT}" rev-parse HEAD)"
+git -C "${GT}" update-ref refs/remotes/origin/develop "${GT_DEVELOP}"
 
-# gt_base_run <tier> <label> [env...]: a gate-tree run with the stub docker; the image exists with that label (NONE: no image).
-# A well-behaved build leaves the tree's hash on the image (rebuild.sets), unless the caller removes it afterwards.
+# gt_base_run <tier> [env...]: a gate-tree run with the stub docker.
 gt_base_run() {
-    local tier="$1" label="$2"; shift 2
-    gt_reset; rm -f "${GSTATE}/rebuild.log" "${GSTATE}/rebuild.rc" "${GSTATE}/rebuild.sleep" "${GSTATE}/image" "${GSTATE}/label" "${GSTATE}/docker.broken"
-    print -r -- "${BASE_HASH}" > "${GSTATE}/rebuild.sets"
-    if [[ "${label}" != NONE ]]; then print -r -- "${label}" > "${GSTATE}/label"; : > "${GSTATE}/image"; fi
+    local tier="$1"; shift
+    gt_reset; rm -f "${GSTATE}/docker.log" "${GSTATE}/build.rc" "${GSTATE}/run.rc" "${GSTATE}/build.sleep"
     [[ -n "${GT_BASE_PRE:-}" ]] && eval "${GT_BASE_PRE}"
     GATE_OUT="$(cd "${GT}" && env "$@" PATH="${GT_DOCKER}:${GT_STUBS}:${PATH}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh "${tier}" 2>&1)"; GATE_RC=$?
 }
-gt_rebuild_calls() { [[ -f "${GSTATE}/rebuild.log" ]] && print -r -- "$(<"${GSTATE}/rebuild.log")"; return 0 }
+gt_docker_calls() { [[ -f "${GSTATE}/docker.log" ]] && print -r -- "$(<"${GSTATE}/docker.log")"; return 0 }
+# gt_base_changed: a commit on top of develop that changes a base input; gt_base_reset puts the fixture back on develop.
+gt_base_changed() { print -r -- "changed" >> "${GT}/scripts/s.zsh"; git -C "${GT}" commit -qam "change a base input"; }
+gt_base_reset() { git -C "${GT}" reset -q --hard "${GT_DEVELOP}"; git -C "${GT}" update-ref refs/remotes/origin/develop "${GT_DEVELOP}"; }
 
-test_start "vde-base inputs: the hash of the fixture tree exists (the checks below depend on it)"
-[[ "${BASE_HASH}" =~ '^[0-9a-f]{64}$' ]]; verdict "a sha256 for the fixture's base inputs" $? "got [${BASE_HASH}]"
+test_start "gate-tree full: a push that leaves the base inputs as develop has them builds nothing, whatever docker holds"
+gt_base_run full X=1
+[[ -z "$(gt_docker_calls)" && "${GATE_OUT}" != *"vde-base build"* && ${GATE_RC} -eq 0 ]]; verdict "no docker call and no extra step line" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
 
-test_start "gate-tree full: a base image built from other inputs is rebuilt from the tree, before the Proof of Life"
-gt_base_run full "not-this-hash" X=1
+test_start "gate-tree full: a push that changes a base input builds the base from the tree under a private tag and never names vde-base:latest"
+gt_base_changed
+gt_base_run full X=1
+typeset calls_changed="$(gt_docker_calls)"
 typeset pos_base="${GATE_OUT[(i)\[gate\] vde-base build finished]}" pos_pol="${GATE_OUT[(i)\[gate\] Proof of Life finished]}"
-[[ "$(gt_rebuild_calls)" == "--vm base" && ${GATE_RC} -eq 0 ]] && (( pos_base < pos_pol )); verdict "'--vm base' ran once, timed as its own step, before the Proof of Life" $? "calls [$(gt_rebuild_calls)] rc ${GATE_RC} base@${pos_base} pol@${pos_pol}: ${GATE_OUT[1,300]}"
+[[ ${GATE_RC} -eq 0 && "${calls_changed}" == *"build "*"-t vde-base:gate-"* && "${calls_changed}" == *"run --rm --network none "*"vde-base:gate-"* && "${calls_changed}" == *"rmi vde-base:gate-"* && "${calls_changed}" != *"vde-base:latest"* ]] && (( pos_base < pos_pol )); verdict "build, smoke run and tag removal on vde-base:gate-<tree>, before the Proof of Life, latest never named" $? "rc ${GATE_RC}; base@${pos_base} pol@${pos_pol}; calls [${calls_changed}]: ${GATE_OUT[1,300]}"
+typeset -a gate_tags=( ${(M)${=calls_changed}:#vde-base:gate-*} )
+[[ "${gate_tags[1]}" =~ '^vde-base:gate-[0-9a-f]{12}$' ]]; verdict "the private tag is vde-base:gate- and 12 hex digits of the tree" $? "tag [${gate_tags[1]}]"
 
-test_start "gate-tree full: a base image built before the label existed (empty label) is rebuilt"
-gt_base_run full "" X=1
-[[ "$(gt_rebuild_calls)" == "--vm base" && ${GATE_RC} -eq 0 ]]; verdict "an empty label differs from the tree's hash" $? "calls [$(gt_rebuild_calls)] rc ${GATE_RC}"
+test_start "gate-tree full: a build that fails fails the gate with status 7, removes its tag, and the Proof of Life does not run"
+GT_BASE_PRE='print -r -- 1 > "${GSTATE}/build.rc"' gt_base_run full X=1
+(( GATE_RC == 7 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"vde-base"*"Push blocked"* && "$(gt_docker_calls)" == *"rmi vde-base:gate-"* ]]; verdict "rc 7, behave did not run, the message names vde-base, the tag was removed" $? "rc ${GATE_RC}; steps [$(gt_steps)]; calls [$(gt_docker_calls)]: ${GATE_OUT[1,300]}"
 
-test_start "gate-tree full: a base image built from this tree's inputs is left alone"
-gt_base_run full "${BASE_HASH}" X=1
-[[ -z "$(gt_rebuild_calls)" && "${GATE_OUT}" != *"vde-base build"* && ${GATE_RC} -eq 0 ]]; verdict "no rebuild and no extra step line" $? "calls [$(gt_rebuild_calls)] rc ${GATE_RC}"
+test_start "gate-tree full: a smoke check that fails fails the gate with status 7 and the tag is removed"
+GT_BASE_PRE='print -r -- 1 > "${GSTATE}/run.rc"' gt_base_run full X=1
+(( GATE_RC == 7 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"smoke"* && "$(gt_docker_calls)" == *"rmi vde-base:gate-"* ]]; verdict "rc 7, the message names the smoke check, the tag was removed" $? "rc ${GATE_RC}; steps [$(gt_steps)]; calls [$(gt_docker_calls)]: ${GATE_OUT[1,300]}"
 
-test_start "gate-tree full: with no base image nothing is built here (vde init builds it, labelled)"
-gt_base_run full NONE X=1
-[[ -z "$(gt_rebuild_calls)" && ${GATE_RC} -eq 0 ]]; verdict "no rebuild" $? "calls [$(gt_rebuild_calls)] rc ${GATE_RC}"
-
-test_start "gate-tree full: a base build that fails fails the gate with status 7 and the Proof of Life does not run"
-GT_BASE_PRE='print -r -- 1 > "${GSTATE}/rebuild.rc"' gt_base_run full "not-this-hash" X=1
-(( GATE_RC == 7 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"vde-base"*"Push blocked"* ]]; verdict "rc 7, behave did not run, the message names vde-base" $? "rc ${GATE_RC}; steps [$(gt_steps)]: ${GATE_OUT[1,400]}"
-
-test_start "gate-tree full: a build that succeeds but leaves another label fails the gate (the build is verified, not trusted)"
-GT_BASE_PRE='rm -f "${GSTATE}/rebuild.sets"' gt_base_run full "not-this-hash" X=1
-(( GATE_RC == 7 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"label"* ]]; verdict "rc 7 and the message names the label" $? "rc ${GATE_RC}; steps [$(gt_steps)]: ${GATE_OUT[1,400]}"
-
-test_start "gate-tree full: a base build that outlasts its deadline fails the gate with status 7 (VDE_GATE_BASE_BUILD_SECONDS)"
+test_start "gate-tree full: a base build that outlasts its deadline fails the gate with status 7 (VDE_GATE_BASE_BUILD_SECONDS) and the tag is removed"
 typeset -F bt0=${EPOCHREALTIME}
-GT_BASE_PRE=': > "${GSTATE}/rebuild.sleep"' gt_base_run full "not-this-hash" VDE_GATE_BASE_BUILD_SECONDS=1
+GT_BASE_PRE=': > "${GSTATE}/build.sleep"' gt_base_run full VDE_GATE_BASE_BUILD_SECONDS=1
 typeset -F bt1=${EPOCHREALTIME}
-(( GATE_RC == 7 && bt1 - bt0 < 30 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"did not finish"* ]]; verdict "rc 7 within 30 s, the message says it did not finish" $? "rc ${GATE_RC} in $(( bt1 - bt0 ))s: ${GATE_OUT[1,300]}"
+(( GATE_RC == 7 && bt1 - bt0 < 30 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"did not finish"* && "$(gt_docker_calls)" == *"rmi vde-base:gate-"* ]]; verdict "rc 7 within 30 s, the message says it did not finish, the tag was removed" $? "rc ${GATE_RC} in $(( bt1 - bt0 ))s: ${GATE_OUT[1,300]}"
+gt_base_reset
 
-test_start "gate-tree full: inputs that cannot be hashed fail the gate (an unverifiable base is not a current one)"
-mv "${GT}/scripts/s.zsh" "${GT}/scripts/s.zsh.away"
-gt_base_run full "${BASE_HASH}" X=1
-mv "${GT}/scripts/s.zsh.away" "${GT}/scripts/s.zsh"
-(( GATE_RC == 7 )) && [[ -z "$(gt_rebuild_calls)" && "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"cannot"* ]]; verdict "rc 7, nothing built, behave did not run" $? "rc ${GATE_RC}; calls [$(gt_rebuild_calls)]; steps [$(gt_steps)]: ${GATE_OUT[1,300]}"
+test_start "gate-tree full: inputs the gate cannot list exactly (here a URL ADD) count as changed even when develop has the same files"
+print -r -- 'ADD https://example.com/x.tar /x.tar' >> "${GT}/configs/docker/vde-base.Dockerfile"
+git -C "${GT}" commit -qam "an unlistable source"; GT_DEVELOP="$(git -C "${GT}" rev-parse HEAD)"; git -C "${GT}" update-ref refs/remotes/origin/develop "${GT_DEVELOP}"
+gt_base_run full X=1
+[[ "$(gt_docker_calls)" == *"build "* && ${GATE_RC} -eq 0 ]]; verdict "the base is built although git shows no difference" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
+git -C "${GT}" reset -q --hard HEAD~1; GT_DEVELOP="$(git -C "${GT}" rev-parse HEAD)"; gt_base_reset
 
-test_start "gate-tree full: a docker that cannot answer fails the gate, and is not mistaken for 'no image'"
-GT_BASE_PRE=': > "${GSTATE}/docker.broken"' gt_base_run full "${BASE_HASH}" X=1
-(( GATE_RC == 7 )) && [[ -z "$(gt_rebuild_calls)" && "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"cannot"* ]]; verdict "rc 7, nothing built, behave did not run" $? "rc ${GATE_RC}; calls [$(gt_rebuild_calls)]; steps [$(gt_steps)]: ${GATE_OUT[1,300]}"
+test_start "gate-tree full: with no origin/develop to compare with the gate cannot tell, so it builds"
+git -C "${GT}" update-ref -d refs/remotes/origin/develop
+gt_base_run full X=1
+[[ "$(gt_docker_calls)" == *"build "* && ${GATE_RC} -eq 0 ]]; verdict "the base is built" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
+gt_base_reset
 
-test_start "gate-tree full: a tree with no base Dockerfile builds no base image, so there is nothing to compare (not an error)"
+test_start "gate-tree full: a tree with no base Dockerfile builds no base image"
 mv "${GT}/configs/docker/vde-base.Dockerfile" "${GT}/configs/docker/vde-base.Dockerfile.away"
-gt_base_run full "not-this-hash" X=1
+gt_base_run full X=1
 mv "${GT}/configs/docker/vde-base.Dockerfile.away" "${GT}/configs/docker/vde-base.Dockerfile"
-[[ ${GATE_RC} -eq 0 && -z "$(gt_rebuild_calls)" && "${GATE_OUT}" != *"cannot be verified"* ]]; verdict "rc 0, nothing built, no verification error" $? "rc ${GATE_RC}; calls [$(gt_rebuild_calls)]: ${GATE_OUT[1,300]}"
+[[ ${GATE_RC} -eq 0 && -z "$(gt_docker_calls)" ]]; verdict "rc 0, no docker call" $? "rc ${GATE_RC}; calls [$(gt_docker_calls)]"
 
-test_start "gate-tree fast: the fast tier never builds the base image"
-gt_base_run fast "not-this-hash" X=1
-[[ -z "$(gt_rebuild_calls)" ]]; verdict "no rebuild in the fast tier" $? "calls [$(gt_rebuild_calls)]"
+test_start "gate-tree fast: the fast tier never builds the base image, changed or not"
+gt_base_changed
+gt_base_run fast X=1
+[[ -z "$(gt_docker_calls)" ]]; verdict "no docker call in the fast tier" $? "calls [$(gt_docker_calls)]"
+gt_base_reset
+
 # --- D: the hook refreshes the remote-tracking refs before it decides what the remote holds (issue #914) ----------------
 # fx_commit <dir> <subject> <file>: a commit that adds its own file, so two branches merge without a conflict.
 fx_commit() {
