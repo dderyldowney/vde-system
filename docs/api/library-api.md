@@ -305,6 +305,11 @@ source "${VDE_ROOT_DIR}/lib/vm-common"
 
 ---
 
+### vde-base-inputs (@shared-law) (Base Image Inputs)
+**Purpose**: The list of the files the `vde-base` image is built from (issue #918). The push gate compares it with `develop` through git, to decide whether a push changed the base image, and never touches the machine's `vde-base:latest`. The list is read from `configs/docker/vde-base.Dockerfile` itself: the Dockerfile and the sources of its `COPY` and `ADD` instructions, read as Docker reads them (continued over lines with a backslash, any letter case, the JSON form, flags; a `COPY --from=` source is skipped). A source that cannot be listed exactly (a URL, a pattern with `*`, `?` or `[`, a here-document) makes the function fail, so it can never be taken for an unchanged one.
+**Key Functions**:
+- `vde_base_input_paths [root]` - print the input paths relative to `root`, one per line, sorted; status 1 without the Dockerfile or with a source that cannot be listed (the reason on stderr)
+
 ### vde-build-cache (@armor) (Build-Cache Cleanup)
 **Purpose**: The one implementation of cleaning Docker's BuildKit build cache, shared by the automatic prune after `bin/vde-rebuild` and by `vde clean`. Depends only on the `docker` CLI (Signet #617).  
 **Key Functions**:

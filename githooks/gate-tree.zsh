@@ -91,6 +91,9 @@ typeset _GATE_CACHE_LIB="${0:A:h:h}/lib/vde-build-cache"
 typeset -i _GATE_CACHE_SECONDS=20
 [[ "${VDE_GATE_CACHE_READ_SECONDS:-}" == <-> ]] && (( 10#${VDE_GATE_CACHE_READ_SECONDS} > 0 )) && _GATE_CACHE_SECONDS=$(( 10#${VDE_GATE_CACHE_READ_SECONDS} ))
 [[ -r "${_GATE_CACHE_LIB}" ]] && command -v timeout >/dev/null 2>&1 && _GATE_HAS_CACHE_LIB=1
+# What vde-base is built from (issue #918): the gate builds the base from the tree when the image on this machine carries another hash.
+typeset _GATE_BASE_LIB="${0:A:h:h}/lib/vde-base-inputs"
+[[ -r "${_GATE_BASE_LIB}" ]] && source "${_GATE_BASE_LIB}"
 vde_test_env_enter || { echo "[ERROR] cannot create a scratch Projects base"; exit 4; }
 vde_gate_history_init
 
@@ -361,12 +364,82 @@ _gate_judge_budget() {
     return 0
 }
 
+# The base image check (issue #918). `bin/vde init` builds vde-base only when no image exists, and the Proof of Life builds only the
+# python target FROM it, so a push that changes the base image's inputs would be certified against an image built from older ones.
+# The machine's vde-base:latest is somebody's local deployment (a person may run develop or stable on it) and is never touched: the
+# question is asked of git, not of Docker, and the image is built under a private tag.
+#
+# _gate_base_changed: succeeds when the push may have changed the base image's inputs, which are listed from the base Dockerfile
+# itself (lib/vde-base-inputs), compared with develop (the merge base with origin/develop). It also succeeds when it cannot tell: no
+# origin/develop, a source that cannot be listed exactly, a library that is missing or does not load (the list cannot be made), a git
+# that fails. It fails (nothing to do) for a push that left the inputs as develop has them and for a tree with no base Dockerfile.
+_gate_base_changed() {
+    typeset _listed _base _rc
+    typeset -a _paths
+    [[ -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" ]] || return 1
+    _listed="$(vde_base_input_paths "${VDE_ROOT_DIR}" 2>/dev/null)" || return 0
+    _paths=( ${(f)_listed} )
+    (( ${#_paths} )) || return 0
+    _base="$(git merge-base HEAD origin/develop 2>/dev/null)" || return 0
+    [[ -n "${_base}" ]] || return 0
+    git diff --quiet "${_base}" HEAD -- "${_paths[@]}" 2>/dev/null
+    _rc=$?
+    (( _rc == 0 )) && return 1
+    return 0
+}
+
+# _gate_base_seconds: the deadline of the base build: VDE_GATE_BASE_BUILD_SECONDS when it is a whole number of 1 or more, else 900
+# (timeout reads 0 as no deadline, which would let a stalled network fetch in the Dockerfile hang the push).
+_gate_base_seconds() {
+    typeset _v="${VDE_GATE_BASE_BUILD_SECONDS:-900}"
+    if [[ "${_v}" == <1-> ]]; then print -r -- "${_v}"; else print -r -- 900; fi
+}
+
+# What a working base image has, from configs/docker/vde-base.Dockerfile: the user devuser (uid 1000), the three scripts made
+# executable in /usr/local/bin, the ssh config at mode 600, and the MOTD line in /etc/zsh/zprofile.
+typeset -r _GATE_BASE_SMOKE='test "$(id -u devuser)" = 1000 && test -x /usr/local/bin/vde-entrypoint.zsh && test -x /usr/local/bin/vde-motd.zsh && test -x /usr/local/bin/vde-usb-map.zsh && test "$(stat -c %a /home/devuser/.ssh/config)" = 600 && grep -q vde-motd /etc/zsh/zprofile'
+
+# _gate_base_build_and_check <tag>: builds the base from this tree as <tag>, within the deadline, and runs the smoke check in a
+# throwaway container with no network. Status 7 for a build that fails or runs out of time and for a check that fails.
+_gate_base_build_and_check() {
+    typeset _tag="$1" _brc=0
+    # A build that cannot be bounded can hold the push for ever (a stalled fetch in the Dockerfile): without timeout it is not run.
+    command -v timeout >/dev/null 2>&1 || { echo -e "${RED}[ERROR] The vde-base build cannot be bounded: there is no timeout command. Push blocked.${RESET}"; return 7; }
+    timeout -k 30 "$(_gate_base_seconds)" docker build -t "${_tag}" -f "${VDE_ROOT_DIR}/configs/docker/vde-base.Dockerfile" "${VDE_ROOT_DIR}" || _brc=$?
+    if (( _brc == 124 || _brc == 137 )); then
+        echo -e "${RED}[ERROR] The vde-base build did not finish within $(_gate_base_seconds)s (VDE_GATE_BASE_BUILD_SECONDS). Push blocked.${RESET}"
+        return 7
+    elif (( _brc != 0 )); then
+        echo -e "${RED}[ERROR] vde-base could not be built from this tree (exit ${_brc}). Push blocked.${RESET}"
+        return 7
+    fi
+    if ! docker run --rm --network none --entrypoint zsh "${_tag}" -c "${_GATE_BASE_SMOKE}"; then
+        echo -e "${RED}[ERROR] The vde-base image built from this tree failed its smoke check (user, scripts, ssh config, MOTD). Push blocked.${RESET}"
+        return 7
+    fi
+    return 0
+}
+
+# _gate_base_check: the step. The tag is vde-base:gate-<12 digits of the tree>, private to this tree; it is removed on every path.
+_gate_base_check() {
+    typeset _tag _rc=0
+    _tag="vde-base:gate-$(git rev-parse --short=12 'HEAD^{tree}' 2>/dev/null)"
+    echo "[${_SENTINEL}] The base image's inputs differ from develop's (or cannot be compared): building ${_tag} from this tree and checking it. vde-base:latest, the image a local VDE uses, is not touched."
+    _gate_base_build_and_check "${_tag}" || _rc=$?
+    docker rmi "${_tag}" >/dev/null 2>&1 || :
+    return ${_rc}
+}
+
 # main: the steps of the chosen tier, stopping at the first failure. Returns that step's exit code.
 main() {
     _gate_load_budget || return $?
     _gate_timed "Sovereign Audit" _gate_audit || return $?
     if [[ "${_TIER}" == full ]]; then
         _gate_timed "Sovereign suite" _gate_full_suite || return $?
+        # The base image, when it was built from other inputs (rare): its own timed step, so it never lengthens the Proof of Life's.
+        if _gate_base_changed; then
+            _gate_timed "vde-base build" _gate_base_check || return $?
+        fi
         # The cache readings sit around the Proof of Life, outside its timed step, so the reading never lengthens the time it explains.
         typeset -i _pol_rc=0
         _gate_cache_note before

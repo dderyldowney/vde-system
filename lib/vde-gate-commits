@@ -124,6 +124,7 @@ vde_gate_step_name() {
     case "$1" in
         1) print -r -- "the Sovereign Audit" ;;
         3) print -r -- "the Sovereign suite" ;;
+        7) print -r -- "the vde-base build" ;;
         2) print -r -- "the Proof of Life" ;;
         5) print -r -- "the Gospel Audit" ;;
         4) print -r -- "the gate could not run" ;;

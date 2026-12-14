@@ -1,0 +1,12 @@
+# Mutants for lib/vde-base-inputs (the list of the files the base image is built from) and its test (tests/unit/vde-base-inputs.test.zsh; issue #918). Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+BI-DOCKERFILE-NOT-AN-INPUT	lib/vde-base-inputs	found=( "${_VDE_BASE_DOCKERFILE}" )	found=()	tests/unit/vde-base-inputs.test.zsh
+BI-COPY-SOURCES-JOINED	lib/vde-base-inputs	print -rl -- "${(@)srcs}"	print -rl -- "${srcs}"	tests/unit/vde-base-inputs.test.zsh
+BI-FROM-SOURCE-KEPT	lib/vde-base-inputs	[[ "${rest}" == --from=* ]] && return 0	:	tests/unit/vde-base-inputs.test.zsh
+BI-FLAGS-KEPT	lib/vde-base-inputs	while [[ "${rest}" == --* ]]; do	while false; do	tests/unit/vde-base-inputs.test.zsh
+BI-URL-SOURCE-ACCEPTED	lib/vde-base-inputs	if [[ "${w}" == *://* || "${w}" == git@* ]]; then	if false; then	tests/unit/vde-base-inputs.test.zsh
+BI-PATTERN-SOURCE-ACCEPTED	lib/vde-base-inputs	if [[ "${w}" == *[\*\?\[]* ]]; then	if false; then	tests/unit/vde-base-inputs.test.zsh
+BI-HEREDOC-ACCEPTED	lib/vde-base-inputs	if [[ "${rest}" == *'<<'* ]]; then	if false; then	tests/unit/vde-base-inputs.test.zsh
+BI-LOWERCASE-INSTRUCTION-MISSED	lib/vde-base-inputs	kw="${(L)match[1]}"; rest="${match[2]}"	kw="${match[1]}"; rest="${match[2]}"	tests/unit/vde-base-inputs.test.zsh
+BI-CONTINUATION-NOT-JOINED	lib/vde-base-inputs	logical+="${line%\\} "	logical+=""	tests/unit/vde-base-inputs.test.zsh
+BI-JSON-FORM-NOT-PARSED	lib/vde-base-inputs	if [[ "${rest}" == \[* ]]; then	if false; then	tests/unit/vde-base-inputs.test.zsh

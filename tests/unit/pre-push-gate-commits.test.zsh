@@ -1279,6 +1279,118 @@ test_start "gate-tree fast: the fast tier does not run the Proof of Life, so no 
 gt_reset; rm -f "${GSTATE}/cap.log"
 gt_run fast
 [[ ! -f "${GSTATE}/cap.log" ]]; verdict "no behave run, no cap log" $? "cap log: [$(<"${GSTATE}/cap.log" 2>/dev/null)]"
+# --- F: the gate builds a changed base image from the tree, under a private tag (issue #918) -------------------------------------------
+# `vde init` builds vde-base only when no image exists and the Proof of Life builds only the python target FROM it, so a push that
+# changes the base image's inputs would be certified against an image built from older ones. The machine's vde-base:latest is
+# somebody's local deployment (a person may run develop or stable on it) and is never touched. The gate asks git, not Docker, whether
+# the push changed the inputs compared with develop (the merge base with origin/develop); when it did, or cannot tell, it builds the
+# base from the tree as vde-base:gate-<tree>, runs a smoke check on that image and removes the tag. A build or a check that fails or
+# runs out of time fails the gate with status 7.
+typeset GT_DOCKER="${GT_BASE}/docker-stubs"
+mkdir -p "${GT_DOCKER}" "${GT}/configs/docker" "${GT}/scripts"
+cp "${VDE_ROOT_DIR}/lib/vde-base-inputs" "${GT}/lib/" 2>/dev/null
+print -rl -- 'FROM scratch' 'COPY scripts/s.zsh /s.zsh' > "${GT}/configs/docker/vde-base.Dockerfile"
+print -r -- "base input" > "${GT}/scripts/s.zsh"
+put_stub "${GT_DOCKER}/docker" '#!/usr/bin/env zsh
+typeset _ZSH_PURE=${(%):-%x}
+# every call is logged; build, run and rmi answer by control file (build.rc, run.rc), and build outlasts a deadline with build.sleep
+print -r -- "$*" >> "@STATE@/docker.log"
+typeset rc=0
+case "$1" in
+    build) [[ -f "@STATE@/build.sleep" ]] && { zmodload zsh/zselect; zselect -t 600; }
+           [[ -f "@STATE@/build.rc" ]] && rc="$(<"@STATE@/build.rc")" ;;
+    run)   [[ -f "@STATE@/run.rc" ]] && rc="$(<"@STATE@/run.rc")" ;;
+    rmi)   rc=0 ;;
+    *)     rc=1 ;;
+esac
+exit ${rc}'
+chmod +x "${GT_DOCKER}/docker"
+git -C "${GT}" add -A && git -C "${GT}" commit -qm "base inputs"
+typeset GT_DEVELOP="$(git -C "${GT}" rev-parse HEAD)"
+git -C "${GT}" update-ref refs/remotes/origin/develop "${GT_DEVELOP}"
+
+# gt_base_run <tier> [env...]: a gate-tree run with the stub docker.
+gt_base_run() {
+    local tier="$1"; shift
+    gt_reset; rm -f "${GSTATE}/docker.log" "${GSTATE}/build.rc" "${GSTATE}/run.rc" "${GSTATE}/build.sleep"
+    [[ -n "${GT_BASE_PRE:-}" ]] && eval "${GT_BASE_PRE}"
+    GATE_OUT="$(cd "${GT}" && env "$@" PATH="${GT_DOCKER}:${GT_STUBS}:${PATH}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh "${tier}" 2>&1)"; GATE_RC=$?
+}
+gt_docker_calls() { [[ -f "${GSTATE}/docker.log" ]] && print -r -- "$(<"${GSTATE}/docker.log")"; return 0 }
+# gt_base_changed: a commit on top of develop that changes a base input; gt_base_reset puts the fixture back on develop.
+gt_base_changed() { print -r -- "changed" >> "${GT}/scripts/s.zsh"; git -C "${GT}" commit -qam "change a base input"; }
+gt_base_reset() { git -C "${GT}" reset -q --hard "${GT_DEVELOP}"; git -C "${GT}" update-ref refs/remotes/origin/develop "${GT_DEVELOP}"; }
+
+test_start "gate-tree full: a push that leaves the base inputs as develop has them builds nothing, whatever docker holds"
+gt_base_run full X=1
+[[ -z "$(gt_docker_calls)" && "${GATE_OUT}" != *"vde-base build"* && ${GATE_RC} -eq 0 ]]; verdict "no docker call and no extra step line" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
+
+test_start "gate-tree full: a push that changes a base input builds the base from the tree under a private tag and never names vde-base:latest"
+gt_base_changed
+gt_base_run full X=1
+typeset calls_changed="$(gt_docker_calls)"
+typeset pos_base="${GATE_OUT[(i)\[gate\] vde-base build finished]}" pos_pol="${GATE_OUT[(i)\[gate\] Proof of Life finished]}"
+[[ ${GATE_RC} -eq 0 && "${calls_changed}" == *"build "*"-t vde-base:gate-"* && "${calls_changed}" == *"run --rm --network none "*"vde-base:gate-"* && "${calls_changed}" == *"rmi vde-base:gate-"* && "${calls_changed}" != *"vde-base:latest"* ]] && (( pos_base < pos_pol )); verdict "build, smoke run and tag removal on vde-base:gate-<tree>, before the Proof of Life, latest never named" $? "rc ${GATE_RC}; base@${pos_base} pol@${pos_pol}; calls [${calls_changed}]: ${GATE_OUT[1,300]}"
+typeset -a gate_tags=( ${(M)${=calls_changed}:#vde-base:gate-*} )
+[[ "${gate_tags[1]}" =~ '^vde-base:gate-[0-9a-f]{12}$' ]]; verdict "the private tag is vde-base:gate- and 12 hex digits of the tree" $? "tag [${gate_tags[1]}]"
+
+test_start "gate-tree full: a build that fails fails the gate with status 7, removes its tag, and the Proof of Life does not run"
+GT_BASE_PRE='print -r -- 1 > "${GSTATE}/build.rc"' gt_base_run full X=1
+(( GATE_RC == 7 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"vde-base"*"Push blocked"* && "$(gt_docker_calls)" == *"rmi vde-base:gate-"* ]]; verdict "rc 7, behave did not run, the message names vde-base, the tag was removed" $? "rc ${GATE_RC}; steps [$(gt_steps)]; calls [$(gt_docker_calls)]: ${GATE_OUT[1,300]}"
+
+test_start "gate-tree full: a smoke check that fails fails the gate with status 7 and the tag is removed"
+GT_BASE_PRE='print -r -- 1 > "${GSTATE}/run.rc"' gt_base_run full X=1
+(( GATE_RC == 7 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"smoke"* && "$(gt_docker_calls)" == *"rmi vde-base:gate-"* ]]; verdict "rc 7, the message names the smoke check, the tag was removed" $? "rc ${GATE_RC}; steps [$(gt_steps)]; calls [$(gt_docker_calls)]: ${GATE_OUT[1,300]}"
+
+test_start "gate-tree full: a base build that outlasts its deadline fails the gate with status 7 (VDE_GATE_BASE_BUILD_SECONDS) and the tag is removed"
+typeset -F bt0=${EPOCHREALTIME}
+GT_BASE_PRE=': > "${GSTATE}/build.sleep"' gt_base_run full VDE_GATE_BASE_BUILD_SECONDS=1
+typeset -F bt1=${EPOCHREALTIME}
+(( GATE_RC == 7 && bt1 - bt0 < 30 )) && [[ "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"did not finish"* && "$(gt_docker_calls)" == *"rmi vde-base:gate-"* ]]; verdict "rc 7 within 30 s, the message says it did not finish, the tag was removed" $? "rc ${GATE_RC} in $(( bt1 - bt0 ))s: ${GATE_OUT[1,300]}"
+gt_base_reset
+
+test_start "gate-tree full: inputs the gate cannot list exactly (here a URL ADD) count as changed even when develop has the same files"
+print -r -- 'ADD https://example.com/x.tar /x.tar' >> "${GT}/configs/docker/vde-base.Dockerfile"
+git -C "${GT}" commit -qam "an unlistable source"; GT_DEVELOP="$(git -C "${GT}" rev-parse HEAD)"; git -C "${GT}" update-ref refs/remotes/origin/develop "${GT_DEVELOP}"
+gt_base_run full X=1
+[[ "$(gt_docker_calls)" == *"build "* && ${GATE_RC} -eq 0 ]]; verdict "the base is built although git shows no difference" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
+git -C "${GT}" reset -q --hard HEAD~1; GT_DEVELOP="$(git -C "${GT}" rev-parse HEAD)"; gt_base_reset
+
+test_start "gate-tree full: with no origin/develop to compare with the gate cannot tell, so it builds"
+git -C "${GT}" update-ref -d refs/remotes/origin/develop
+gt_base_run full X=1
+[[ "$(gt_docker_calls)" == *"build "* && ${GATE_RC} -eq 0 ]]; verdict "the base is built" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
+gt_base_reset
+
+test_start "gate-tree full: a tree that has a base Dockerfile but no input library cannot compare, so it builds"
+mv "${GT}/lib/vde-base-inputs" "${GT}/lib/vde-base-inputs.away"
+gt_base_run full X=1
+mv "${GT}/lib/vde-base-inputs.away" "${GT}/lib/vde-base-inputs"
+[[ "$(gt_docker_calls)" == *"build "* && ${GATE_RC} -eq 0 ]]; verdict "the base is built although git shows no difference" $? "calls [$(gt_docker_calls)] rc ${GATE_RC}"
+
+test_start "gate-tree full: without a timeout command the base build cannot be bounded, so the gate fails with status 7 and builds nothing"
+typeset NOTIMEOUT="${GT_BASE}/no-timeout-path" nt_f
+mkdir -p "${NOTIMEOUT}"
+for nt_f in /usr/bin/*(N) /bin/*(N); do [[ "${nt_f:t}" == timeout ]] || ln -sf "${nt_f}" "${NOTIMEOUT}/${nt_f:t}"; done
+gt_base_changed
+gt_reset; rm -f "${GSTATE}/docker.log"
+GATE_OUT="$(cd "${GT}" && env X=1 PATH="${GT_DOCKER}:${GT_STUBS}:${NOTIMEOUT}" HOME="${GT_BASE}/callerhome" zsh githooks/gate-tree.zsh full 2>&1)"; GATE_RC=$?
+(( GATE_RC == 7 )) && [[ "$(gt_docker_calls)" != *"build "* && "$(gt_steps)" != *behave* && "${GATE_OUT}" == *"cannot be bounded"* && "${GATE_OUT}" != *"command not found"* ]]; verdict "rc 7, no build, behave did not run, the gate's own message (not the shell's)" $? "rc ${GATE_RC}; calls [$(gt_docker_calls)]: ${GATE_OUT[1,300]}"
+gt_base_reset
+rm -rf -- "${NOTIMEOUT}"
+
+test_start "gate-tree full: a tree with no base Dockerfile builds no base image"
+mv "${GT}/configs/docker/vde-base.Dockerfile" "${GT}/configs/docker/vde-base.Dockerfile.away"
+gt_base_run full X=1
+mv "${GT}/configs/docker/vde-base.Dockerfile.away" "${GT}/configs/docker/vde-base.Dockerfile"
+[[ ${GATE_RC} -eq 0 && -z "$(gt_docker_calls)" ]]; verdict "rc 0, no docker call" $? "rc ${GATE_RC}; calls [$(gt_docker_calls)]"
+
+test_start "gate-tree fast: the fast tier never builds the base image, changed or not"
+gt_base_changed
+gt_base_run fast X=1
+[[ -z "$(gt_docker_calls)" ]]; verdict "no docker call in the fast tier" $? "calls [$(gt_docker_calls)]"
+gt_base_reset
+
 # --- D: the hook refreshes the remote-tracking refs before it decides what the remote holds (issue #914) ----------------
 # fx_commit <dir> <subject> <file>: a commit that adds its own file, so two branches merge without a conflict.
 fx_commit() {
