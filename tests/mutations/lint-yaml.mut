@@ -27,3 +27,5 @@ LY-IGNORED-FILES-JUDGED	bin/vde-lint-yaml.zsh	--cached --others --exclude-standa
 LY-NEW-FILES-SKIPPED	bin/vde-lint-yaml.zsh	--cached --others --exclude-standard)}" )	--cached)}" )	tests/unit/lint-yaml.test.zsh
 LY-ACTION-YAMLLINT-IN-USER-SITE	.github/actions/lint-tools/action.yml	python3 -m venv "${RUNNER_TEMP}/lint-venv"	mkdir -p "${RUNNER_TEMP}/lint-venv"	tests/unit/lint-yaml.test.zsh
 LY-ACTION-VENV-NOT-ON-PATH	.github/actions/lint-tools/action.yml	print -r -- "${RUNNER_TEMP}/lint-venv/bin" >> "${GITHUB_PATH}"	print -r -- "${RUNNER_TEMP}/lint-venv/bin" >> /dev/null	tests/unit/lint-yaml.test.zsh
+LY-CI-MUTATION-LEG-TOOLS-NOT-INSTALLED	.github/workflows/vde-ci.yml	uses: ./.github/actions/lint-tools # the mutation leg runs the suite	uses: ./.github/actions/lint-tool # the mutation leg runs the suite	tests/unit/lint-yaml.test.zsh
+LY-CI-MUTATION-LEG-CONDITION-WRONG	.github/workflows/vde-ci.yml	if: matrix.catalogue == 'lint-yaml'	if: matrix.catalogue == 'lint-yam'	tests/unit/lint-yaml.test.zsh

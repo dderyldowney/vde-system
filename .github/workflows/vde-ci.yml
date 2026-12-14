@@ -387,6 +387,13 @@ jobs:
         shell: zsh {0}
         run: bin/vde-enforce-uap.zsh
 
+      # The lint-yaml catalogue runs tests/unit/lint-yaml.test.zsh, which runs the real tools and fails closed without them
+      # (Refs #782). No other catalogue needs them.
+      - name: Set up workflow and YAML lint tools (lint-yaml catalogue only)
+        if: matrix.catalogue == 'lint-yaml'
+        uses: ./.github/actions/lint-tools # the mutation leg runs the suite
+        timeout-minutes: 10
+
       - name: Mutation checks
         shell: zsh {0}
         env:

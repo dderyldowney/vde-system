@@ -163,10 +163,15 @@ else test_fail "T13a" "no 'run: bin/vde-lint-yaml.zsh' step in ${CI:t}"; fi
 test_start "T13b: no yamllint or actionlint call in vde-ci.yml ends in || true"
 if grep -nE '(yamllint|actionlint).*\|\|[[:space:]]*true' "${CI}" >/dev/null; then test_fail "T13b" "$(grep -nE '(yamllint|actionlint).*\|\|[[:space:]]*true' "${CI}" | head -1)"
 else test_pass "T13b: no yamllint or actionlint call in vde-ci.yml ends in || true"; fi
-test_start "T13c: the lint job and the Sovereign Tests job both install the tools through the shared action"
+# Three jobs run the real tools: the lint job (the check), the Sovereign Tests job (this suite) and the lint-yaml mutation leg (this
+# suite again, on mutated copies). CI run 49212542592 showed the mutation leg failing for want of the tools.
+test_start "T13c: the lint job, the Sovereign Tests job and the lint-yaml mutation leg install the tools through the shared action"
 typeset -i uses_n=$(grep -cE '^[[:space:]]+uses: \./\.github/actions/lint-tools([[:space:]]+#.*)?$' "${CI}")
-if (( uses_n == 2 )); then test_pass "T13c: the lint job and the Sovereign Tests job both install the tools through the shared action"
-else test_fail "T13c" "the shared action is used ${uses_n} time(s), wanted 2"; fi
+if (( uses_n == 3 )); then test_pass "T13c: the lint job, the Sovereign Tests job and the lint-yaml mutation leg install the tools through the shared action"
+else test_fail "T13c" "the shared action is used ${uses_n} time(s), wanted 3"; fi
+test_start "T13d: the mutation job installs the tools only for the lint-yaml catalogue"
+if grep -qE "^[[:space:]]+if: matrix\.catalogue == 'lint-yaml'[[:space:]]*$" "${CI}"; then test_pass "T13d: the mutation job installs the tools only for the lint-yaml catalogue"
+else test_fail "T13d" "no \"if: matrix.catalogue == 'lint-yaml'\" line in ${CI:t}"; fi
 
 # T14: the shared action pins the tool versions: a floating version would change what the check judges
 test_start "T14a: actionlint is installed at a pinned version, never latest"
