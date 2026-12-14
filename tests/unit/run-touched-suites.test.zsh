@@ -29,6 +29,9 @@ source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 #   R13 a suite that ignores the termination signal is killed after the kill-after time, and the run ends.
 #   R14 a renamed file counts under its old path too (a suite that names only the old path is found).
 #   R15 a hang-up signal removes the scratch root before the tool exits.
+#   R16 a suite whose text holds the file's directory and a glob that matches the file name is listed (R17 a glob that does not match,
+#       R18 a glob in another directory, R19 a glob over a subdirectory level, R20 an extension glob and R21 a directory name with
+#       regular-expression characters are judged the same way; R22 a glob search that fails fails the tool with exit 2).
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TEMPLATE_DIR
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
@@ -215,8 +218,10 @@ main() {
     chmod 000 "${R10b}/tests/unit/c.test.zsh"
     run_tool "${R10b}" --base HEAD
     chmod 644 "${R10b}/tests/unit/c.test.zsh"
-    if (( rc10a == 2 )) && [[ "${out10a}" != *"no changed files"* ]] && (( RC == 2 )); then
-        test_pass "R10 a corrupt index and an unreadable suite both give rc 2"
+    # the unreadable suite must be reported by the search for the file's own name, with the file named (the glob search that follows
+    # has a check of its own, R22; if that one alone fired, removing this one would go unnoticed)
+    if (( rc10a == 2 )) && [[ "${out10a}" != *"no changed files"* ]] && (( RC == 2 )) && [[ "${OUT}" == *"cannot search the unit suites for lib/alpha"* ]]; then
+        test_pass "R10 a corrupt index and an unreadable suite both give rc 2, the second naming lib/alpha"
     else
         test_fail "R10 discovery failure" "corrupt index: rc ${rc10a}: ${out10a}; unreadable suite: rc ${RC}: ${OUT}"
     fi
@@ -298,6 +303,102 @@ main() {
         [[ "${root15}" == ${~RUNROOT} ]] && rm -rf -- "${root15}"
     fi
 
+
+    # R16 to R20: a suite that reaches a file through a glob (found 2026-12-14: tests/unit/ci-apt-install.test.zsh loops over
+    # .github/workflows/*.yml, so a change to vde-ci.yml did not list it and the push gate was the first to fail).
+    # add_glob_suite REPO TEXT: a stub suite whose text holds TEXT, committed, so only the file the case then adds is changed
+    add_glob_suite() {
+        print -l -- '#!/usr/bin/env zsh' "# ${2}" 'exit 0' > "${1}/tests/unit/glob.test.zsh"
+        "${GIT[@]}" -C "${1}" add -A && "${GIT[@]}" -C "${1}" commit -q -m glob-suite
+    }
+
+    test_start "R16 a suite whose text holds the file's directory and a glob that matches the file name is listed"
+    R16="${SCRATCH}/r16"; new_repo r16
+    add_glob_suite "${R16}" 'loops over "${ROOT}"/lib/z*(N)'
+    print -r -- fresh > "${R16}/lib/zeta"
+    run_tool "${R16}" --base HEAD
+    if (( RC == 0 )) && lines_are tests/unit/glob.test.zsh; then
+        test_pass "R16 the new lib/zeta finds exactly glob.test.zsh through lib/z*"
+    else
+        test_fail "R16 glob match" "rc ${RC}: ${OUT}"
+    fi
+
+    test_start "R17 a glob in the right directory that does not match the file name does not list the suite"
+    R17="${SCRATCH}/r17"; new_repo r17
+    add_glob_suite "${R17}" 'loops over lib/q*'
+    print -r -- fresh > "${R17}/lib/zeta"
+    run_tool "${R17}" --base HEAD
+    if (( RC == 0 )) && [[ "${OUT}" == *"no unit suite names a changed file"* ]]; then
+        test_pass "R17 lib/q* does not name lib/zeta"
+    else
+        test_fail "R17 glob without a match" "rc ${RC}: ${OUT}"
+    fi
+
+    test_start "R18 a glob in another directory does not list the suite"
+    R18="${SCRATCH}/r18"; new_repo r18
+    add_glob_suite "${R18}" 'loops over other/z*'
+    print -r -- fresh > "${R18}/lib/zeta"
+    run_tool "${R18}" --base HEAD
+    if (( RC == 0 )) && [[ "${OUT}" == *"no unit suite names a changed file"* ]]; then
+        test_pass "R18 other/z* does not name lib/zeta"
+    else
+        test_fail "R18 glob in another directory" "rc ${RC}: ${OUT}"
+    fi
+
+    test_start "R19 a glob over a subdirectory level (lib/*/zeta) does not list a file of lib itself"
+    R19="${SCRATCH}/r19"; new_repo r19
+    add_glob_suite "${R19}" 'loops over lib/*/zeta'
+    print -r -- fresh > "${R19}/lib/zeta"
+    run_tool "${R19}" --base HEAD
+    if (( RC == 0 )) && [[ "${OUT}" == *"no unit suite names a changed file"* ]]; then
+        test_pass "R19 lib/*/zeta does not name lib/zeta"
+    else
+        test_fail "R19 glob over a subdirectory" "rc ${RC}: ${OUT}"
+    fi
+
+    test_start "R22 a glob search that fails fails the tool with exit 2 and says so, never 'no unit suite names a changed file'"
+    R22="${SCRATCH}/r22"; new_repo r22
+    add_glob_suite "${R22}" 'loops over lib/z*(N)'
+    print -r -- fresh > "${R22}/lib/zeta"
+    # a grep that fails only for the glob search (its pattern holds the glob character class), so the file-name search before it passes
+    mkdir -p -- "${R22}-shim"
+    print -l -- "#!${commands[zsh]}" 'for a in "$@"; do [[ "$a" == *"[*?]"* ]] && exit 2; done' "exec ${commands[grep]} \"\$@\"" > "${R22}-shim/grep"
+    chmod +x "${R22}-shim/grep"
+    XENV=( PATH="${R22}-shim:${PATH}" )
+    run_tool "${R22}" --base HEAD
+    XENV=()
+    if (( RC == 2 )) && [[ "${OUT}" == *"cannot search the unit suites for a glob over lib"* && "${OUT}" != *"no unit suite names a changed file"* ]]; then
+        test_pass "R22 the failing glob search gives rc 2 and names the directory"
+    else
+        test_fail "R22 glob search failure" "rc ${RC}: ${OUT}"
+    fi
+
+    test_start "R21 a directory name with regular-expression characters is matched literally"
+    R21="${SCRATCH}/r21"; new_repo r21
+    add_glob_suite "${R21}" 'loops over d[1]+x/z*(N)'
+    mkdir -p -- "${R21}/d[1]+x"
+    print -r -- fresh > "${R21}/d[1]+x/zeta"
+    run_tool "${R21}" --base HEAD
+    if (( RC == 0 )) && lines_are tests/unit/glob.test.zsh; then
+        test_pass "R21 d[1]+x/zeta finds exactly glob.test.zsh through d[1]+x/z*"
+    else
+        test_fail "R21 directory with regex characters" "rc ${RC}: ${OUT}"
+    fi
+
+    test_start "R20 an extension glob lists the suite for a .cfg file and not for a .txt file"
+    R20="${SCRATCH}/r20"; new_repo r20
+    add_glob_suite "${R20}" 'loops over lib/*.cfg(N)'
+    print -r -- fresh > "${R20}/lib/one.cfg"
+    run_tool "${R20}" --base HEAD
+    typeset r20_cfg_rc=${RC} r20_cfg_out="${OUT}"
+    rm -f -- "${R20}/lib/one.cfg"
+    print -r -- fresh > "${R20}/lib/one.txt"
+    run_tool "${R20}" --base HEAD
+    if (( r20_cfg_rc == 0 )) && [[ "${r20_cfg_out//$'\n'/}" == "tests/unit/glob.test.zsh" ]] && (( RC == 0 )) && [[ "${OUT}" == *"no unit suite names a changed file"* ]]; then
+        test_pass "R20 lib/*.cfg names lib/one.cfg and not lib/one.txt"
+    else
+        test_fail "R20 extension glob" "cfg: rc ${r20_cfg_rc} ${r20_cfg_out}; txt: rc ${RC} ${OUT}"
+    fi
 }
 
 main "$@"

@@ -17,8 +17,12 @@ typeset _ZSH_PURE=${(%):-%x}
 #   --run       run each listed suite (zsh <suite>, no stdin) and print PASS or FAIL per suite, the first three FAIL lines
 #               of a failing one and a summary line.
 #
-# A file is matched to a suite when the suite's text holds the file's path as a fixed string (never a pattern). A changed
-# unit suite is listed itself. Without --run the tool only prints the suite paths, one per line.
+# A file is matched to a suite when the suite's text holds the file's path as a fixed string (never a pattern), or holds the
+# file's directory, a slash and a glob that matches the file name (a suite that loops over .github/workflows/*.yml names every
+# workflow; found 2026-12-14). The glob is read from letters, digits, . _ - * ? only, so a class [a-z], a brace list, a
+# recursive **/ and a glob built from a variable are not seen, and a glob followed by a slash is a directory level and does not
+# count. A file at the root of the repository has no directory to match, so only its name does. A changed unit suite is
+# listed itself. Without --run the tool only prints the suite paths, one per line.
 #
 # What each suite gets (with --run): one per-run scratch root /tmp/vde-XXXXXX (.gemini/RULES/scratch.md) that holds a
 # private TMPDIR and a HOME for every suite, from lib/vde-test-env, the library the test runner uses. A suite that exits 0
@@ -70,6 +74,17 @@ TRAPHUP() { _vrts_on_signal 129; }
 TRAPINT() { _vrts_on_signal 130; }
 TRAPTERM() { _vrts_on_signal 143; }
 
+_vrts_ere_escape() {  # _vrts_ere_escape TEXT: TEXT with every extended-regular-expression special character escaped
+    local out='' c
+    for c in "${(@s::)1}"; do
+        case "${c}" in
+            ['][\.^$*+?(){}|']) out+="\\${c}" ;;
+            *) out+="${c}" ;;
+        esac
+    done
+    print -rn -- "${out}"
+}
+
 _vrts_fail() {  # _vrts_fail MESSAGE: a tool error (exit 2)
     print -u2 -r -- "vde-run-touched-suites: $1"
     exit 2
@@ -102,7 +117,7 @@ main() {
     git rev-parse --verify -q "${base}^{commit}" >/dev/null || _vrts_fail "not a commit: ${base}"
 
     local -aU changed suites
-    local f s diffout lsout found
+    local f s diffout lsout found dir hit gtail
     diffout="$(git diff --name-only --no-renames -z "${base}")" || _vrts_fail "cannot list the files that differ from ${base}"
     lsout="$(git ls-files -z --others --exclude-standard)" || _vrts_fail "cannot list the untracked files"
     changed=( ${(0)diffout} ${(0)lsout} )
@@ -120,6 +135,17 @@ main() {
         grc=$?
         (( grc > 1 )) && _vrts_fail "cannot search the unit suites for ${f}"
         suites+=( ${(f)found} )
+        # a suite that reaches the file through a glob: "<dir>/<glob>" in its text, the glob matching the file name
+        dir="${f:h}"
+        [[ "${dir}" == . ]] && continue
+        found="$(grep -oHE -- "$(_vrts_ere_escape "${dir}")/[A-Za-z0-9_.*?-]*[*?][A-Za-z0-9_.*?-]*/?" "${allsuites[@]}" 2>/dev/null </dev/null)"
+        grc=$?
+        (( grc > 1 )) && _vrts_fail "cannot search the unit suites for a glob over ${dir}"
+        for hit in ${(f)found}; do
+            # a glob followed by a slash was read with that slash (the regex ends in /?), so it is a directory level and cannot match a name
+            gtail="${hit#*:"${dir}"/}"
+            [[ "${f:t}" == ${~gtail} ]] && suites+=( "${hit%%:*}" )
+        done
     done
     suites=( ${(o)suites:#} )
     if (( ! ${#suites} )); then
