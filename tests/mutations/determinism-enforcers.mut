@@ -1,0 +1,8 @@
+# Mutants for the pin that every determinism rule of the Testing Policy names its enforcer (#778 acceptance), judged by tests/unit/determinism-enforcers.test.zsh. Judged by the standalone suite tests/unit/determinism-enforcers.test.zsh. Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+DE-RULE-1-LOSES-ITS-ENFORCER	docs/development/testing.md	Enforced (#778) for the unit suites by `bin/vde-test-size.zsh` (the kind `sleep`)	Checked for the unit suites by `bin/vde-test-size.zsh` (the kind `sleep`)	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-3-LOSES-ITS-REVIEW-MARK	docs/development/testing.md	Helpers pin their own formatting. Review rule: the reviewer checks it	Helpers pin their own formatting. The reviewer checks it	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-7-LOSES-ITS-ENFORCER	docs/development/testing.md	Enforced for the unit suites by the runner's per-suite `TMPDIR` check	Checked for the unit suites by the runner's per-suite `TMPDIR` check	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-10-LOSES-ITS-REVIEW-MARK	docs/development/testing.md	Review rule: the reviewer checks it; no tool does, and some older suites	The reviewer checks it; no tool does, and some older suites	tests/unit/determinism-enforcers.test.zsh
+DE-REVIEWER-DROPS-THE-DETERMINISM-RULES	.gemini/SKILLS/reviewer.md	determinism rules, the timing budget	timing budget	tests/unit/determinism-enforcers.test.zsh
+DE-LAYER-ROW-FOR-REVIEW-RULES-REMOVED	docs/development/testing.md	| Determinism rules that no tool checks, so they are review rules	| Determinism rules that tools check, so they are not review rules	tests/unit/determinism-enforcers.test.zsh
