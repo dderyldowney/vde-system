@@ -152,6 +152,22 @@ main() {
             || test_fail "W19" "got [${lines}]"
     fi
 
+    test_start "W20 wiring_expect_wording moves the caller's counters (pass +1 on an exact match, fail +1 otherwise)"
+    if have_fn wiring_expect_wording "W20"; then
+        counters_after wiring_expect_wording "Z9" "l" "want" "want"
+        [[ "${REPLY}" == "1 0" ]] && test_pass "W20 an exact match adds one pass" || test_fail "W20 hit" "counters moved [${REPLY}]"
+        counters_after wiring_expect_wording "Z9" "l" "want" "other"
+        [[ "${REPLY}" == "0 1" ]] && test_pass "W20 a different wording adds one fail" || test_fail "W20 miss" "counters moved [${REPLY}]"
+    fi
+
+    test_start "W21 wiring_expect_changed moves the caller's counters only for a vacuous control"
+    if have_fn wiring_expect_changed "W21"; then
+        counters_after wiring_expect_changed "Z9" "l" "before" "after"
+        [[ "${REPLY}" == "0 0" ]] && test_pass "W21 a changed text moves no counter" || test_fail "W21 changed" "counters moved [${REPLY}]"
+        counters_after wiring_expect_changed "Z9" "l" "same" "same"
+        [[ "${REPLY}" == "0 1" ]] && test_pass "W21 a vacuous control adds one fail" || test_fail "W21 vacuous" "counters moved [${REPLY}]"
+    fi
+
     test_start "W11 wiring_expect_changed is silent and succeeds when the text changed"
     if have_fn wiring_expect_changed "W11"; then
         lines="$(wiring_expect_changed "Z9" "a label" "before" "after")"; rc=$?
