@@ -54,6 +54,10 @@ Every agent merges a pull request this way. These steps are for a pull request w
 - In a zsh test, a backtick inside double quotes runs a command and leaves an empty phrase, and `grep -F ''` matches everything: escape the backtick or use single quotes, and check that no phrase is empty.
 - Mutation catalogues: a survivor is a finding about the test. `FIND` is a unique single line. A stale mutant is re-aimed at the new line, never dropped. The judge suite must not require a file that git does not track. A guard line that no test can exercise (a hermeticity line, for example) has no mutant: say so in the pull request instead of faking one. A new catalogue is added to the CI matrix.
 
+## Waiting (binding)
+- Wait on CI, a push gate, a deploy or any other pending state with a background zsh script, never by running a status command turn after turn. The script polls (`gh pr checks N`, or the gate's log) with `zselect -t` (never `sleep`), exits when nothing is pending, and prints only the final counts, the checks that did not pass, and the pull request's `mergeable` and `mergeStateStatus`. Start it as a background command so the harness wakes the session when it exits: so the waiting costs no tokens.
+- Say once that the watcher is running, then stop. A check that fails ends the wait: report it, do not retry it silently.
+
 ## Gates and commits
 - To fix a mistake, amend a commit that is not pushed rather than add a repair commit, so no pushed commit fails the gate. Never commit on a branch while its push is in the gate.
 - The gate can refuse for a suite the touched tool did not name. Before every commit also run the audit (`bin/vde-enforce-uap.zsh`), the suites that name a sibling of the changed file, and, for a workflow change, `actionlint` (it lives in `~/go/bin`, which must be on `PATH`) and `bin/vde-lint-yaml.zsh`.

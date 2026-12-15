@@ -37,3 +37,7 @@ AR-MAIN-CONVERSION-LOST	.gemini/RULES/workflow.md	entry point in the same pull r
 AR-RECOMMENDATION-STANDARD-LOST	.gemini/STATE/handoff.md	When you recommend a tool or a practice, name the industry standard and where to read it	When you recommend a tool or a practice, name the tool	tests/unit/agent-rule-conflicts.test.zsh
 AR-CLEANUP-RULE-LOST	.gemini/STATE/handoff.md	Remove your own worktrees	Remove worktrees	tests/unit/agent-rule-conflicts.test.zsh
 AR-778-STAYS-OPEN	.gemini/STATE/handoff.md	#778 is closed (2026-12-15, #928)	#778 stays open	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-BY-POLLING-TURNS	.gemini/RULES/workflow.md	never by running a status command turn after turn	by running a status command each turn	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-RULE-LOST	.gemini/RULES/workflow.md	Wait on CI, a push gate	Check CI, a push gate	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-COSTS-TOKENS	.gemini/RULES/workflow.md	so the waiting costs no tokens	so the session stays alive	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-HANDOFF-LOST	.gemini/STATE/handoff.md	Waiting costs no tokens	Waiting is free	tests/unit/agent-rule-conflicts.test.zsh

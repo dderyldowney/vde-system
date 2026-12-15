@@ -177,6 +177,10 @@ main() {
         ".gemini/STATE/handoff.md|the exact scratch root your run created"
         ".gemini/STATE/handoff.md|When you recommend a tool or a practice, name the industry standard"
         ".gemini/STATE/handoff.md|Remove your own worktrees"
+        ".gemini/RULES/workflow.md|Wait on CI, a push gate"
+        ".gemini/RULES/workflow.md|never by running a status command turn after turn"
+        ".gemini/RULES/workflow.md|so the waiting costs no tokens"
+        ".gemini/STATE/handoff.md|Waiting costs no tokens"
         ".gemini/RULES/workflow.md|has been refused by the permission guards (observed)"
     )
     check_present AC3 "${written[@]}"

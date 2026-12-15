@@ -151,6 +151,7 @@ Each is a binding rule, not a suggestion. The reason is given so you can apply i
 - **No added recurring cost.** No paid keys, plans or dearer models; free, deterministic checks first; no money amounts in public text.
 - **Recommendations.** When you recommend a tool or a practice, name the industry standard and where to read it, what it protects at this project's scale, its cost, the proof that it works, where it is documented and who keeps it up.
 - **Reports.** Plain words and numbered items with the outcome of each. A status report ends with Done, Waiting on you, Next, and says that #801 and #815 are paused until the baseline is in active use. A handoff reply ends with the new-session prompt. Never print a credential file; read one non-secret field.
+- **Waiting.** Waiting costs no tokens: watch CI and the gate with a background zsh watcher, as `.gemini/RULES/workflow.md` ("Waiting") sets out, and never re-read the status turn after turn.
 - **End of a Strike.** Remove your own worktrees and the exact scratch root your run created (never a `/tmp/vde-*` pattern, which also matches the roots of other runs), delete the merged remote branch (`gh api -X DELETE repos/dderyldowney/vde-system/git/refs/heads/<branch>` when `--delete-branch` could not), and for stale scratch run `bin/vde-reap-scratch.zsh` as a dry run first, then with `--apply`.
 
 ## 10. Keeping this file in sync with an agent's private memory (sanitized)
