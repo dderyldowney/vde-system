@@ -275,13 +275,17 @@ main() {
     done
     if (( v3_ok )) && [[ -d "${B}/vde-Ab3dEf" ]]; then test_pass "V3"; else test_fail "V3" "an unusable VDE_REAL_HOME was trusted, or the fixture changed"; fi
 
-    test_start "W1 the gate hands its steps the real home: githooks/gate-tree.zsh records HOME before the scrub and passes it as VDE_REAL_HOME"
-    typeset gt="${ROOT}/githooks/gate-tree.zsh" w1_set w1_pass w1_line
-    w1_set="$(grep -n -F '_GATE_REAL_HOME="${HOME}"' "${gt}" | head -1 | cut -d: -f1)"
-    w1_line="$(grep -n -F '_GATE_SCRATCH="$(vde_test_env_dir)"' "${gt}" | head -1 | cut -d: -f1)"
-    w1_pass="$(grep -c -F 'VDE_REAL_HOME="${VDE_REAL_HOME:-${_GATE_REAL_HOME}}"' "${gt}")"
-    if [[ -n "${w1_set}" && -n "${w1_line}" ]] && (( w1_set < w1_line )) && (( w1_pass == 1 )); then test_pass "W1"
-    else test_fail "W1" "recorded at line '${w1_set}' (scratch HOME is made at '${w1_line}'), passed in ${w1_pass} place(s)"; fi
+    # X1 (named W1 in the first version; the id was already taken by the git work tree case above). Review of #929: the gate must record the RESOLVED
+    # home (a symlinked HOME is refused by the reaper's own guard and would silently turn the backstop off again) and must always pass its own
+    # capture, never an inherited VDE_REAL_HOME (a relative, missing or symlinked inherited value is ignored by the reaper, with the same effect).
+    test_start "X1 the gate hands its steps the real home: githooks/gate-tree.zsh records the resolved HOME before the scrub and always passes that as VDE_REAL_HOME"
+    typeset gt="${ROOT}/githooks/gate-tree.zsh" x1_set x1_pass x1_line x1_inherit
+    x1_set="$(grep -n -F '_GATE_REAL_HOME="${HOME:A}"' "${gt}" | head -1 | cut -d: -f1)"
+    x1_line="$(grep -n -F '_GATE_SCRATCH="$(vde_test_env_dir)"' "${gt}" | head -1 | cut -d: -f1)"
+    x1_pass="$(grep -c -F 'VDE_REAL_HOME="${_GATE_REAL_HOME}"' "${gt}")"
+    x1_inherit="$(grep -c -F 'VDE_REAL_HOME:-' "${gt}")"
+    if [[ -n "${x1_set}" && -n "${x1_line}" ]] && (( x1_set < x1_line )) && (( x1_pass == 1 )) && (( x1_inherit == 0 )); then test_pass "X1"
+    else test_fail "X1" "resolved home recorded at line '${x1_set}' (scratch HOME is made at '${x1_line}'), passed in ${x1_pass} place(s), an inherited value is read in ${x1_inherit} place(s)"; fi
 
     test_start "B2 a bad option or a bad age exits 2 and removes nothing"
     new_base; make_old_dir "${B}/vde-Ab3dEf"
@@ -344,10 +348,13 @@ main() {
     test_start "R3 VDE_REAP_SCRATCH=0 turns the call off, and a fixture without the reaper runs as before"
     make_runner_fixture r3 && stub_reaper r3 0
     run_runner r3 VDE_REAP_SCRATCH=0
+    # the disabled runner's own exit code, taken BEFORE the next fixture's run overwrites RC (review of #929: judging only r4's code let a
+    # disabled runner that crashed before reaching the reaper pass, with r3called still 0)
+    typeset r3rc="${RC//[[:space:]]/}"
     typeset r3called=0; [[ -f "${SCRATCH}/r3/state/reaper-args" ]] && r3called=1
     make_runner_fixture r4
     run_runner r4
-    if (( r3called == 0 )) && [[ "${RC//[[:space:]]/}" == 0 ]]; then test_pass "R3"; else test_fail "R3" "called=${r3called} rc=${RC}"; fi
+    if (( r3called == 0 )) && [[ "${r3rc}" == 0 ]] && [[ "${RC//[[:space:]]/}" == 0 ]]; then test_pass "R3"; else test_fail "R3" "called=${r3called} disabled-runner rc=${r3rc} plain-runner rc=${RC}"; fi
 }
 
 main "$@"
