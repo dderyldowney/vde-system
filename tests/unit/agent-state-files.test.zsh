@@ -230,6 +230,17 @@ expect_flag() {
     fi
 }
 
+# Pins a diagnostic builder's output to a wording typed here, apart from the builder: the other pins take their needle from the
+# builder, so a builder that was emptied or reworded would still match them.
+expect_wording() {
+    local label="$1" want="$2" got="$3"
+    if [[ "$got" == "$want" ]]; then
+        test_pass "C6: wording of ${label}"
+    else
+        test_fail "C6: wording of ${label}" "expected '${want}', got: ${got:-<nothing>}"
+    fi
+}
+
 # Succeeds only when the substitution really changed the text; a vacuous control is a FAIL.
 expect_changed() {
     local label="$1" before="$2" after="$3"
@@ -824,6 +835,17 @@ main() {
     else
         test_fail "C6: directory in place of a state file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
     fi
+
+    # The wording of every diagnostic builder, typed here and not taken from the builders.
+    expect_wording "diag_order_reversed" "B is first, A must be worked first" "$(diag_order_reversed A B)"
+    expect_wording "diag_snapshot_found" "found 3" "$(diag_snapshot_found 3)"
+    expect_wording "diag_fragment_missing" "fragment missing: frag-x" "$(diag_fragment_missing frag-x)"
+    expect_wording "diag_shape_present" "private shape present: shape-x" "$(diag_shape_present shape-x)"
+    expect_wording "diag_number_missing" "7 is missing" "$(diag_number_missing 7)"
+    expect_wording "diag_file_problem" "file-x: cannot read" "$(diag_file_problem file-x 'cannot read')"
+    expect_wording "diag_snapshot_dates_differ" "the state files carry different snapshot dates" "$(diag_snapshot_dates_differ)"
+    expect_wording "diag_marker_present (private marker)" "private marker present (list entry 2)" "$(diag_marker_present 'private marker' 2)"
+    expect_wording "diag_marker_present (other kind)" "kind-x present: detail-x" "$(diag_marker_present kind-x detail-x)"
 
     print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
     (( TESTS_FAILED == 0 ))

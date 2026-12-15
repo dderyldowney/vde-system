@@ -190,6 +190,16 @@ expect_flag() {
         test_fail "C10: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"
     fi
 }
+# Pins a diagnostic builder's output to a wording typed here, apart from the builder: the other pins take their needle from the
+# builder, so a builder that was emptied or reworded would still match them.
+expect_wording() {
+    local label="$1" want="$2" got="$3"
+    if [[ "$got" == "$want" ]]; then
+        test_pass "C10: wording of ${label}"
+    else
+        test_fail "C10: wording of ${label}" "expected '${want}', got: ${got:-<nothing>}"
+    fi
+}
 # Succeeds only when the substitution really changed the text; a vacuous control is a FAIL.
 expect_changed() {
     local label="$1" before="$2" after="$3"
@@ -305,6 +315,15 @@ if [[ -z "$ok_all" ]]; then
 else
     test_fail "C10: fully correct samples" "flagged: ${ok_all//$'\n'/ | }"
 fi
+
+# The wording of every diagnostic builder, typed here and not taken from the builders.
+expect_wording "diag_fragment_missing" "fragment missing: frag-x" "$(diag_fragment_missing frag-x)"
+expect_wording "diag_word_missing" "word WORD-X missing" "$(diag_word_missing WORD-X)"
+expect_wording "diag_no_subsection" "no '### Test-first evidence' subsection" "$(diag_no_subsection)"
+expect_wording "diag_row_not_implemented" "not 'Implemented'" "$(diag_row_not_implemented)"
+expect_wording "diag_no_layer_row" "no layer-table row" "$(diag_no_layer_row)"
+expect_wording "diag_rule8_lacks_anchor" "rule 8 line lacks the anchor" "$(diag_rule8_lacks_anchor)"
+expect_wording "diag_no_rule8_line" "no '8.' line" "$(diag_no_rule8_line)"
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
