@@ -63,12 +63,22 @@ typeset -a SUBSECTION_FRAGS=(
 # True when TEXT holds WORD as a whole word.
 has_word() { [[ "$1" =~ "(^|[^[:alnum:]_])${2}([^[:alnum:]_]|\$)" ]]; }
 
+# The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
+# builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
+diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
+diag_word_missing() { print -r -- "word ${1} missing"; }
+diag_no_subsection() { print -r -- "no '${HEADING}' subsection"; }
+diag_row_not_implemented() { print -r -- "not 'Implemented'"; }
+diag_no_layer_row() { print -r -- "no layer-table row"; }
+diag_rule8_lacks_anchor() { print -r -- "rule 8 line lacks the anchor"; }
+diag_no_rule8_line() { print -r -- "no '8.' line"; }
+
 # Prints one PROBLEM line per missing fragment (literal substrings) of TEXT.
 missing_frags() {
     local text="$1" frag
     shift
     for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: fragment missing: $frag"
+        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
     done
 }
 
@@ -77,8 +87,8 @@ problems_doc() {
     local text="$1"
     shift
     missing_frags "$text" "$ANCHOR" "$@"
-    has_word "$text" RED || print -r -- "PROBLEM: word RED missing"
-    has_word "$text" GREEN || print -r -- "PROBLEM: word GREEN missing"
+    has_word "$text" RED || print -r -- "PROBLEM: $(diag_word_missing RED)"
+    has_word "$text" GREEN || print -r -- "PROBLEM: $(diag_word_missing GREEN)"
 }
 
 # Prints the body of the Test-first evidence subsection inside the Testing Policy section (empty when absent).
@@ -101,7 +111,7 @@ problems_testing_md() {
     local sub
     sub="$(policy_subsection "$1")"
     if [[ -z "$sub" ]]; then
-        print -r -- "PROBLEM: no '${HEADING}' subsection inside '## Testing Policy (binding)'"
+        print -r -- "PROBLEM: $(diag_no_subsection) inside '## Testing Policy (binding)'"
         return 0
     fi
     problems_doc "$sub" "${SUBSECTION_FRAGS[@]}"
@@ -115,11 +125,11 @@ problems_layer_row() {
         if [[ "$line" == '|'*'est-first evidence'* ]]; then
             row_status="${${line%|}##*|}"
             row_status="${row_status//[[:space:]]/}"
-            [[ "$row_status" == 'Implemented' ]] || print -r -- "PROBLEM: layer-table row Status is '${row_status}', not 'Implemented'"
+            [[ "$row_status" == 'Implemented' ]] || print -r -- "PROBLEM: layer-table row Status is '${row_status}', $(diag_row_not_implemented)"
             return 0
         fi
     done
-    print -r -- "PROBLEM: no layer-table row about test-first evidence"
+    print -r -- "PROBLEM: $(diag_no_layer_row) about test-first evidence"
 }
 
 # The AGENTS.md rule 8 line must hold the anchor.
@@ -128,11 +138,11 @@ problems_agents_line() {
     local -a lines=("${(@f)text}")
     for line in "${lines[@]}"; do
         if [[ "$line" == 8.* && "$line" == *'TDD is Non-Negotiable'* ]]; then
-            [[ "$line" == *"$ANCHOR"* ]] || print -r -- "PROBLEM: rule 8 line lacks the anchor phrase"
+            [[ "$line" == *"$ANCHOR"* ]] || print -r -- "PROBLEM: $(diag_rule8_lacks_anchor) phrase"
             return 0
         fi
     done
-    print -r -- "PROBLEM: no '8.' line naming 'TDD is Non-Negotiable'"
+    print -r -- "PROBLEM: $(diag_no_rule8_line) naming 'TDD is Non-Negotiable'"
 }
 
 problems_instructions() { missing_frags "$1" "$ANCHOR" 'standard team practice' 'deviation'; }
@@ -216,30 +226,30 @@ typeset mutated frag
 
 mutated="${GOOD_DOC/$ANCHOR/some other practice}"
 expect_changed "no-anchor sample" "$GOOD_DOC" "$mutated" && \
-    expect_flag "text without the anchor is flagged" "fragment missing: $ANCHOR" "$(problems_doc "$mutated")"
+    expect_flag "text without the anchor is flagged" "$(diag_fragment_missing "$ANCHOR")" "$(problems_doc "$mutated")"
 
 mutated="${GOOD_DOC/GREEN/PASSING}"
 expect_changed "no-GREEN sample" "$GOOD_DOC" "$mutated" && \
-    expect_flag "text with the anchor but without GREEN is flagged" "word GREEN missing" "$(problems_doc "$mutated")"
+    expect_flag "text with the anchor but without GREEN is flagged" "$(diag_word_missing GREEN)" "$(problems_doc "$mutated")"
 
 mutated="${GOOD_DOC/RED/FAILING}"
 expect_changed "no-RED sample" "$GOOD_DOC" "$mutated" && \
-    expect_flag "text with the anchor but without RED is flagged" "word RED missing" "$(problems_doc "$mutated")"
+    expect_flag "text with the anchor but without RED is flagged" "$(diag_word_missing RED)" "$(problems_doc "$mutated")"
 
 for frag in "${SUBSECTION_FRAGS[@]}"; do
     mutated="${GOOD_TESTING//$frag/XXXX}"
     expect_changed "no-'${frag}' subsection sample" "$GOOD_TESTING" "$mutated" && \
-        expect_flag "subsection without '${frag}' is flagged" "fragment missing: $frag" "$(problems_testing_md "$mutated")"
+        expect_flag "subsection without '${frag}' is flagged" "$(diag_fragment_missing "$frag")" "$(problems_testing_md "$mutated")"
 done
 
 mutated="${GOOD_TESTING/$HEADING/### Ordering}"
 expect_changed "no-subsection sample" "$GOOD_TESTING" "$mutated" && \
-    expect_flag "testing.md without the subsection is flagged" "no '${HEADING}' subsection" "$(problems_testing_md "$mutated")"
+    expect_flag "testing.md without the subsection is flagged" "$(diag_no_subsection)" "$(problems_testing_md "$mutated")"
 
 mutated="${GOOD_TESTING/'## Next section'/'## Testing Policy (binding)'}"
 mutated="${mutated/$HEADING/### Ordering}"
 expect_changed "subsection-outside-policy sample" "$GOOD_TESTING" "$mutated" && \
-    expect_flag "a subsection outside the Testing Policy section is not counted" "no '${HEADING}' subsection" "$(problems_testing_md "## Other
+    expect_flag "a subsection outside the Testing Policy section is not counted" "$(diag_no_subsection)" "$(problems_testing_md "## Other
 
 ${HEADING}
 
@@ -247,33 +257,33 @@ ${ANCHOR} RED GREEN ${(j: :)SUBSECTION_FRAGS}")"
 
 mutated="${GOOD_ROW/Implemented/Planned (#821)}"
 expect_changed "planned-row sample" "$GOOD_ROW" "$mutated" && \
-    expect_flag "a row whose Status is not Implemented is flagged" "not 'Implemented'" "$(problems_layer_row "$mutated")"
-expect_flag "a table without the row is flagged" "no layer-table row" "$(problems_layer_row '| Other rule | `x` | Implemented |')"
+    expect_flag "a row whose Status is not Implemented is flagged" "$(diag_row_not_implemented)" "$(problems_layer_row "$mutated")"
+expect_flag "a table without the row is flagged" "$(diag_no_layer_row)" "$(problems_layer_row '| Other rule | `x` | Implemented |')"
 
 mutated="${GOOD_LINE/$ANCHOR/nothing}"
 expect_changed "no-anchor rule 8 sample" "$GOOD_LINE" "$mutated" && \
-    expect_flag "rule 8 line without the anchor is flagged" "rule 8 line lacks the anchor" "$(problems_agents_line "$mutated")"
-expect_flag "text without a rule 8 line is flagged" "no '8.' line" "$(problems_agents_line '9.  **Other**: text')"
+    expect_flag "rule 8 line without the anchor is flagged" "$(diag_rule8_lacks_anchor)" "$(problems_agents_line "$mutated")"
+expect_flag "text without a rule 8 line is flagged" "$(diag_no_rule8_line)" "$(problems_agents_line '9.  **Other**: text')"
 
 mutated="${GOOD_INSTR/standard team practice/habit}"
 expect_changed "no-team-practice instructions sample" "$GOOD_INSTR" "$mutated" && \
-    expect_flag "instructions without 'standard team practice' are flagged" "fragment missing: standard team practice" "$(problems_instructions "$mutated")"
+    expect_flag "instructions without 'standard team practice' are flagged" "$(diag_fragment_missing 'standard team practice')" "$(problems_instructions "$mutated")"
 
 mutated="${GOOD_INSTR/deviation/exception}"
 expect_changed "no-deviation instructions sample" "$GOOD_INSTR" "$mutated" && \
-    expect_flag "instructions without 'deviation' are flagged" "fragment missing: deviation" "$(problems_instructions "$mutated")"
+    expect_flag "instructions without 'deviation' are flagged" "$(diag_fragment_missing deviation)" "$(problems_instructions "$mutated")"
 
 mutated="${GOOD_PREAMBLE/the Orchestrator commits/you commit}"
 expect_changed "no-orchestrator preamble sample" "$GOOD_PREAMBLE" "$mutated" && \
-    expect_flag "preamble without the Orchestrator fragment is flagged" "fragment missing: the Orchestrator commits" "$(problems_preamble "$mutated")"
+    expect_flag "preamble without the Orchestrator fragment is flagged" "$(diag_fragment_missing 'the Orchestrator commits')" "$(problems_preamble "$mutated")"
 
 mutated="${GOOD_REVIEWER/RED run or the GREEN run is missing/a run is missing}"
 expect_changed "no-BLOCK-condition reviewer sample" "$GOOD_REVIEWER" "$mutated" && \
-    expect_flag "reviewer without the BLOCK condition is flagged" "fragment missing: BLOCK when the RED run or the GREEN run is missing" "$(problems_reviewer "$mutated")"
+    expect_flag "reviewer without the BLOCK condition is flagged" "$(diag_fragment_missing 'BLOCK when the RED run or the GREEN run is missing')" "$(problems_reviewer "$mutated")"
 
 mutated="${GOOD_REVIEWER/BLOCK when/do not block when}"
 expect_changed "contradictory reviewer sample" "$GOOD_REVIEWER" "$mutated" && \
-    expect_flag "reviewer text that reverses the BLOCK rule is flagged" "fragment missing: BLOCK when the RED run or the GREEN run is missing" "$(problems_reviewer "$mutated")"
+    expect_flag "reviewer text that reverses the BLOCK rule is flagged" "$(diag_fragment_missing 'BLOCK when the RED run or the GREEN run is missing')" "$(problems_reviewer "$mutated")"
 
 # A required document path that is a directory (readable, but not a file) must be a FAIL, never a silent skip.
 typeset dir_out
