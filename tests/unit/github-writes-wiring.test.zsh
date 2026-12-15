@@ -7,6 +7,8 @@ typeset _ZSH_PURE=${(%):-%x}
 typeset -g _VDE_SELF="${0:A}"
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# The shared wiring-check helpers (missing_frags_bare): #935.
+source "${_VDE_SELF:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 # Wiring test for the GitHub writes rule (owner's standing order, 2026-12-10): the `gh` on the maintainer's machine is 2.45.0, the
 # newest the Ubuntu package archive offers. It asks GitHub for PullRequest.projectCards, a field GitHub removed with the Projects
@@ -57,12 +59,6 @@ test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
 test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
 test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; (( ++TESTS_FAILED )); }
 
-# missing_frags TEXT FRAG...: prints each fragment that TEXT lacks, one per line
-missing_frags() {
-    local text="$1"; shift
-    local f
-    for f in "$@"; do [[ "${text}" == *"${f}"* ]] || print -r -- "${f}"; done
-}
 # expect_frags LABEL REL FRAG...: the file holds every fragment
 expect_frags() {
     local label="$1" rel="$2"; shift 2
@@ -70,7 +66,7 @@ expect_frags() {
     test_start "${label}"
     [[ -f "${ROOT}/${rel}" ]] || { test_fail "${label}" "${rel} is missing or not a regular file"; return; }
     text="$(<"${ROOT}/${rel}")"
-    miss="$(missing_frags "${text}" "$@")"
+    miss="$(missing_frags_bare "${text}" "$@")"
     [[ -z "${miss}" ]] && test_pass "${label}" || test_fail "${label}" "${rel} lacks: ${miss//$'\n'/ | }"
 }
 # instructs_failing_command LINE: LINE names a failing subcommand (gh pr edit, gh issue edit) in a context that does not forbid it,
@@ -132,8 +128,8 @@ main() {
     local sample="${(j: :)RULE_FRAGS}" broken
     broken="${sample/projectCards/}"
     if [[ "${broken}" == "${sample}" ]]; then test_fail "G4" "the substitution changed nothing (vacuous control)"
-    elif [[ -n "$(missing_frags "${sample}" "${RULE_FRAGS[@]}")" ]]; then test_fail "G4" "a complete sample was flagged"
-    elif [[ "$(missing_frags "${broken}" "${RULE_FRAGS[@]}")" != 'projectCards' ]]; then test_fail "G4" "the removed statement was not the one reported"
+    elif [[ -n "$(missing_frags_bare "${sample}" "${RULE_FRAGS[@]}")" ]]; then test_fail "G4" "a complete sample was flagged"
+    elif [[ "$(missing_frags_bare "${broken}" "${RULE_FRAGS[@]}")" != 'projectCards' ]]; then test_fail "G4" "the removed statement was not the one reported"
     elif ! instructs_failing_command $'step 3: run gh pr edit 12 --body-file b.md'; then test_fail "G4" "a planted failing command was not found"
     elif instructs_failing_command $'step 3: run gh api -X PATCH repos/o/r/pulls/12 -F body=@b.md'; then test_fail "G4" "the REST form was flagged"
     else test_pass "G4"; fi
