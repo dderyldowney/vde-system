@@ -498,13 +498,7 @@ test_vm_common_uses_validation() {
     source "$PROJECT_ROOT/lib/vm-common" >/dev/null 2>&1
 
     # Check that validate_vm_types_config function exists
-    if typeset -f validate_vm_types_config >/dev/null 2>&1; then
-        test_assert "[[ 0 -eq 0 ]]" "vm-common validation functions available"
-        return 0
-    else
-        test_assert "[[ 1 -eq 0 ]]" "vm-common validation functions available"
-        return 1
-    fi
+    test_assert "typeset -f validate_vm_types_config >/dev/null 2>&1" "vm-common validation functions available"
 }
 
 # =============================================================================
