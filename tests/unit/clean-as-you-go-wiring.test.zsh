@@ -4,6 +4,8 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# The shared wiring-check helpers (diag_fragment_missing, missing_frags, wiring_expect_flag, wiring_expect_changed): #935.
+source "${0:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 # Wiring test for the project-wide principle "Clean as you go and stay isolated" (issue #844). Every agent cleans up
 # what it creates outside the files it was asked to edit, keeps scratch in one mktemp directory under /tmp/vde-XXXXXX,
@@ -54,21 +56,11 @@ typeset -ar REQUIRED_CS=("$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$NEVER_RUN" "$EX
 
 # The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
 # builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
-diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
 diag_fragment_missing_ci() { print -r -- "fragment missing (any case): ${1}"; }
 diag_retired_present() { print -r -- "retired rule still present: ${1}"; }
 diag_empty_document() { print -r -- "empty document"; }
 diag_read_failed() { print -r -- "${1}: cannot read it, the read failed"; }
 
-# Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
-missing_frags() {
-    local text="$1" frag
-    shift
-    for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
-    done
-    return 0
-}
 # Prints one PROBLEM line per fragment that TEXT does not hold, ignoring case.
 missing_frags_ci() {
     local text="${(L)1}" frag
@@ -148,14 +140,8 @@ check C5 .gemini/RULES/scratch.md "no longer holds the retired sentence that scr
 check C6 .gemini/STATE/handoff.md "holds Clean as you go and the /tmp/vde-XXXXXX scratch pattern" frags "$ANCHOR" '/tmp/vde-XXXXXX'
 
 # C7: negative controls on in-memory texts.
-expect_flag() {
-    local label="$1" needle="$2" out="$3"
-    if [[ "$out" == *"$needle"* ]]; then test_pass "C7: ${label}"; else test_fail "C7: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"; fi
-}
-expect_changed() {
-    local label="$1" before="$2" after="$3"
-    if [[ "$before" == "$after" ]]; then test_fail "C7: ${label}" "substitution did not change the text (vacuous control)"; return 1; fi
-}
+expect_flag() { wiring_expect_flag "C7" "$@"; }
+expect_changed() { wiring_expect_changed "C7" "$@"; }
 test_start "C7: each pinned fragment, the heading and the retired sentence are each detected"
 typeset GOOD="${HEADING} ${(j: :)REQUIRED_CS} ${RETIRED:+}"
 typeset GOOD_CLEAN="${GOOD}"
