@@ -73,13 +73,7 @@ diag_old_copy_label() { print -r -- "old copy still present"; }
 diag_old_copy_present() { print -r -- "$(diag_old_copy_label): ${1}"; }
 
 # Prints one PROBLEM line per marker that TEXT still holds (case-insensitive).
-present_markers() {
-    local text="${(L)1}" marker
-    shift
-    for marker in "$@"; do
-        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: $(diag_old_copy_present "$marker")"
-    done
-}
+present_markers() { wiring_present_markers diag_old_copy_present "$@"; }
 # The body of the Testing Policy section (up to the next "## " heading); empty when absent.
 policy_section() {
     local text="$1" line body=""
