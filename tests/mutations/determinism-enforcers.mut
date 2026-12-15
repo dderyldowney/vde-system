@@ -1,0 +1,15 @@
+# Mutants for the pin that every determinism rule of the Testing Policy names its enforcer (#778 acceptance), judged by tests/unit/determinism-enforcers.test.zsh. Judged by the standalone suite tests/unit/determinism-enforcers.test.zsh. Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+DE-RULE-1-LOSES-ITS-ENFORCER	docs/development/testing.md	Enforced (#778) for the unit suites by `bin/vde-test-size.zsh` (the kind `sleep`)	Checked for the unit suites by `bin/vde-test-size.zsh` (the kind `sleep`)	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-3-LOSES-ITS-REVIEW-MARK	docs/development/testing.md	Helpers pin their own formatting. Review rule: the reviewer checks it	Helpers pin their own formatting. The reviewer checks it	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-7-LOSES-ITS-ENFORCER	docs/development/testing.md	Partly enforced: the runner's per-suite `TMPDIR` check	Checked: the runner's per-suite `TMPDIR` check	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-10-LOSES-ITS-REVIEW-MARK	docs/development/testing.md	Review rule: the reviewer checks it; no tool does, and some older suites	The reviewer checks it; no tool does, and some older suites	tests/unit/determinism-enforcers.test.zsh
+DE-REVIEWER-DROPS-THE-DETERMINISM-RULES	.gemini/SKILLS/reviewer.md	determinism rules, the timing budget	timing budget	tests/unit/determinism-enforcers.test.zsh
+DE-LAYER-ROW-FOR-REVIEW-RULES-REMOVED	docs/development/testing.md	| Determinism rules that no tool checks, so they are review rules	| Determinism rules that tools check, so they are not review rules	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-2-ENFORCER-PATH-DOES-NOT-EXIST	docs/development/testing.md	Enforced (#778): `bin/vde-test-size.zsh`	Enforced (#778): `bin/vde-test-size-gone.zsh`	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-8-REVIEW-RULE-WITHOUT-THE-REVIEWER	docs/development/testing.md	uses a fixed seed. Review rule: the reviewer checks it; no tool does.	uses a fixed seed. Review rule: nobody checks it; no tool does.	tests/unit/determinism-enforcers.test.zsh
+DE-LAYER-ROW-NAMES-THE-WRONG-SUITE	docs/development/testing.md	and `tests/unit/determinism-enforcers.test.zsh` (every determinism rule	and `tests/unit/testing-policy-wiring.test.zsh` (every determinism rule	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-4-LOSES-THE-SERIAL-LIMIT	docs/development/testing.md	A suite listed in `tests/serial-unit-suites.txt` runs serially	A suite listed elsewhere runs serially	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-5-LOSES-THE-CLIENT-LIST-LIMIT	docs/development/testing.md	reports a fixed list of clients	reports clients	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-7-LOSES-THE-PROCESS-LIMIT	docs/development/testing.md	names that directory or its `HOME`	names that directory	tests/unit/determinism-enforcers.test.zsh
+DE-RULE-7-LOSES-THE-DOCKER-ONLY-LIMIT	docs/development/testing.md	reports Docker commands only	reports Docker commands	tests/unit/determinism-enforcers.test.zsh
