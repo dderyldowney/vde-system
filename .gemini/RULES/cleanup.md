@@ -3,8 +3,8 @@
 
 ## Automatic Housekeeping
 Once a fix is confirmed or the primary task is complete, you are MANDATED to perform these steps as part of the "Definition of Done":
-1. **Batch Revert:** Do not remove logs one-by-one. Use `git checkout [files]` or a single `sed` command to revert temporary instrumentation across all affected files.
-2. **Artifact Deletion:** Use a single `rm` command to delete `DEBUG_LOG.md` and any temporary diagnostic scripts.
+1. **Revert instrumentation:** Remove the temporary instrumentation you added, and only that: read `git diff` first, so work that is not yours or not committed is never discarded.
+2. **Artifact Deletion:** Remove the temporary files and diagnostic scripts this run created; they live in the run's scratch root outside the repository (`.gemini/RULES/scratch.md`).
 3. **Silent Validation:** Perform one final execution of tests to ensure the cleanup is successful. Do not narrate every step; only report the final result.
 
 ## Rate Limit Protection (Batch Cleanup)

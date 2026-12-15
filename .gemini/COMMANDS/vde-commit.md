@@ -20,8 +20,8 @@ Verified Git Finalization following Phase 5 UAP mandates.
 4.  **Test Gate**: Relevant tests pass for the changed scope.
 
 ## Execution Flow
-1.  **Stage**: `git add .`
-2.  **Clean**: Automatically strip temporary artifacts (DEBUG_LOG.md, diagnostic scripts).
+1.  **Stage**: Stage each changed file by name (`git add <file>`), then read `git status`.
+2.  **Clean**: Remove the temporary files and diagnostic scripts this run created (`.gemini/RULES/scratch.md`).
 3.  **Commit**: Execute with mandatory `<type>: <description>` format.
 
 ## Post-Commit

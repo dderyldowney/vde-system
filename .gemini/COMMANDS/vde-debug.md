@@ -1,14 +1,14 @@
 ---
 # @forge (Governance Sentinel)
 name: vde-debug
-description: "Debug failing VDE tests or runtime errors with a parallel swarm: classify the failure, run only the failing test, and write a root-cause report with a fix plan for approval."
+description: "Debug failing VDE tests or runtime errors: classify the failure, run only the failing test, and write a root-cause report with a fix plan for approval."
 ---
 # VDE-DEBUG
 <!-- @forge (Governance Sentinel) -->
 
 > **Security (binding):** every action here is bound by [.gemini/RULES/security-preamble.md](../RULES/security-preamble.md). NO AID TO THE ENEMY: nothing public about unfixed weaknesses; when unsure, keep it private.
 
-Debug failing tests or runtime errors in VDE using a parallel swarm.
+Debug failing tests or runtime errors in VDE working directly by default.
 
 ## Usage
 /vde-debug $ARGUMENTS
@@ -29,7 +29,8 @@ From `$ARGUMENTS`, determine:
 - **Docker runtime error** → container logs
 - **SSH error** → `~/.ssh/vde/config` and `lib/vde-ssh`
 
-**Step 2: Debug Swarm (spawn simultaneously)**
+**Step 2: Investigate**
+Do the three jobs yourself. Spawn helpers for them, launched together, only when each job is large enough to be worth the helper's measured cost, and report that cost to the User in the same turn.
 
 - Scout agent: find the failing file, trace dependency chain, check `git log` for last working state
 - Log analyzer agent: parse error output, identify root cause pattern

@@ -25,10 +25,7 @@ You are a specialized Tester Agent for the VDE project, operating under the **Un
 
 ## Manual Cleanup (MANDATORY)
 
-Any time you run `behave` directly, ensure cleanup follows:
-```zsh
-docker ps --filter "name=vde-" --format "{{.Names}}" | xargs -r docker stop
-```
+Any time you run `behave` directly, stop only the containers this run started: list `docker ps --filter "name=vde-" --format "{{.Names}}"` before the run and after it, and `docker stop` only the names that are new. A Spoke that was already running is somebody's deployment: leave it running.
 
 ## Interaction Protocol
 

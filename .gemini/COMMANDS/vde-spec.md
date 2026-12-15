@@ -21,7 +21,8 @@ Compare implementation against docs/governance/vde-spec.md — find gaps and vio
 
 Read `docs/governance/vde-spec.md`. Focus on `$ARGUMENTS` section if specified; otherwise audit all sections.
 
-**Step 2: Compliance Swarm (spawn simultaneously per spec section)**
+**Step 2: Compliance checks**
+Do the three checks yourself. Spawn helpers for them, launched together, only when each job is large enough to be worth the helper's measured cost, and report that cost to the User in the same turn.
 
 - Agent A: Extract required function signatures, behaviors, error codes from spec section
 - Agent B: Grep `lib/` for matching implementations → compare signatures against spec

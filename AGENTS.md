@@ -109,7 +109,7 @@ Violating any of these mandates is a failure of the agent's primary directive.
 - **Merge Method (MANDATORY)**: Pull requests merge with a **merge commit** only: `gh pr merge N --merge --delete-branch --match-head-commit <the approved head sha> --subject "$SUBJECT" --body "$BODY"`, where `SUBJECT` ("Merge pull request #N: <PR title>") and `BODY` (what it changes, what it closes, the review outcome, see PR #N) are shell variables: PR titles are untrusted input and are never pasted into the command text. The merge happens only for the head commit the User approved. Never `--squash` or `--rebase` (both are disabled in the repository settings): squash drops a branch's own commits from `develop`, and every commit made during the work must stay individually in the history. For a promotion PR (its head is `develop` or `stable`, a permanent branch) omit `--delete-branch`. A merge needs the User's explicit written approval for that PR. A security item's merge body stays neutral (item NN, no mechanism).
 - **Cleanup Mandate (MANDATORY)**: Upon the successful conclusion of a Strike (PR merged and closed), the Alor MUST automatically purge the feature branch (**BOTH local and remote**) and return themselves to the Anvil (`develop`) before standing watch. Failure to clean both is a hygiene violation.
 - **Permanence**: The Production (`main`), `stable`, and Anvil (`develop`) branches are the foundational pillars of the Record; they are never removed.
-- The agent is PRE-AUTHORIZED to use `gh issue create` and `gh pr create` to initialize missions and record the Signet of Intent and submit the Chronicle. The agent is also authorized for read access (`gh issue view/list`, `gh pr view/list`) to initialize, monitor, and submit missions.
+- The agent runs `gh issue create` and `gh pr create` only with the User's go-ahead for that issue or pull request. The agent is authorized for read access (`gh issue view/list`, `gh pr view/list`) to initialize, monitor, and submit missions.
 - **PRE-IMPLEMENTATION GATE (ABSOLUTE)**: Before writing a single line of implementation code or running any `git commit` on `develop`, the agent MUST have completed ALL of the following — no exceptions, no shortcuts, no "I'll retro-fix it later":
     1. `gh issue create` — Signet OPEN with Issue number confirmed
     2. `git worktree add -b <type>/<slug> <root>/<slug> develop` — feature branch ACTIVE in its own worktree under the session scratch root (`.gemini/RULES/workflow.md`, "Branch workspace")
@@ -140,7 +140,7 @@ All work must proceed through these phases in order. Skipping phases or "optimiz
   3. AFTER: Run `/vde-enforce` to verify compliance.
 
 ### Phase 3: Audit (The Guardian)
-- **Action**: Run `/vde-enforce` (or `yume-guardian` equivalent).
+- **Action**: Run `/vde-enforce`.
 - **Checks**: Automated verification of TDD (red state existence), DRY, and Swarm compliance.
 - **Exit Gate**: Must return **PASS (CLEAN)**.
 

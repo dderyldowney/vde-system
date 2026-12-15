@@ -26,21 +26,16 @@ git diff --name-only --cached
 
 | Changed Files | Test Command |
 |--------------|-------------|
-| `lib/vde-parser` | `python3 -m behave tests/features/core-infrastructure/parser.feature` |
-| `lib/vde-commands` | `python3 -m behave tests/features/core-infrastructure/natural-language-commands.feature` |
-| `lib/vde-constants` or `lib/vde-errors` | `zsh tests/unit/vde-shell-compat.test.zsh` |
-| `lib/vde-security` | `python3 -m behave tests/features/core-infrastructure/error-path.feature` |
-| `lib/vm-common` | `python3 -m behave tests/features/core-infrastructure/vm-lifecycle.feature` |
-| `configs/` or `data/vm-types.json` | `python3 -m behave tests/features/core-infrastructure/configuration-management.feature` |
+| `lib/`, `bin/`, `configs/`, `data/` or a rule file | `zsh bin/vde-run-touched-suites.zsh --run` (every unit suite that names a changed file), then the feature file(s) that exercise it |
 | `tests/features/steps/*.py` | Run the feature file(s) for those steps |
-| Multiple `lib/` files | Run all affected feature files, NOT full suite |
 | `$ARGUMENTS` = feature name | Run that feature directly |
 | `$ARGUMENTS` = `full` | Run `./tests/run-sovereign-tests.zsh` (the CI-safe suite), then `python3 -m behave tests/features/` (Docker required) |
 
-**Step 3: Execute (Swarm — spawn simultaneously)**
+**Step 3: Execute**
+Run the command and read its output yourself. Spawn a test runner or log analyzer only when the job is large enough to be worth the helper's measured cost, and report that cost to the User in the same turn.
 
-- Test runner agent: execute selected test command with `--no-capture`
-- Log analyzer agent: parse output for failures, fake test patterns per `.gemini/RULES/fake_tests.md`
+- Run the selected test command with `--no-capture` for a feature file
+- Read the output for failures and for fake test patterns per `.gemini/RULES/fake_tests.md`
 
 **Step 4: Report**
 
