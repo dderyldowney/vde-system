@@ -126,6 +126,32 @@ main() {
         [[ "${REPLY}" == "0 1" ]] && test_pass "W10 a miss adds one fail" || test_fail "W10 miss" "counters moved [${REPLY}]"
     fi
 
+    test_start "W16 wiring_expect_wording passes when a builder's output equals the wording typed in the test"
+    if have_fn wiring_expect_wording "W16"; then
+        lines="$(wiring_expect_wording "Z9" "a message" "is gone" "is gone")"
+        [[ "${lines}" == *"[PASS]"*"Z9: wording of a message" ]] \
+            && test_pass "W16 PASS line is named 'wording of <label>' under the prefix" \
+            || test_fail "W16" "got [${lines}]"
+
+        test_start "W17 wiring_expect_wording fails, showing both wordings, when the builder says something else"
+        lines="$(wiring_expect_wording "Z9" "a message" "is gone" "is missing")"
+        [[ "${lines}" == *"[FAIL]"*"Z9: wording of a message: expected 'is gone', got: is missing" ]] \
+            && test_pass "W17 FAIL line names the wording wanted and the wording built" \
+            || test_fail "W17" "got [${lines}]"
+
+        test_start "W18 wiring_expect_wording fails for an emptied builder and says <nothing>"
+        lines="$(wiring_expect_wording "Z9" "a message" "is gone" "")"
+        [[ "${lines}" == *"[FAIL]"*"got: <nothing>" ]] \
+            && test_pass "W18 an emptied builder is caught" \
+            || test_fail "W18" "got [${lines}]"
+
+        test_start "W19 wiring_expect_wording is an exact match, not a substring match"
+        lines="$(wiring_expect_wording "Z9" "a message" "is gone" "it is gone now")"
+        [[ "${lines}" == *"[FAIL]"* ]] \
+            && test_pass "W19 a longer builder output is not accepted" \
+            || test_fail "W19" "got [${lines}]"
+    fi
+
     test_start "W11 wiring_expect_changed is silent and succeeds when the text changed"
     if have_fn wiring_expect_changed "W11"; then
         lines="$(wiring_expect_changed "Z9" "a label" "before" "after")"; rc=$?

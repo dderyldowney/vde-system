@@ -44,6 +44,18 @@ wiring_expect_flag() {
     fi
 }
 
+# wiring_expect_wording PREFIX LABEL WANT GOT: pins a diagnostic builder's output (GOT) to a wording typed in the test (WANT), apart
+# from the builder. The other pins take their needle from the builder, so a builder that was emptied or reworded would still match
+# them; this one does not. An exact match. The reported name is "PREFIX: wording of LABEL".
+wiring_expect_wording() {
+    local prefix="$1" label="$2" want="$3" got="$4"
+    if [[ "$got" == "$want" ]]; then
+        test_pass "${prefix}: wording of ${label}"
+    else
+        test_fail "${prefix}: wording of ${label}" "expected '${want}', got: ${got:-<nothing>}"
+    fi
+}
+
 # wiring_expect_changed PREFIX LABEL BEFORE AFTER: guards a mutation against being a no-op. Returns 1, after failing the check,
 # when AFTER equals BEFORE (a vacuous control); otherwise prints nothing and returns 0.
 wiring_expect_changed() {
