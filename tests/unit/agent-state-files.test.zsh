@@ -42,19 +42,16 @@ diag_marker_present() {
 
 # Prints one PROBLEM line per marker of the list that TEXT holds (case-insensitive). A private marker is never echoed: its
 # line names only its 1-based position in the list (the word itself stays out of test and gate output).
+# The kind of the markers being checked, read by marker_diag (the library calls the builder with the marker and its position).
+typeset -g PM_KIND=""
+marker_diag() {
+    if [[ "$PM_KIND" == "private marker" ]]; then diag_marker_present "$PM_KIND" "$2"; else diag_marker_present "$PM_KIND" "$1"; fi
+}
 present_markers() {
-    local text="${(L)1}" kind="$2" marker
-    local -i n=0
+    local text="$1"
+    PM_KIND="$2"
     shift 2
-    for marker in "$@"; do
-        (( ++n ))
-        [[ "$text" == *"${(L)marker}"* ]] || continue
-        if [[ "$kind" == "private marker" ]]; then
-            print -r -- "PROBLEM: $(diag_marker_present "$kind" "$n")"
-        else
-            print -r -- "PROBLEM: $(diag_marker_present "$kind" "$marker")"
-        fi
-    done
+    wiring_present_markers marker_diag "$text" "$@"
 }
 
 # Prints one PROBLEM line per private shape (PRIVATE_PATTERNS) that TEXT holds.
