@@ -10,7 +10,10 @@ typeset _ZSH_PURE=${(%):-%x}
 #   (default)   a dry run: names what would be removed or stopped, changes nothing.
 #   --apply     remove the directories and stop the processes it named.
 #   --base DIR  the directory to clean (default /tmp): an absolute path to a real directory (not a symlink), not
-#               the root, not the real home and not a parent of it.
+#               the root, not the real home and not a parent of it. The real home is $HOME, unless VDE_REAL_HOME names
+#               an absolute, existing directory (not a symlink): the push gate runs the test runner, and so this
+#               reaper, under a scratch HOME inside /tmp, and passes the real home this way; without it the guard
+#               took the scratch HOME for the real one, refused /tmp, and the backstop never ran in the gate.
 #   --min-age   whole seconds (default 86400, one day): nothing younger is touched.
 #
 # A direct child of the base is removed only when ALL of these hold (the first that fails is printed as "keep"):
@@ -151,7 +154,10 @@ main() {
     [[ "${BASE}" != / ]] || die "--base: refused: the root"
     [[ -d "${BASE}" && ! -L "${BASE}" ]] || die "--base: not a real directory (a missing path or a symlink is refused): ${BASE}"
     BASE="${BASE:A}"
-    [[ "${BASE}" != / && "${HOME:A}/" != "${BASE}/"* ]] || die "--base: refused: the real home or a parent of it"
+    # the real home: VDE_REAL_HOME when it is an absolute, existing directory and not a symlink, else HOME
+    local real_home="${HOME}"
+    [[ "${VDE_REAL_HOME-}" == /* && -d "${VDE_REAL_HOME}" && ! -L "${VDE_REAL_HOME}" ]] && real_home="${VDE_REAL_HOME}"
+    [[ "${BASE}" != / && "${real_home:A}/" != "${BASE}/"* ]] || die "--base: refused: the real home or a parent of it"
 
     scan_procs
 
