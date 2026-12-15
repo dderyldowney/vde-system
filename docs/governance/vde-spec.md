@@ -86,7 +86,7 @@ Automated orchestration ensures absolute traceability:
     - **Issue Bodies**: MUST include full documentation of what is wrong (the "Sovereign Reason" for the Issue).
     - **PR Bodies**: MUST include (1) What was wrong, (2) What the fix was, and (3) A complete list of Files involved. This is the absolute minimum acceptable information.
 - **The Pre-Release Declaration Mandate**: BEFORE merging any release Chronicle into Production (`main`), a dedicated Declaration Ritual MUST be performed.
-- **The Mandate of Non-Destructive Persistence**: The primary pillars (`main`, `develop`, `stable`) are immutable. They MUST NOT be deleted, force-pushed (except for initial mirror setup), or otherwise compromised. All synchronization between these branches MUST be additive and performed via the mandatory PR ritual. Use of `--delete-branch` on a primary pillar is a Class-A violation.
+- **The Mandate of Non-Destructive Persistence**: The primary pillars (`main`, `develop`, `stable`) are immutable. They MUST NOT be deleted, force-pushed (except for initial mirror setup), or otherwise compromised. The one exception is the stable alias: `.github/workflows/update-stable-alias.yml` force-pushes stable to the tip of main after each push to main, so a commit that exists only on `stable` is replaced; the ruleset on `stable` forbids deleting it and nothing else. All synchronization between these branches MUST be additive and performed via the mandatory PR ritual. Use of `--delete-branch` on a primary pillar is a Class-A violation.
 
 ## 6. Security & Infrastructure Bridge
 

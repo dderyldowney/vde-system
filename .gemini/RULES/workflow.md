@@ -41,7 +41,7 @@ Every agent merges a pull request this way. These steps are for a pull request w
 
 ## Pull request evidence (binding)
 - Fill the template's sections in plain words. RED and GREEN appear as whole words, and at least one closed fenced block holds the literal output (a collapsed `<details>` block is fine). Redact any credential or personal data in the literal output (write [REDACTED] in its place) and say that you did. Check the body before you create or edit the pull request: run `bin/vde-check-pr-evidence.zsh` with `VDE_PR_BODY`, `VDE_PR_AUTHOR`, `VDE_PR_HEAD_REF`, `VDE_PR_HEAD_REPO` and `VDE_PR_BASE_REPO` set.
-- A refactor that must not change behaviour has no failing run. Whether that needs a RED run at all is the owner's open decision. Until it is ruled, state the structural RED (what the old shape was and how it is checked), flag the deviation to the owner in the pull request, and do not present a made-up failing run as evidence.
+- A refactor that must not change behaviour has no failing run. It shows a passing characterization run of the unchanged behaviour before the change and again after it (Fowler, Refactoring), and it states the structural change; never present a made-up failing run as evidence. In the pull request write `RED: not applicable (refactor)` so the evidence check still finds the word, and paste the characterization runs as the literal output. Owner's ruling, 2026-12-15.
 - Be honest about what the gate, CI and the reviewer found, and about anything that was not reviewed; label what you did not check unverified. After a review round, refresh the counts (files, checks, threads, passing and failing runs) and add the new RED and GREEN. Editing the body re-runs `pr-evidence`.
 
 ## Review bot findings (binding)

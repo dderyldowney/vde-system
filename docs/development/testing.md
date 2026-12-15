@@ -153,6 +153,7 @@ The commit history follows what `git bisect` needs:
 
 - The rule: tests are committed with the implementation they judge, so every pushed commit passes the gate and stays bisectable, and the tip is green.
 - The literal RED run (from the current code) and the literal GREEN run (on the committed implementation) are recorded in the commit message and in the pull request.
+- A behaviour-preserving refactor has no failing run to show: it shows a passing characterization run of the unchanged behaviour before and after the change (Martin Fowler, *Refactoring*), and the pull request says `RED: not applicable (refactor)`. This is the owner's ruling of 2026-12-15.
 
 Why the history matters: the tests are the specification, stating what is wanted and how the code is judged, including that it works. The history is the provenance: a diagnostic trace or a security audit can follow code back to the commits and tests that introduced it.
 
