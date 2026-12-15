@@ -7,13 +7,8 @@ typeset _ZSH_PURE=${(%):-%x}
 typeset -g _VDE_SELF="${0:A}"
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
-
-# missing_frags TEXT FRAG...: prints each fragment that TEXT lacks, one per line
-missing_frags() {
-    local text="$1"; shift
-    local f
-    for f in "$@"; do [[ "${text}" == *"${f}"* ]] || print -r -- "${f}"; done
-}
+# The shared wiring-check helpers (missing_frags_bare): #935.
+source "${_VDE_SELF:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 read_file() {
     REPLY_ERR=""
@@ -28,7 +23,7 @@ expect_frags() {
     test_start "${label}"
     [[ -f "${ROOT}/${rel}" ]] || { test_fail "${label}" "${rel} is missing or not a regular file"; return; }
     text="$(read_file "${rel}")"
-    miss="$(missing_frags "${text}" "$@")"
+    miss="$(missing_frags_bare "${text}" "$@")"
     [[ -z "${miss}" ]] && test_pass "${label}" || test_fail "${label}" "${rel} lacks: ${miss//$'\n'/ | }"
 }
 
@@ -218,8 +213,8 @@ main() {
     typeset sample="${(j: :)RULE_FRAGS}" broken
     broken="${sample/never read, write, list or mention any other project/}"
     if [[ "${broken}" == "${sample}" ]]; then test_fail "P4" "the substitution changed nothing (vacuous control)"
-    elif [[ -n "$(missing_frags "${sample}" "${RULE_FRAGS[@]}")" ]]; then test_fail "P4" "a complete sample was flagged"
-    elif [[ "$(missing_frags "${broken}" "${RULE_FRAGS[@]}")" != 'never read, write, list or mention any other project' ]]; then test_fail "P4" "the removed statement was not the one reported"
+    elif [[ -n "$(missing_frags_bare "${sample}" "${RULE_FRAGS[@]}")" ]]; then test_fail "P4" "a complete sample was flagged"
+    elif [[ "$(missing_frags_bare "${broken}" "${RULE_FRAGS[@]}")" != 'never read, write, list or mention any other project' ]]; then test_fail "P4" "the removed statement was not the one reported"
     else test_pass "P4"; fi
 
     print -r -- "project-isolation-wiring: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
