@@ -22,6 +22,17 @@ missing_frags() {
     return 0
 }
 
+# missing_frags_bare TEXT FRAG...: prints each fragment that TEXT does not hold, bare, one per line (case-sensitive, substring).
+# For the suites whose expect_frags words its own failure message around the list; missing_frags is the "PROBLEM: ..." form.
+missing_frags_bare() {
+    local text="$1" frag
+    shift
+    for frag in "$@"; do
+        [[ "$text" == *"$frag"* ]] || print -r -- "${frag}"
+    done
+    return 0
+}
+
 # wiring_expect_flag PREFIX LABEL NEEDLE OUT: passes when OUT holds NEEDLE; otherwise fails naming the needle and what was printed.
 # The reported name is "PREFIX: LABEL".
 wiring_expect_flag() {

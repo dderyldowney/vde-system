@@ -82,6 +82,24 @@ main() {
             || test_fail "W6" "status was $?"
     fi
 
+    test_start "W13 missing_frags_bare prints each missing fragment on its own line, with no prefix"
+    if have_fn missing_frags_bare "W13"; then
+        out="$(missing_frags_bare 'one two three' one nine two ten)"
+        [[ "${out}" == $'nine\nten' ]] \
+            && test_pass "W13 the two absent fragments are printed bare, in list order" \
+            || test_fail "W13" "got [${out//$'\n'/ | }]"
+
+        test_start "W14 missing_frags_bare prints nothing when every fragment is present"
+        out="$(missing_frags_bare 'one two three' one 'two thr')"
+        [[ -z "${out}" ]] && test_pass "W14 no output for a text that holds every fragment" \
+            || test_fail "W14" "expected nothing, got [${out}]"
+
+        test_start "W15 missing_frags_bare matches case-sensitively and by substring, as missing_frags does"
+        out="$(missing_frags_bare 'Hello World' hello 'o W')"
+        [[ "${out}" == 'hello' ]] && test_pass "W15 'hello' is missing, 'o W' is found" \
+            || test_fail "W15" "got [${out//$'\n'/ | }]"
+    fi
+
     test_start "W7 wiring_expect_flag passes when the output holds the needle and labels with the prefix"
     if have_fn wiring_expect_flag "W7"; then
         lines="$(wiring_expect_flag "Z9" "a label" "needle" "xx needle yy")"
