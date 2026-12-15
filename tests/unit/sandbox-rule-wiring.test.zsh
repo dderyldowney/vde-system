@@ -82,13 +82,7 @@ diag_row_not_implemented() { print -r -- "is not Implemented"; }
 diag_no_layer_row() { print -r -- "no layer-table row names"; }
 
 # Prints one PROBLEM line per stale marker that TEXT still holds (case-insensitive).
-present_markers() {
-    local text="${(L)1}" marker
-    shift
-    for marker in "$@"; do
-        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: $(diag_stale_present "$marker")"
-    done
-}
+present_markers() { wiring_present_markers diag_stale_present "$@"; }
 # The body of the Testing Policy section (up to the next "## " heading); empty when absent.
 policy_section() {
     local text="$1" line body=""
