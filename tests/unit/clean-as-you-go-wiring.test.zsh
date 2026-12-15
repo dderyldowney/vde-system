@@ -202,5 +202,11 @@ expect_fail_naming "an empty document is a FAIL naming the file" "dev/null: $(di
 rd_out="$( read_doc AGENTS.md C7; print -r -- "rc=$?:${#REPLY}" )"
 [[ "$rd_out" == "rc=0:"[1-9]* ]] && test_pass "C7: a readable non-empty document is read" || test_fail "C7: readable document" "got: ${rd_out:-<nothing>}"
 
+test_start "C7 each diagnostic builder says what the tool prints, in the wording typed here"
+wiring_expect_wording "C7" "diag_fragment_missing_ci" "fragment missing (any case): x" "$(diag_fragment_missing_ci x)"
+wiring_expect_wording "C7" "diag_retired_present" "retired rule still present: x" "$(diag_retired_present x)"
+wiring_expect_wording "C7" "diag_empty_document" "empty document" "$(diag_empty_document)"
+wiring_expect_wording "C7" "diag_read_failed" "f: cannot read it, the read failed" "$(diag_read_failed f)"
+
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
