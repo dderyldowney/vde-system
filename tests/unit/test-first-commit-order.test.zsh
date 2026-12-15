@@ -4,6 +4,8 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# The shared wiring-check helpers (diag_fragment_missing, missing_frags, wiring_expect_flag, wiring_expect_changed): #935.
+source "${0:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 # Wiring test for the TEST-FIRST EVIDENCE rule (standard TDD practice): tests are written first and run on the current
 # code (RED), the implementation is reworked until they pass, the tests are committed with the implementation they
@@ -65,7 +67,6 @@ has_word() { [[ "$1" =~ "(^|[^[:alnum:]_])${2}([^[:alnum:]_]|\$)" ]]; }
 
 # The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
 # builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
-diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
 diag_word_missing() { print -r -- "word ${1} missing"; }
 diag_no_subsection() { print -r -- "no '${HEADING}' subsection"; }
 diag_row_not_implemented() { print -r -- "not 'Implemented'"; }
@@ -73,14 +74,6 @@ diag_no_layer_row() { print -r -- "no layer-table row"; }
 diag_rule8_lacks_anchor() { print -r -- "rule 8 line lacks the anchor"; }
 diag_no_rule8_line() { print -r -- "no '8.' line"; }
 
-# Prints one PROBLEM line per missing fragment (literal substrings) of TEXT.
-missing_frags() {
-    local text="$1" frag
-    shift
-    for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
-    done
-}
 
 # Prints one PROBLEM line per missing item: the anchor, RED, GREEN, then any extra fragments.
 problems_doc() {
@@ -182,14 +175,7 @@ run_case C8 .gemini/SKILLS/coder.md problems_doc
 run_case C9 .gemini/SKILLS/tester.md problems_doc
 
 # C10: negative controls on in-memory texts.
-expect_flag() {
-    local label="$1" needle="$2" out="$3"
-    if [[ "$out" == *"$needle"* ]]; then
-        test_pass "C10: ${label}"
-    else
-        test_fail "C10: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"
-    fi
-}
+expect_flag() { wiring_expect_flag "C10" "$@"; }
 # Pins a diagnostic builder's output to a wording typed here, apart from the builder: the other pins take their needle from the
 # builder, so a builder that was emptied or reworded would still match them.
 expect_wording() {
@@ -201,13 +187,7 @@ expect_wording() {
     fi
 }
 # Succeeds only when the substitution really changed the text; a vacuous control is a FAIL.
-expect_changed() {
-    local label="$1" before="$2" after="$3"
-    if [[ "$before" == "$after" ]]; then
-        test_fail "C10: ${label}" "substitution did not change the text (vacuous control)"
-        return 1
-    fi
-}
+expect_changed() { wiring_expect_changed "C10" "$@"; }
 
 test_start "C10: negative controls"
 typeset GOOD_DOC="Tests first: the RED run, then the GREEN run; ${ANCHOR}."
