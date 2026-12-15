@@ -13,6 +13,7 @@
 ### **III. Test evidence (RED and GREEN)**
 **Mandatory Evidence of the Heartbeat**:
 - [ ] **RED**: *Describe/Link the failing test created, and paste its literal failing run below.*
+- [ ] For a behaviour-preserving refactor, write `RED: not applicable (refactor)` and paste the passing characterization run from before the change in its place (`.gemini/RULES/workflow.md`).
 - [ ] **GREEN**: *The same test passing after the change; paste its literal passing run below. Both the RED run and the GREEN run must appear in this PR.*
 > **MANDATE**: Paste the **LITERAL TERMINAL OUTPUT** of the verification suite below. Paraphrasing or summaries are forbidden.
 ```text

@@ -49,3 +49,10 @@ AR-WAIT-UNKNOWN-MERGE-STATE	.gemini/RULES/workflow.md	is no longer UNKNOWN	is sh
 AR-WAIT-FOREGROUND-WATCH	.gemini/STATE/handoff.md	not in the foreground	in the foreground	tests/unit/agent-rule-conflicts.test.zsh
 AR-STABLE-RULESET-LOST	.gemini/STATE/handoff.md	its alias workflow still force-pushes it	its alias workflow is unaffected	tests/unit/agent-rule-conflicts.test.zsh
 AR-ACTIVE-USE-DEFINITION-LOST	.gemini/STATE/handoff.md	deployed within the test suite in its appropriate place	deployed somewhere	tests/unit/agent-rule-conflicts.test.zsh
+AR-REFACTOR-BAN-ON-MADE-UP-RED	.gemini/RULES/workflow.md	never present a made-up failing run	present a made-up failing run when needed	tests/unit/agent-rule-conflicts.test.zsh
+AR-REFACTOR-RED-WORD-LOST	.gemini/RULES/workflow.md	RED: not applicable (refactor)	no RED word is needed	tests/unit/agent-rule-conflicts.test.zsh
+AR-REFACTOR-TEMPLATE-LOST	.github/PULL_REQUEST_TEMPLATE.md	For a behaviour-preserving refactor	For a hotfix	tests/unit/agent-rule-conflicts.test.zsh
+AR-REFACTOR-PREAMBLE-LOST	.gemini/RULES/testing-preamble.md	A behaviour-preserving refactor has no failing output	A refactor has failing output	tests/unit/agent-rule-conflicts.test.zsh
+AR-REFACTOR-TESTING-MD-LOST	docs/development/testing.md	has no failing run to show	has a failing run to show	tests/unit/agent-rule-conflicts.test.zsh
+AR-ACTIVE-USE-REPORTS-NEED-DEPLOYMENT	.gemini/STATE/handoff.md	counts toward the two only after the baseline is deployed	counts toward the two	tests/unit/agent-rule-conflicts.test.zsh
+AR-STABLE-ALIAS-EXCEPTION-LOST	docs/governance/vde-spec.md	The one exception is the stable alias	There is no exception	tests/unit/agent-rule-conflicts.test.zsh

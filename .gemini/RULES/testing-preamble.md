@@ -2,7 +2,7 @@
 <!-- @forge (Governance Sentinel) -->
 
 1. Read the Testing Policy first: section `Testing Policy (binding)` in `docs/development/testing.md`, and `.gemini/RULES/testing.md`.
-2. Follow the RED-before-GREEN rule in `docs/development/testing.md` and show the literal failing output before the fix and the literal passing output after it.
+2. Follow the RED-before-GREEN rule in `docs/development/testing.md` and show the literal failing output before the fix and the literal passing output after it. A behaviour-preserving refactor has no failing output: show a passing characterization run before and after instead (`.gemini/RULES/workflow.md`).
 3. Write no fake tests, as defined in `.gemini/RULES/fake_tests.md` and `docs/development/testing.md`.
 4. Keep every test deterministic by following the determinism rules in `docs/development/testing.md`.
 5. Do not run the full suite; run only the tests you were told to run, and report their literal output.
