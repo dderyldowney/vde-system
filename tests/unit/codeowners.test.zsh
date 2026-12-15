@@ -8,6 +8,8 @@ typeset -g _VDE_SELF="${0:A}"
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 vde_test_env_clear_private_list
+# The shared wiring-check helpers (wiring_expect_wording): #935.
+source "${_VDE_SELF:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 typeset -gi TESTS_PASSED=0 TESTS_FAILED=0
 typeset -g GREEN='' RED='' YELLOW='' RESET=''
@@ -140,6 +142,12 @@ main() {
     expect_clean "K6 the real .github/CODEOWNERS passes" "${real}"
 
     rm -rf -- "${tmp}"
+    test_start "K7 each diagnostic builder says what the tool prints, in the wording typed here"
+    wiring_expect_wording "K7" "diag_needs_owner" "a rule needs a pattern and at least one owner" "$(diag_needs_owner)"
+    wiring_expect_wording "K7" "diag_not_the_owner" "is not @dderyldowney" "$(diag_not_the_owner)"
+    wiring_expect_wording "K7" "diag_no_tracked_file" "matches no tracked file" "$(diag_no_tracked_file)"
+    wiring_expect_wording "K7" "diag_duplicate_pattern" "duplicate pattern" "$(diag_duplicate_pattern)"
+
     print -r -- ""
     print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
     (( TESTS_FAILED == 0 )) || return 1
