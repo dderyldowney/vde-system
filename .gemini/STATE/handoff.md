@@ -105,7 +105,7 @@ Marketing-style hero and headline; "What's new" as short benefit blocks in secon
 - In zsh an unquoted separator such as `=====` starts a command substitution and fails: quote separators like `'-----'`.
 - A background shell command is capped at 10 minutes; a ~15 minute pre-push gate can outlive it. Judge a push by the REMOTE sha (`git ls-remote --heads origin <branch>`), not by a task notification. Do not start a second Proof of Life while one is running (they collide on Docker state and locks): wait for the first, then push.
 - A task notification that says a background command "completed" only means the wrapper shell exited; check the log file or process list for the real result.
-- `gh pr checks --watch` waits for every check, including the final summary job; use it before merging.
+- `gh pr checks --watch` waits for every check, including the final summary job; use it before merging, run as the background watcher (`.gemini/RULES/workflow.md`, "Waiting") and not in the foreground.
 - A sub-agent's output is not a commit: review every diff yourself.
 - Running an integration test by hand (tests/integration/jupyterlab-spoke, tech-stack-empirical) ignites real Spokes and the latter runs `vde stop all -f`: stop any Spoke you started afterwards, or the next Proof of Life fails Rule K (3 Spokes max).
 
@@ -151,6 +151,7 @@ Each is a binding rule, not a suggestion. The reason is given so you can apply i
 - **No added recurring cost.** No paid keys, plans or dearer models; free, deterministic checks first; no money amounts in public text.
 - **Recommendations.** When you recommend a tool or a practice, name the industry standard and where to read it, what it protects at this project's scale, its cost, the proof that it works, where it is documented and who keeps it up.
 - **Reports.** Plain words and numbered items with the outcome of each. A status report ends with Done, Waiting on you, Next, and says that #801 and #815 are paused until the baseline is in active use. A handoff reply ends with the new-session prompt. Never print a credential file; read one non-secret field.
+- **Waiting.** Waiting costs no tokens (no model turn is spent while the watcher polls): watch CI and the gate with a background zsh watcher, as `.gemini/RULES/workflow.md` ("Waiting") sets out, and never re-read the status turn after turn.
 - **End of a Strike.** Remove your own worktrees and the exact scratch root your run created (never a `/tmp/vde-*` pattern, which also matches the roots of other runs), delete the merged remote branch (`gh api -X DELETE repos/dderyldowney/vde-system/git/refs/heads/<branch>` when `--delete-branch` could not), and for stale scratch run `bin/vde-reap-scratch.zsh` as a dry run first, then with `--apply`.
 
 ## 10. Keeping this file in sync with an agent's private memory (sanitized)
