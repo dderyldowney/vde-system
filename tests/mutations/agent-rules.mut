@@ -15,17 +15,17 @@ AR-DEBUG-DESCRIPTION-ORDERS-A-SWARM	.gemini/COMMANDS/vde-debug.md	Debug failing 
 AR-WORKFLOW-ORDERS-A-SWARM	.gemini/RULES/workflow.md	use a swarm only when each file's job is large enough to be worth the helper's measured cost	spawn coder sub-agent swarm BEFORE direct edits	tests/unit/mandate-e-wording.test.zsh
 AR-APPROVAL-SENTENCE-LOST	.gemini/RULES/workflow.md	approve merging #N at head <sha8>	approve merging #N	tests/unit/agent-rule-conflicts.test.zsh
 AR-MERGE-WITHOUT-HOLDING	.gemini/RULES/workflow.md	Hold while any check is pending or has failed	Merge when the checks look done	tests/unit/agent-rule-conflicts.test.zsh
-AR-REFACTOR-HAS-NO-STRUCTURAL-RED	.gemini/RULES/workflow.md	structural RED	RED	tests/unit/agent-rule-conflicts.test.zsh
+AR-REFACTOR-HAS-NO-CHARACTERIZATION-RUN	.gemini/RULES/workflow.md	passing characterization run	failing run	tests/unit/agent-rule-conflicts.test.zsh
 AR-BOT-FINDING-TRUSTED	.gemini/RULES/workflow.md	prove each finding before you fix it	trust each finding	tests/unit/agent-rule-conflicts.test.zsh
 AR-BACKTICK-TRAP-LOST	.gemini/RULES/workflow.md	a backtick inside double quotes runs a command	a backtick is harmless	tests/unit/agent-rule-conflicts.test.zsh
 AR-UNEXERCISABLE-LINE-GETS-A-MUTANT	.gemini/RULES/workflow.md	has no mutant	has a mutant	tests/unit/agent-rule-conflicts.test.zsh
-AR-RULESET-LESSON-LOST	.gemini/STATE/handoff.md	The branches are bound by two repository rulesets	The branches are bound by one ruleset	tests/unit/agent-rule-conflicts.test.zsh
+AR-RULESET-LESSON-LOST	.gemini/STATE/handoff.md	The branches are bound by three repository rulesets	The branches are bound by one ruleset	tests/unit/agent-rule-conflicts.test.zsh
 AR-ISSUE-ATTACHMENT-LOST	.gemini/STATE/handoff.md	Ask which existing issue	Pick an issue	tests/unit/agent-rule-conflicts.test.zsh
 AR-SILENT-SKIP-ALLOWED	.gemini/STATE/handoff.md	Say so before you skip a step the owner approved	Skip a step the owner approved	tests/unit/agent-rule-conflicts.test.zsh
 AR-STATE-SNAPSHOT-STALE	.gemini/STATE/MEMORY.md	State snapshot: 2026-12-15	State snapshot: 2026-12-14	tests/unit/agent-state-files.test.zsh
 AR-STATE-LOSES-THE-NEWEST-MERGE	.gemini/STATE/handoff.md	#930 (agent rules that contradicted	#93 (agent rules that contradicted	tests/unit/agent-state-files.test.zsh
-AR-OPEN-CONFIGURATION-GAP-WRITTEN-PUBLICLY	.gemini/STATE/handoff.md	Neither has a bypass, so even a one-line refresh goes through a pull request.	Neither has a bypass, so even a one-line refresh goes through a pull request. `stable` is not covered.	tests/unit/agent-rule-conflicts.test.zsh
-AR-REFACTOR-QUESTION-DECIDED-FOR-THE-OWNER	.gemini/RULES/workflow.md	is the owner's open decision	needs no RED run	tests/unit/agent-rule-conflicts.test.zsh
+AR-OPEN-CONFIGURATION-GAP-WRITTEN-PUBLICLY	.gemini/STATE/handoff.md	None has a bypass, so even a one-line refresh goes through a pull request.	None has a bypass, so even a one-line refresh goes through a pull request. `stable` is not covered.	tests/unit/agent-rule-conflicts.test.zsh
+AR-REFACTOR-RULING-LOST	.gemini/RULES/workflow.md	Owner's ruling, 2026-12-15	is the owner's open decision	tests/unit/agent-rule-conflicts.test.zsh
 AR-FAILED-CHECK-NOT-HELD	.gemini/RULES/workflow.md	pending or has failed (GitHub	pending (GitHub	tests/unit/agent-rule-conflicts.test.zsh
 AR-FORK-SCOPE-LOST	.gemini/RULES/workflow.md	whose head branch is in this repository	whose head branch exists	tests/unit/agent-rule-conflicts.test.zsh
 AR-TITLE-WRITTEN-INTO-SCRIPT	.gemini/RULES/workflow.md	never write a title into the script text	write the title into the script text	tests/unit/agent-rule-conflicts.test.zsh
@@ -47,3 +47,5 @@ AR-WAIT-TIMEOUT-IS-FAILURE	.gemini/RULES/workflow.md	a timeout returns 1	a timeo
 AR-WAIT-EMPTY-LIST-IS-DONE	.gemini/RULES/workflow.md	is not empty and nothing is pending	has nothing pending	tests/unit/agent-rule-conflicts.test.zsh
 AR-WAIT-UNKNOWN-MERGE-STATE	.gemini/RULES/workflow.md	is no longer UNKNOWN	is shown	tests/unit/agent-rule-conflicts.test.zsh
 AR-WAIT-FOREGROUND-WATCH	.gemini/STATE/handoff.md	not in the foreground	in the foreground	tests/unit/agent-rule-conflicts.test.zsh
+AR-STABLE-RULESET-LOST	.gemini/STATE/handoff.md	its alias workflow still force-pushes it	its alias workflow is unaffected	tests/unit/agent-rule-conflicts.test.zsh
+AR-ACTIVE-USE-DEFINITION-LOST	.gemini/STATE/handoff.md	deployed within the test suite in its appropriate place	deployed somewhere	tests/unit/agent-rule-conflicts.test.zsh
