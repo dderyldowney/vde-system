@@ -1,0 +1,132 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+
+# This script's own path, kept before main(): inside a function $0 is the function name.
+typeset -g _VDE_SELF="${0:A}"
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+vde_test_env_clear_private_list
+
+# Unit tests for tests/lib/wiring-check.zsh, the one home of the wiring-check helpers the unit suites share (#935): the
+# fragment-missing message builder, the missing-fragments checker and the expect_flag / expect_changed assertions.
+# Each wording below is typed here on purpose: it pins the library's output apart from the library's own builder.
+
+typeset -gi TESTS_PASSED=0 TESTS_FAILED=0
+typeset -g GREEN='' RED='' YELLOW='' RESET=''
+[[ -t 1 ]] && { GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[0;33m'; RESET='\033[0m'; }
+test_start() { print -r -- "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -r -- "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -r -- "${RED}[FAIL]${RESET} $1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+
+typeset -gr LIB="${_VDE_SELF:A:h:h}/lib/wiring-check.zsh"
+
+# Fails the named check when function FN is not defined, so a missing library reads as a FAIL naming it, never as a crash.
+have_fn() {
+    (( $+functions[$1] )) && return 0
+    test_fail "$2" "function ${1} is not defined (is ${LIB:t} sourced?)"
+    return 1
+}
+
+# Runs ASSERTION in a subshell-free way and reports the pass and fail counters it moved, as "P F".
+counters_after() {
+    local -i p0=TESTS_PASSED f0=TESTS_FAILED
+    "$@" > /dev/null
+    REPLY="$(( TESTS_PASSED - p0 )) $(( TESTS_FAILED - f0 ))"
+    TESTS_PASSED=p0 TESTS_FAILED=f0
+}
+
+main() {
+    local out lines
+    local -i rc
+    test_start "W1 the library file exists and sources cleanly"
+    if [[ -f "${LIB}" ]]; then
+        source "${LIB}" && test_pass "W1 ${LIB:t} sourced" || test_fail "W1" "sourcing ${LIB:t} failed"
+    else
+        test_fail "W1" "${LIB:t} is missing from tests/lib"
+    fi
+
+    test_start "W2 diag_fragment_missing words the message once"
+    if have_fn diag_fragment_missing "W2"; then
+        [[ "$(diag_fragment_missing 'abc def')" == "fragment missing: abc def" ]] \
+            && test_pass "W2 message is 'fragment missing: <fragment>'" \
+            || test_fail "W2" "got [$(diag_fragment_missing 'abc def')]"
+    fi
+
+    test_start "W3 missing_frags prints nothing when every fragment is present"
+    if have_fn missing_frags "W3"; then
+        out="$(missing_frags 'one two three' one 'two thr' three)"
+        [[ -z "${out}" ]] && test_pass "W3 no problem for a text that holds every fragment" \
+            || test_fail "W3" "expected nothing, got [${out}]"
+
+        test_start "W4 missing_frags prints one PROBLEM line per missing fragment, in list order"
+        out="$(missing_frags 'one two three' one nine two ten)"
+        [[ "${out}" == $'PROBLEM: fragment missing: nine\nPROBLEM: fragment missing: ten' ]] \
+            && test_pass "W4 the two absent fragments are named, the present ones are not" \
+            || test_fail "W4" "got [${out//$'\n'/ | }]"
+
+        test_start "W5 missing_frags matches case-sensitively and by substring"
+        out="$(missing_frags 'Hello World' hello 'o W')"
+        [[ "${out}" == 'PROBLEM: fragment missing: hello' ]] \
+            && test_pass "W5 'hello' is missing, 'o W' is found" \
+            || test_fail "W5" "got [${out//$'\n'/ | }]"
+
+        test_start "W6 missing_frags reports every fragment against an empty text and succeeds"
+        out="$(missing_frags '' a b)"
+        [[ "${out}" == $'PROBLEM: fragment missing: a\nPROBLEM: fragment missing: b' ]] \
+            && test_pass "W6 both fragments reported for an empty text" \
+            || test_fail "W6" "got [${out//$'\n'/ | }]"
+        missing_frags '' a > /dev/null
+        (( $? == 0 )) && test_pass "W6 the checker's status is 0 (the output is the verdict)" \
+            || test_fail "W6" "status was $?"
+    fi
+
+    test_start "W7 wiring_expect_flag passes when the output holds the needle and labels with the prefix"
+    if have_fn wiring_expect_flag "W7"; then
+        lines="$(wiring_expect_flag "Z9" "a label" "needle" "xx needle yy")"
+        [[ "${lines}" == *"[PASS]"*"Z9: a label" ]] \
+            && test_pass "W7 PASS line carries the prefix and the label" \
+            || test_fail "W7" "got [${lines}]"
+
+        test_start "W8 wiring_expect_flag fails, naming needle and output, when the needle is absent"
+        lines="$(wiring_expect_flag "Z9" "a label" "needle" "something else")"
+        [[ "${lines}" == *"[FAIL]"*"Z9: a label: expected diagnostic 'needle', got: something else" ]] \
+            && test_pass "W8 FAIL line names the needle and what was printed" \
+            || test_fail "W8" "got [${lines}]"
+
+        test_start "W9 wiring_expect_flag says <nothing> for an empty output"
+        lines="$(wiring_expect_flag "Z9" "a label" "needle" "")"
+        [[ "${lines}" == *"got: <nothing>" ]] \
+            && test_pass "W9 an empty output reads <nothing>" \
+            || test_fail "W9" "got [${lines}]"
+
+        test_start "W10 wiring_expect_flag moves the caller's counters (pass +1, then fail +1)"
+        counters_after wiring_expect_flag "Z9" "l" "n" "n"
+        [[ "${REPLY}" == "1 0" ]] && test_pass "W10 a hit adds one pass" || test_fail "W10 hit" "counters moved [${REPLY}]"
+        counters_after wiring_expect_flag "Z9" "l" "n" "x"
+        [[ "${REPLY}" == "0 1" ]] && test_pass "W10 a miss adds one fail" || test_fail "W10 miss" "counters moved [${REPLY}]"
+    fi
+
+    test_start "W11 wiring_expect_changed is silent and succeeds when the text changed"
+    if have_fn wiring_expect_changed "W11"; then
+        lines="$(wiring_expect_changed "Z9" "a label" "before" "after")"; rc=$?
+        [[ -z "${lines}" && ${rc} -eq 0 ]] \
+            && test_pass "W11 no output, status 0 for a changed text" \
+            || test_fail "W11" "rc=${rc} output [${lines}]"
+
+        test_start "W12 wiring_expect_changed fails and returns 1 for an unchanged text (a vacuous control)"
+        lines="$(wiring_expect_changed "Z9" "a label" "same" "same")"; rc=$?
+        [[ "${lines}" == *"[FAIL]"*"Z9: a label: substitution did not change the text (vacuous control)" && ${rc} -eq 1 ]] \
+            && test_pass "W12 vacuous control is failed under the prefix, status 1" \
+            || test_fail "W12" "rc=${rc} output [${lines}]"
+    fi
+
+    print -r -- ""
+    print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+    (( TESTS_FAILED == 0 )) || return 1
+    return 0
+}
+
+main "$@"
+exit $?

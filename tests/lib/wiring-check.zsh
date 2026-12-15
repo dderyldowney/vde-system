@@ -1,0 +1,45 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+
+# Wiring-check helpers the unit suites share (#935). Source this file from a suite; do not copy its functions into the suite.
+# It expects the suite to define test_pass and test_fail (and the TESTS_PASSED / TESTS_FAILED counters they move), as every
+# unit suite does. Each message is defined ONCE here, so rewording it is one edit, and each suite's own pin of the wording is
+# typed apart from the builder (tests/unit/wiring-check-lib.test.zsh pins this library the same way).
+
+# The message a checker prints for a fragment the text does not hold.
+diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
+
+# missing_frags TEXT FRAG...: prints one "PROBLEM: <message>" line per fragment that TEXT does not hold (case-sensitive,
+# substring). The output is the verdict; the status is always 0.
+missing_frags() {
+    local text="$1" frag
+    shift
+    for frag in "$@"; do
+        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
+    done
+    return 0
+}
+
+# wiring_expect_flag PREFIX LABEL NEEDLE OUT: passes when OUT holds NEEDLE; otherwise fails naming the needle and what was printed.
+# The reported name is "PREFIX: LABEL".
+wiring_expect_flag() {
+    local prefix="$1" label="$2" needle="$3" out="$4"
+    if [[ "$out" == *"$needle"* ]]; then
+        test_pass "${prefix}: ${label}"
+    else
+        test_fail "${prefix}: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"
+    fi
+}
+
+# wiring_expect_changed PREFIX LABEL BEFORE AFTER: guards a mutation against being a no-op. Returns 1, after failing the check,
+# when AFTER equals BEFORE (a vacuous control); otherwise prints nothing and returns 0.
+wiring_expect_changed() {
+    local prefix="$1" label="$2" before="$3" after="$4"
+    if [[ "$before" == "$after" ]]; then
+        test_fail "${prefix}: ${label}" "substitution did not change the text (vacuous control)"
+        return 1
+    fi
+    return 0
+}
