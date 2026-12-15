@@ -215,5 +215,10 @@ else
     test_fail "W9: directory in place of a file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
 fi
 
+test_start "W9 each diagnostic builder says what the tool prints, in the wording typed here"
+wiring_expect_wording "W9" "diag_stale_present" "stale wording still present: x" "$(diag_stale_present x)"
+wiring_expect_wording "W9" "diag_row_not_implemented" "is not Implemented" "$(diag_row_not_implemented)"
+wiring_expect_wording "W9" "diag_no_layer_row" "no layer-table row names" "$(diag_no_layer_row)"
+
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
