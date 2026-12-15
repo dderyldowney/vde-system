@@ -21,6 +21,12 @@ typeset -gr OWNER='@dderyldowney'
 # check_codeowners FILE: prints one problem per line, nothing when the file is sound. A rule is "<pattern> <owner>...". A pattern
 # is judged the way git judges a pathspec after its leading slash is dropped: it must match at least one tracked file, so a typo
 # or a renamed path cannot silently stop covering a file. Every owner must be the repository owner.
+# The diagnostic texts check_codeowners prints. Each is defined ONCE here: the checker prints it and the test that pins it
+# builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
+diag_needs_owner() { print -r -- "a rule needs a pattern and at least one owner"; }
+diag_not_the_owner() { print -r -- "is not ${OWNER}"; }
+diag_no_tracked_file() { print -r -- "matches no tracked file"; }
+diag_duplicate_pattern() { print -r -- "duplicate pattern"; }
 check_codeowners() {
     local file="$1" raw pat o n
     local -i lineno=0
@@ -32,14 +38,14 @@ check_codeowners() {
         [[ "${raw}" =~ '^[[:space:]]*(#|$)' ]] && continue
         w=( ${=raw} )
         pat="${w[1]}"
-        if (( ${#w} < 2 )); then print -r -- "line ${lineno}: ${pat}: a rule needs a pattern and at least one owner"; continue; fi
+        if (( ${#w} < 2 )); then print -r -- "line ${lineno}: ${pat}: $(diag_needs_owner)"; continue; fi
         for o in "${(@)w[2,-1]}"; do
-            [[ "${o}" == "${OWNER}" ]] || print -r -- "line ${lineno}: ${pat}: owner ${o} is not ${OWNER}"
+            [[ "${o}" == "${OWNER}" ]] || print -r -- "line ${lineno}: ${pat}: owner ${o} $(diag_not_the_owner)"
         done
-        (( ${+seen[${pat}]} )) && print -r -- "line ${lineno}: ${pat}: duplicate pattern"
+        (( ${+seen[${pat}]} )) && print -r -- "line ${lineno}: ${pat}: $(diag_duplicate_pattern)"
         seen[${pat}]=1
         n="$(git -C "${REPO}" ls-files -- "${pat#/}" | wc -l)"
-        (( n > 0 )) || print -r -- "line ${lineno}: ${pat}: matches no tracked file"
+        (( n > 0 )) || print -r -- "line ${lineno}: ${pat}: $(diag_no_tracked_file)"
     done < "${file}"
 }
 
@@ -96,13 +102,13 @@ main() {
     print -r -- $'# a comment\n\n/bin/vde-test-size.zsh @dderyldowney\n/githooks/ @dderyldowney' > "${tmp}/good"
     expect_clean "K2 a sound fixture passes" "${tmp}/good"
     print -r -- '/bin/vde-test-size.zsh' > "${tmp}/noowner"
-    expect_problem "K2 a rule without an owner is reported" "${tmp}/noowner" "needs a pattern and at least one owner"
+    expect_problem "K2 a rule without an owner is reported" "${tmp}/noowner" "$(diag_needs_owner)"
     print -r -- '/bin/vde-test-size.zsh @someone-else' > "${tmp}/wrong"
-    expect_problem "K2 a different owner is reported" "${tmp}/wrong" "is not @dderyldowney"
+    expect_problem "K2 a different owner is reported" "${tmp}/wrong" "$(diag_not_the_owner)"
     print -r -- '/bin/vde-test-sizee.zsh @dderyldowney' > "${tmp}/typo"
-    expect_problem "K3 a pattern that matches no tracked file is reported" "${tmp}/typo" "matches no tracked file"
+    expect_problem "K3 a pattern that matches no tracked file is reported" "${tmp}/typo" "$(diag_no_tracked_file)"
     print -r -- $'/githooks/ @dderyldowney\n/githooks/ @dderyldowney' > "${tmp}/dup"
-    expect_problem "K4 a duplicate pattern is reported" "${tmp}/dup" "duplicate pattern"
+    expect_problem "K4 a duplicate pattern is reported" "${tmp}/dup" "$(diag_duplicate_pattern)"
 
     # K5 the files that must stay covered: every tracked file under the governed directories, plus the named files (the gate and
     # the libraries it and the audit load, the checks, the lists, the policy documents, the CI workflows, the tests that guard the
