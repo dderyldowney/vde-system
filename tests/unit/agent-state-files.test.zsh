@@ -341,6 +341,10 @@ main() {
         'bin/vde-run-touched-suites.zsh'
         'never touches'
         'active-use loop'
+        '#927'
+        '#929'
+        '#930'
+        'approve merging #'
     )
     typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' 'VDE2 direction' '#902' '#904' '#905' '#906' 'test-health baseline' 'layer-removal proof' '#908' '#909' '#910' '#911' '#913' '#915' '#917' '#920' 'the baseline study is complete')
     typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875' 'NEXT ACTION: the baseline study is complete')
@@ -455,6 +459,12 @@ main() {
         'adoption step 3 (actionlint and yamllint in CI) and'
         'Open: adoption step 3 (actionlint'
         '(only after adoption step 3 has merged)'
+        # Refresh of 2026-12-15 (after #925 to #930): the 2026-12-14 snapshot, and the two items that #927 and #929 fixed.
+        'State snapshot: 2026-12-14'
+        '# VDE Session Handover: 2026-12-14'
+        'Parked, not issues: the harness'
+        'Parked, not issues: the mutation harness'
+        'refuses to run inside the push gate'
     )
 
 

@@ -105,6 +105,12 @@ main() {
         ".gemini/RULES/fake_tests.md|yume-"
         ".gemini/RULES/workflow.md|yume--"
         "AGENTS.md|yume-"
+        # an open configuration gap and an unverified claim stay out of public text; the refactor question is the owner's
+        ".gemini/STATE/handoff.md|\`stable\` is not covered"
+        ".gemini/STATE/handoff.md|should also refuse deletion"
+        ".gemini/STATE/handoff.md|refused for every account"
+        ".gemini/RULES/workflow.md|Never invent a failing run"
+        ".gemini/RULES/workflow.md|is refused by the guards"
         # no standing permission to open issues or pull requests
         "AGENTS.md|PRE-AUTHORIZED"
     )
@@ -128,6 +134,38 @@ main() {
         ".gemini/RULES/throttle.md|label it unverified"
         "AGENTS.md|only with the User's go-ahead"
     )
+    # AC3: the rules the process depends on are written in the repository, not only in an agent's memory (Refs #782).
+    local -a written=(
+        ".gemini/RULES/workflow.md|approve merging #N at head <sha8>"
+        ".gemini/RULES/workflow.md|A bare \"merge\""
+        ".gemini/RULES/workflow.md|Hold while any check is pending or mergeability is UNKNOWN"
+        ".gemini/RULES/workflow.md|approved head is on the remote"
+        ".gemini/RULES/workflow.md|Set Waiting on to You before the halt"
+        ".gemini/RULES/workflow.md|zsh script file that sets \`SHA\`, \`SUBJECT\` and \`BODY\`"
+        ".gemini/RULES/workflow.md|\`wo verify\`"
+        ".gemini/RULES/workflow.md|fast-forward the main checkout"
+        ".gemini/RULES/workflow.md|bin/vde-check-pr-evidence.zsh"
+        ".gemini/RULES/workflow.md|structural RED"
+        ".gemini/RULES/workflow.md|refresh the counts"
+        ".gemini/RULES/workflow.md|prove each finding before you fix it"
+        ".gemini/RULES/workflow.md|after the remote head shows the fix"
+        ".gemini/RULES/workflow.md|read each FAIL line"
+        ".gemini/RULES/workflow.md|a backtick inside double quotes runs a command"
+        ".gemini/RULES/workflow.md|has no mutant"
+        ".gemini/RULES/workflow.md|amend a commit that is not pushed"
+        ".gemini/STATE/handoff.md|Ask which existing issue"
+        ".gemini/STATE/handoff.md|A suggestion from the owner is a hypothesis"
+        ".gemini/STATE/handoff.md|Say so before you skip a step the owner approved"
+        ".gemini/STATE/handoff.md|no money amounts in public text"
+        ".gemini/STATE/handoff.md|wo found"
+        ".gemini/STATE/handoff.md|counts a skipped job as a success"
+        ".gemini/STATE/handoff.md|two repository rulesets"
+        ".gemini/STATE/handoff.md|Done, Waiting on you, Next"
+        ".gemini/RULES/workflow.md|is the owner's open decision"
+        ".gemini/RULES/workflow.md|\`wo set N ...\` for an issue"
+        ".gemini/RULES/workflow.md|has been refused by the permission guards (observed)"
+    )
+    check_present AC3 "${written[@]}"
     check_gone AC1 "${gone[@]}"
     check_present AC2 "${present[@]}"
     check_named_things_exist
