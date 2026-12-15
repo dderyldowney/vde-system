@@ -448,6 +448,13 @@ main() {
         'or #836.` (the baseline study is complete)'
         'start #823, the standards map.` (the baseline study is complete)'
         'both are done, see the next bullet'
+        # Refresh after #922 to #924 (2026-12-14): adoption step 3 (actionlint and yamllint in CI) is merged in #922, so no file may call it
+        # next or open, and the optional starters no longer wait for it.
+        'then actionlint and yamllint in CI (next)'
+        '3 actionlint and yamllint in CI (next, its own Strike)'
+        'adoption step 3 (actionlint and yamllint in CI) and'
+        'Open: adoption step 3 (actionlint'
+        '(only after adoption step 3 has merged)'
     )
 
 
