@@ -174,5 +174,9 @@ else
     test_fail "M8: directory in place of a file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
 fi
 
+test_start "M8 each diagnostic builder says what the tool prints, in the wording typed here"
+wiring_expect_wording "M8" "diag_old_copy_label" "old copy still present" "$(diag_old_copy_label)"
+wiring_expect_wording "M8" "diag_old_copy_present" "old copy still present: x" "$(diag_old_copy_present x)"
+
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
