@@ -84,6 +84,11 @@ main() {
         ".gemini/RULES/token_economy.md|the literal RED and GREEN runs"
         # the owner's evidence format is its own change: the rules say where the evidence goes, not what a commit holds
         # the build cache is not pruned by hand (#858), and scratch is removed
+        # #778 is closed (2026-12-15, #928): no state file may still say it stays open
+        ".gemini/STATE/MEMORY.md|#778 stays open"
+        ".gemini/STATE/session_handover.md|#778 stays open"
+        ".gemini/STATE/handoff.md|#778 stays open"
+        "plans/session_handover_remediation.md|#778 stays open"
         ".gemini/STATE/handoff.md|docker builder prune"
         ".gemini/STATE/handoff.md|inside the scratchpad and leave it"
         # nothing is written inside the project for debugging, and nothing is staged wholesale
@@ -138,7 +143,7 @@ main() {
     local -a written=(
         ".gemini/RULES/workflow.md|approve merging #N at head <sha8>"
         ".gemini/RULES/workflow.md|A bare \"merge\""
-        ".gemini/RULES/workflow.md|Hold while any check is pending or mergeability is UNKNOWN"
+        ".gemini/RULES/workflow.md|Hold while any check is pending or has failed"
         ".gemini/RULES/workflow.md|approved head is on the remote"
         ".gemini/RULES/workflow.md|Set Waiting on to You before the halt"
         ".gemini/RULES/workflow.md|zsh script file that sets \`SHA\`, \`SUBJECT\` and \`BODY\`"
@@ -162,7 +167,16 @@ main() {
         ".gemini/STATE/handoff.md|two repository rulesets"
         ".gemini/STATE/handoff.md|Done, Waiting on you, Next"
         ".gemini/RULES/workflow.md|is the owner's open decision"
-        ".gemini/RULES/workflow.md|\`wo set N ...\` for an issue"
+        ".gemini/RULES/workflow.md|\`wo set N waiting You\` for an issue"
+        ".gemini/RULES/workflow.md|or mergeability is UNKNOWN"
+        ".gemini/RULES/workflow.md|whose head branch is in this repository"
+        ".gemini/RULES/workflow.md|never write a title into the script text"
+        ".gemini/RULES/workflow.md|write [REDACTED] in its place"
+        ".gemini/RULES/workflow.md|no commit to name"
+        ".gemini/RULES/workflow.md|entry point in the same pull request"
+        ".gemini/STATE/handoff.md|the exact scratch root your run created"
+        ".gemini/STATE/handoff.md|When you recommend a tool or a practice, name the industry standard"
+        ".gemini/STATE/handoff.md|Remove your own worktrees"
         ".gemini/RULES/workflow.md|has been refused by the permission guards (observed)"
     )
     check_present AC3 "${written[@]}"

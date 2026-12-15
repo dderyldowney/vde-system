@@ -14,7 +14,7 @@ AR-PLAN-DESCRIPTION-ORDERS-A-SWARM	.gemini/COMMANDS/vde-plan.md	starting with th
 AR-DEBUG-DESCRIPTION-ORDERS-A-SWARM	.gemini/COMMANDS/vde-debug.md	Debug failing VDE tests or runtime errors: classify	Debug failing VDE tests or runtime errors with a parallel swarm: classify	tests/unit/mandate-e-wording.test.zsh
 AR-WORKFLOW-ORDERS-A-SWARM	.gemini/RULES/workflow.md	use a swarm only when each file's job is large enough to be worth the helper's measured cost	spawn coder sub-agent swarm BEFORE direct edits	tests/unit/mandate-e-wording.test.zsh
 AR-APPROVAL-SENTENCE-LOST	.gemini/RULES/workflow.md	approve merging #N at head <sha8>	approve merging #N	tests/unit/agent-rule-conflicts.test.zsh
-AR-MERGE-WITHOUT-HOLDING	.gemini/RULES/workflow.md	Hold while any check is pending or mergeability is UNKNOWN	Merge when the checks look done	tests/unit/agent-rule-conflicts.test.zsh
+AR-MERGE-WITHOUT-HOLDING	.gemini/RULES/workflow.md	Hold while any check is pending or has failed	Merge when the checks look done	tests/unit/agent-rule-conflicts.test.zsh
 AR-REFACTOR-HAS-NO-STRUCTURAL-RED	.gemini/RULES/workflow.md	structural RED	RED	tests/unit/agent-rule-conflicts.test.zsh
 AR-BOT-FINDING-TRUSTED	.gemini/RULES/workflow.md	prove each finding before you fix it	trust each finding	tests/unit/agent-rule-conflicts.test.zsh
 AR-BACKTICK-TRAP-LOST	.gemini/RULES/workflow.md	a backtick inside double quotes runs a command	a backtick is harmless	tests/unit/agent-rule-conflicts.test.zsh
@@ -26,3 +26,14 @@ AR-STATE-SNAPSHOT-STALE	.gemini/STATE/MEMORY.md	State snapshot: 2026-12-15	State
 AR-STATE-LOSES-THE-NEWEST-MERGE	.gemini/STATE/handoff.md	#930 (agent rules that contradicted	#93 (agent rules that contradicted	tests/unit/agent-state-files.test.zsh
 AR-OPEN-CONFIGURATION-GAP-WRITTEN-PUBLICLY	.gemini/STATE/handoff.md	Neither has a bypass, so even a one-line refresh goes through a pull request.	Neither has a bypass, so even a one-line refresh goes through a pull request. `stable` is not covered.	tests/unit/agent-rule-conflicts.test.zsh
 AR-REFACTOR-QUESTION-DECIDED-FOR-THE-OWNER	.gemini/RULES/workflow.md	is the owner's open decision	needs no RED run	tests/unit/agent-rule-conflicts.test.zsh
+AR-FAILED-CHECK-NOT-HELD	.gemini/RULES/workflow.md	pending or has failed (GitHub	pending (GitHub	tests/unit/agent-rule-conflicts.test.zsh
+AR-FORK-SCOPE-LOST	.gemini/RULES/workflow.md	whose head branch is in this repository	whose head branch exists	tests/unit/agent-rule-conflicts.test.zsh
+AR-TITLE-WRITTEN-INTO-SCRIPT	.gemini/RULES/workflow.md	never write a title into the script text	write the title into the script text	tests/unit/agent-rule-conflicts.test.zsh
+AR-OUTPUT-NOT-REDACTED	.gemini/RULES/workflow.md	write [REDACTED] in its place	paste it as it is	tests/unit/agent-rule-conflicts.test.zsh
+AR-DECLINE-NEEDS-A-COMMIT	.gemini/RULES/workflow.md	there is no commit to name	name the commit	tests/unit/agent-rule-conflicts.test.zsh
+AR-ISSUE-HALT-COMMAND-INCOMPLETE	.gemini/RULES/workflow.md	`wo set N waiting You` for an issue	`wo set N ...` for an issue	tests/unit/agent-rule-conflicts.test.zsh
+AR-SCRATCH-WILDCARD	.gemini/STATE/handoff.md	the exact scratch root your run created	the `/tmp/vde-*` roots	tests/unit/agent-rule-conflicts.test.zsh
+AR-MAIN-CONVERSION-LOST	.gemini/RULES/workflow.md	entry point in the same pull request	entry point later	tests/unit/agent-rule-conflicts.test.zsh
+AR-RECOMMENDATION-STANDARD-LOST	.gemini/STATE/handoff.md	When you recommend a tool or a practice, name the industry standard and where to read it	When you recommend a tool or a practice, name the tool	tests/unit/agent-rule-conflicts.test.zsh
+AR-CLEANUP-RULE-LOST	.gemini/STATE/handoff.md	Remove your own worktrees	Remove worktrees	tests/unit/agent-rule-conflicts.test.zsh
+AR-778-STAYS-OPEN	.gemini/STATE/handoff.md	#778 is closed (2026-12-15, #928)	#778 stays open	tests/unit/agent-rule-conflicts.test.zsh
