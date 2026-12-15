@@ -1,0 +1,120 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+
+# This script's own path, kept before main(): inside a function $0 is the function name.
+typeset -g _VDE_SELF="${0:A}"
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+
+# Wiring test for the standing order that the unit suites read as living documentation (#937): the policy states it, the
+# agent rule points at it, and each statement a reader of the guides depends on is present. The guides (User's Guide,
+# Getting Started, Developer's Handbook) are generated from the suites' display text, so the order must be stated once,
+# in docs/development/testing.md, and pointed at from .gemini/RULES/testing.md.
+
+typeset -gi TESTS_PASSED=0 TESTS_FAILED=0
+typeset -g GREEN='' RED='' YELLOW='' RESET=''
+[[ -t 1 ]] && { GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[0;33m'; RESET='\033[0m'; }
+test_start() { print -r -- "${YELLOW}[TEST]${RESET} $1"; }
+test_pass()  { print -r -- "${GREEN}[PASS]${RESET} $1"; TESTS_PASSED=$(( TESTS_PASSED + 1 )); }
+test_fail()  { print -r -- "${RED}[FAIL]${RESET} $1: $2"; TESTS_FAILED=$(( TESTS_FAILED + 1 )); }
+
+typeset -gr ROOT="${_VDE_SELF:A:h:h:h}"
+typeset -gr POLICY='docs/development/testing.md'
+typeset -gr RULE='.gemini/RULES/testing.md'
+typeset -gr HEADING='### Suites read as living documentation (binding)'
+
+# Each statement the subsection must carry, as a fixed fragment.
+typeset -ga POLICY_FRAGS=(
+    'reads like the Proof of Life'
+    'what is true of the project'
+    'written apart from the check code'
+    'generated from'
+    'only the structure'
+    'backed by a test'
+    'shown to fail on a violating fixture'
+    'no mythos'
+    'not built yet'
+)
+
+# The diagnostic texts the checkers print. Each is defined ONCE here: a checker prints it and the pin that proves it builds
+# its needle from the same function.
+diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
+diag_no_heading() { print -r -- "no '${HEADING}' subsection"; }
+
+# section TEXT: the lines of the subsection HEADING, up to the next heading of level 2 or 3.
+section() {
+    local line
+    local -i on=0
+    while IFS= read -r line; do
+        if (( on )); then
+            [[ "$line" == '## '* || "$line" == '### '* ]] && break
+            print -r -- "$line"
+        elif [[ "$line" == "${HEADING}" ]]; then
+            on=1
+        fi
+    done <<< "$1"
+}
+
+# policy_problems TEXT: one PROBLEM line per statement the subsection lacks (or one for a missing subsection).
+policy_problems() {
+    local sec frag
+    sec="$(section "$1")"
+    [[ -n "${sec}" ]] || { print -r -- "PROBLEM: $(diag_no_heading)"; return 0; }
+    for frag in "${POLICY_FRAGS[@]}"; do
+        [[ "${sec}" == *"${frag}"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "${frag}")"
+    done
+    return 0
+}
+
+# rule_problems TEXT: one PROBLEM line when the agent rule does not point at the subsection.
+rule_problems() {
+    [[ "$1" == *'Suites read as living documentation'* && "$1" == *'docs/development/testing.md'* ]] \
+        || print -r -- "PROBLEM: $(diag_fragment_missing 'Suites read as living documentation')"
+    return 0
+}
+
+expect_clean() {
+    local label="$1" out="$2"
+    test_start "${label}"
+    [[ -z "${out}" ]] && test_pass "${label}" || test_fail "${label}" "${out//$'\n'/ | }"
+}
+expect_flag() {
+    local label="$1" needle="$2" out="$3"
+    test_start "${label}"
+    [[ "${out}" == *"${needle}"* ]] && test_pass "${label}" || test_fail "${label}" "wanted [${needle}], got [${out//$'\n'/ | }]"
+}
+
+main() {
+    local policy rule
+    [[ -f "${ROOT}/${POLICY}" && -f "${ROOT}/${RULE}" ]] || { test_fail "files" "${POLICY} or ${RULE} is missing"; return 1; }
+    policy="$(<"${ROOT}/${POLICY}")"
+    rule="$(<"${ROOT}/${RULE}")"
+
+    expect_clean "L1 the Testing Policy states the living-documentation standing order" "$(policy_problems "${policy}")"
+    expect_clean "L2 the agent testing rule points at the subsection" "$(rule_problems "${rule}")"
+
+    # L3: the checkers can fail, and each pin names the right statement.
+    local mutated frag
+    for frag in "${POLICY_FRAGS[@]}"; do
+        mutated="${policy//${frag}/}"
+        [[ "${mutated}" != "${policy}" ]] || { test_fail "L3 no-'${frag}' sample" "the fragment is not in the policy (vacuous control)"; continue; }
+        expect_flag "L3 a policy without '${frag}' is flagged" "$(diag_fragment_missing "${frag}")" "$(policy_problems "${mutated}")"
+    done
+    mutated="${policy//${HEADING}/### Something else}"
+    expect_flag "L3 a policy without the subsection is flagged" "$(diag_no_heading)" "$(policy_problems "${mutated}")"
+    expect_flag "L3 an agent rule that does not point at the subsection is flagged" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "no pointer here")"
+
+    # L4: the wording of each builder, typed here apart from the builder.
+    [[ "$(diag_fragment_missing x)" == "fragment missing: x" ]] && test_pass "L4 wording of diag_fragment_missing" || test_fail "L4 diag_fragment_missing" "reworded"
+    [[ "$(diag_no_heading)" == "no '### Suites read as living documentation (binding)' subsection" ]] && test_pass "L4 wording of diag_no_heading" || test_fail "L4 diag_no_heading" "reworded"
+
+    print -r -- ""
+    print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+    (( TESTS_FAILED == 0 )) || return 1
+    return 0
+}
+
+main "$@"
+exit $?
