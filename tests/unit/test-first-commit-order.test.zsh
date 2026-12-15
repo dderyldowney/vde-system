@@ -4,7 +4,7 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
-# The shared wiring-check helpers (diag_fragment_missing, missing_frags, wiring_expect_flag, wiring_expect_changed): #935.
+# The shared wiring-check helpers (diag_fragment_missing, missing_frags, wiring_expect_flag, wiring_expect_changed, wiring_expect_wording): #935.
 source "${0:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 # Wiring test for the TEST-FIRST EVIDENCE rule (standard TDD practice): tests are written first and run on the current
@@ -178,14 +178,7 @@ run_case C9 .gemini/SKILLS/tester.md problems_doc
 expect_flag() { wiring_expect_flag "C10" "$@"; }
 # Pins a diagnostic builder's output to a wording typed here, apart from the builder: the other pins take their needle from the
 # builder, so a builder that was emptied or reworded would still match them.
-expect_wording() {
-    local label="$1" want="$2" got="$3"
-    if [[ "$got" == "$want" ]]; then
-        test_pass "C10: wording of ${label}"
-    else
-        test_fail "C10: wording of ${label}" "expected '${want}', got: ${got:-<nothing>}"
-    fi
-}
+expect_wording() { wiring_expect_wording "C10" "$@"; }
 # Succeeds only when the substitution really changed the text; a vacuous control is a FAIL.
 expect_changed() { wiring_expect_changed "C10" "$@"; }
 
