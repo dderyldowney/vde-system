@@ -7,6 +7,8 @@ typeset _ZSH_PURE=${(%):-%x}
 typeset -g _VDE_SELF="${0:A}"
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# The shared wiring-check helpers (diag_fragment_missing, missing_frags, wiring_expect_flag, wiring_expect_changed): #935.
+source "${_VDE_SELF:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 # Loads the markers of file F (empty, whitespace-only and # comment lines skipped) into PRIVATE_MARKERS; fails when F is unreadable or empty.
 load_private_markers() {
@@ -28,7 +30,6 @@ load_private_markers() {
 diag_order_reversed() { print -r -- "${2} is first, ${1} must be worked first"; }
 # The snapshot-line count message tail: "found N".
 diag_snapshot_found() { print -r -- "found ${1}"; }
-diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
 diag_shape_present() { print -r -- "private shape present: ${1}"; }
 diag_number_missing() { print -r -- "${1} is missing"; }
 diag_file_problem() { print -r -- "${1}: ${2}"; }
@@ -38,14 +39,6 @@ diag_marker_present() {
     if [[ "$1" == "private marker" ]]; then print -r -- "${1} present (list entry ${2})"; else print -r -- "${1} present: ${2}"; fi
 }
 
-# Prints one PROBLEM line per fragment of the list that TEXT does not hold.
-missing_frags() {
-    local text="$1" frag
-    shift
-    for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
-    done
-}
 
 # Prints one PROBLEM line per marker of the list that TEXT holds (case-insensitive). A private marker is never echoed: its
 # line names only its 1-based position in the list (the word itself stays out of test and gate output).
@@ -221,14 +214,7 @@ check_absent() {
 }
 
 # C6: negative controls on in-memory texts.
-expect_flag() {
-    local label="$1" needle="$2" out="$3"
-    if [[ "$out" == *"$needle"* ]]; then
-        test_pass "C6: ${label}"
-    else
-        test_fail "C6: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"
-    fi
-}
+expect_flag() { wiring_expect_flag "C6" "$@"; }
 
 # Pins a diagnostic builder's output to a wording typed here, apart from the builder: the other pins take their needle from the
 # builder, so a builder that was emptied or reworded would still match them.
@@ -242,13 +228,7 @@ expect_wording() {
 }
 
 # Succeeds only when the substitution really changed the text; a vacuous control is a FAIL.
-expect_changed() {
-    local label="$1" before="$2" after="$3"
-    if [[ "$before" == "$after" ]]; then
-        test_fail "C6: ${label}" "substitution did not change the text (vacuous control)"
-        return 1
-    fi
-}
+expect_changed() { wiring_expect_changed "C6" "$@"; }
 
 main() {
     source "${_VDE_SELF:A:h:h:h}/lib/vde-security-dir" || exit 1
