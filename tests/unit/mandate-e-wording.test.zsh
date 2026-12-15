@@ -33,6 +33,7 @@ typeset -a RULE_FILES=(
     .gemini/SKILLS/rule-enforcer.md
     .gemini/SKILLS/planner.md
     .gemini/STATE/handoff.md
+    .gemini/RULES/workflow.md
 )
 typeset f
 for f in "${RULE_FILES[@]}"; do
@@ -51,6 +52,15 @@ typeset -a OLD=(
     ".gemini/SKILLS/supervisor.md|MUST be delegated to a swarm by the Main Agent"
     ".gemini/SKILLS/rule-enforcer.md|MUST be delegated to a swarm by the Main Agent"
     ".gemini/STATE/handoff.md|should be one-file-per-agent swarms (Mandate E)"
+    ".gemini/RULES/workflow.md|YES = STOP, spawn coder sub-agent swarm"
+    ".gemini/RULES/workflow.md|spawn coder sub-agent swarm BEFORE direct edits"
+    ".gemini/COMMANDS/vde-debug.md|using a parallel swarm"
+    ".gemini/COMMANDS/vde-debug.md|with a parallel swarm"
+    ".gemini/COMMANDS/vde-plan.md|discovery scout swarm"
+    ".gemini/COMMANDS/vde-debug.md|Debug Swarm (spawn simultaneously)"
+    ".gemini/COMMANDS/vde-spec.md|Compliance Swarm (spawn simultaneously per spec section)"
+    ".gemini/COMMANDS/vde-test.md|Execute (Swarm"
+    ".gemini/COMMANDS/vde-new-vm.md|Template Discovery (Swarm"
 )
 typeset entry file phrase
 for entry in "${OLD[@]}"; do
@@ -128,6 +138,10 @@ typeset -a NEW_REST=(
     ".gemini/COMMANDS/vde-plan.md|report the Phase 2 helper's actual measured token use to the User in the same turn"
     ".gemini/RULES/subagent_mcp_mandate.md|has not been measured"
     ".gemini/STATE/handoff.md|the direct cost is an estimate, not a measurement"
+    ".gemini/COMMANDS/vde-debug.md|worth the helper's measured cost"
+    ".gemini/COMMANDS/vde-spec.md|worth the helper's measured cost"
+    ".gemini/COMMANDS/vde-test.md|worth the helper's measured cost"
+    ".gemini/COMMANDS/vde-new-vm.md|worth the helper's measured cost"
 )
 for entry in "${NEW_REST[@]}"; do
     file="${entry%%|*}"; phrase="${entry#*|}"
@@ -138,12 +152,12 @@ done
 # Every file that states the rule keeps all its clauses, not only the one sentence W1 pins: the one-file-per-step
 # clause everywhere, and the cost-reporting clause (a swarm's measured tokens go to the User in the same turn) wherever
 # the file gives the rule in full.
-typeset -a STEP_FILES=(.gemini/instructions.md AGENTS.md .gemini/RULES/subagent_mcp_mandate.md .gemini/SKILLS/supervisor.md .gemini/SKILLS/rule-enforcer.md .gemini/SKILLS/planner.md .gemini/STATE/handoff.md)
+typeset -a STEP_FILES=(.gemini/instructions.md AGENTS.md .gemini/RULES/subagent_mcp_mandate.md .gemini/SKILLS/supervisor.md .gemini/SKILLS/rule-enforcer.md .gemini/SKILLS/planner.md .gemini/STATE/handoff.md .gemini/RULES/workflow.md)
 for f in "${STEP_FILES[@]}"; do
     test_start "W8: ${f} keeps the one-file-per-step clause"
     if grep -q -i -F -- "one file per step" "${ROOT}/${f}"; then test_pass "W8 ${f}"; else test_fail "W8 ${f}" "the one-file-per-step clause is missing"; fi
 done
-typeset -a COST_FILES=(.gemini/instructions.md AGENTS.md .gemini/RULES/subagent_mcp_mandate.md .gemini/SKILLS/supervisor.md .gemini/SKILLS/rule-enforcer.md .gemini/STATE/handoff.md)
+typeset -a COST_FILES=(.gemini/instructions.md AGENTS.md .gemini/RULES/subagent_mcp_mandate.md .gemini/SKILLS/supervisor.md .gemini/SKILLS/rule-enforcer.md .gemini/STATE/handoff.md .gemini/RULES/workflow.md)
 for f in "${COST_FILES[@]}"; do
     test_start "W9: ${f} keeps the cost-reporting clause"
     if grep -q -F -- "same turn" "${ROOT}/${f}"; then test_pass "W9 ${f}"; else test_fail "W9 ${f}" "the same-turn cost-reporting clause is missing"; fi

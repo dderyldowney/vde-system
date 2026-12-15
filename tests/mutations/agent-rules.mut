@@ -1,0 +1,15 @@
+# Mutants for the agent-rule conflict suites (Refs #782): each puts back one old or broken line and the suite named must fail. Format: ID<TAB>FILE<TAB>FIND<TAB>REPLACE<TAB>SUITE.
+# @forge (Governance Sentinel)
+AR-ISSUE-PRE-AUTHORIZED-AGAIN	AGENTS.md	only with the User's go-ahead for that issue or pull request	PRE-AUTHORIZED for that issue or pull request	tests/unit/agent-rule-conflicts.test.zsh
+AR-MCP-FIRST-AGAIN	.gemini/RULES/constraints.md	using a local tool is never a violation	Use MCP services BEFORE internal/local commands	tests/unit/agent-rule-conflicts.test.zsh
+AR-TESTER-STOPS-NEW-NAMES	.gemini/SKILLS/tester.md	only containers you know this run started	only the names that are new	tests/unit/agent-rule-conflicts.test.zsh
+AR-MISSING-COMMAND-NAMED	.gemini/RULES/workflow.md	Run `/vde-enforce` on all changes	Run `/yume--review` on all changes	tests/unit/agent-rule-conflicts.test.zsh
+AR-MISSING-FEATURE-NAMED	.gemini/COMMANDS/vde-test.md	then the feature file(s) that exercise it	then `tests/features/core-infrastructure/parser.feature`	tests/unit/agent-rule-conflicts.test.zsh
+AR-MISSING-PYTHON-FILE-NAMED	.gemini/RULES/cleanup.md	they live in the run's scratch root outside the repository	they live in tests/features/steps/missing_steps.py outside the repository	tests/unit/agent-rule-conflicts.test.zsh
+AR-MISSING-SUITE-NAMED-IN-HANDOFF	.gemini/STATE/handoff.md	A sub-agent's output is not a commit: review every diff yourself.	A sub-agent's output is not a commit: review every diff yourself (tests/unit/missing-suite.test.zsh).	tests/unit/agent-rule-conflicts.test.zsh
+AR-COMMIT-STAGES-BEFORE-CLEANING	.gemini/COMMANDS/vde-commit.md	1.  **Clean**	1.  **Stage**	tests/unit/agent-rule-conflicts.test.zsh
+AR-ENFORCE-EXPECTS-SWARMS	.gemini/COMMANDS/vde-enforce.md	only when a swarm is worth the helper's measured cost	parallel swarms	tests/unit/agent-rule-conflicts.test.zsh
+AR-COMMIT-HOLDS-THE-OLD-LITERAL-RULE	.gemini/RULES/token_economy.md	where docs/development/testing.md says	the literal RED and GREEN runs	tests/unit/agent-rule-conflicts.test.zsh
+AR-PLAN-DESCRIPTION-ORDERS-A-SWARM	.gemini/COMMANDS/vde-plan.md	starting with the Main Agent's own discovery	starting with a discovery scout swarm	tests/unit/mandate-e-wording.test.zsh
+AR-DEBUG-DESCRIPTION-ORDERS-A-SWARM	.gemini/COMMANDS/vde-debug.md	Debug failing VDE tests or runtime errors: classify	Debug failing VDE tests or runtime errors with a parallel swarm: classify	tests/unit/mandate-e-wording.test.zsh
+AR-WORKFLOW-ORDERS-A-SWARM	.gemini/RULES/workflow.md	use a swarm only when each file's job is large enough to be worth the helper's measured cost	spawn coder sub-agent swarm BEFORE direct edits	tests/unit/mandate-e-wording.test.zsh

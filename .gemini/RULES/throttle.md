@@ -22,7 +22,7 @@ When a bug is deep or logic-based, pivot immediately from discovery to instrumen
 
 ## Decisive Instrumentation & Authorization
 Eliminate hesitation and "maybe" loops to save tokens and time.
-- **Avoid Tentative Language:** Do not use "may," "might," or "possibly." 
+- **Settle it by testing:** Run the check instead of speculating; what you have not checked, label it unverified.
 - **Hypothesis-Driven Action:** State what result would "confirm" your theory and what would "refute" it, then execute the test immediately.
 - **Batch Authorization:** Bundle all proposed edits into a single "Plan of Action" for approval. Provide pre-emptive justification for the whole batch to avoid one-by-one confirmation loops.
 

@@ -109,7 +109,7 @@ FAKE_TEST_PATTERNS = {
 
 > **EFFECTIVE DATE: January 25, 2026 (Session 33)**
 
-**IF a Fake Test Prohibition violation is found during yume-guardian review, whether introduced by the current session or pre-existing in the codebase, IT MUST BE FIXED before proceeding.** NO EXCEPTIONS. Pre-existing violations are NOT "grandfathered". Session time constraints do NOT apply to fixing violations. The only acceptable exit from Phase 3 (yume-guardian) is CLEAN (zero violations).
+**IF a Fake Test Prohibition violation is found during review, whether introduced by the current session or pre-existing in the codebase, IT MUST BE FIXED before proceeding.** NO EXCEPTIONS. Pre-existing violations are NOT "grandfathered". Session time constraints do NOT apply to fixing violations. The only acceptable exit from Phase 3 (audit) is CLEAN (zero violations).
 
 ---
 

@@ -1,7 +1,7 @@
 ---
 # @forge (Governance Sentinel)
 name: vde-plan
-description: "Plan a VDE feature or fix following the Phase 0-1 UAP mandates, starting with a discovery scout swarm. Use it to plan a feature or fix before implementation begins."
+description: "Plan a VDE feature or fix following the Phase 0-1 UAP mandates, starting with the Main Agent's own discovery. Use it to plan a feature or fix before implementation begins."
 ---
 # /vde-plan Command (UAP Edition)
 <!-- @forge (Governance Sentinel) -->

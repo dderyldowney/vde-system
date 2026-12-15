@@ -39,7 +39,8 @@ grep "ssh_port" data/vm-types.json | sort
 - Service VMs: assign next free port in 2400-2499
 - Confirm port free: `lsof -i :<port>`
 
-**Step 3: Template Discovery (Swarm — spawn simultaneously)**
+**Step 3: Template Discovery**
+Do the three lookups yourself. Spawn helpers for them, launched together, only when each job is large enough to be worth the helper's measured cost, and report that cost to the User in the same turn.
 
 - Scout A: find most similar existing VM in `data/vm-types.json` as data template
 - Scout B: find matching compose template in `configs/docker/` as file template
@@ -67,7 +68,7 @@ ESTIMATED SCOPE: <N files>
 After implementation and user approval:
 ```zsh
 python3 -m behave tests/features/core-infrastructure/vde-<name>.feature
-./tests/run-docker-free-tests.zsh
+zsh bin/vde-run-touched-suites.zsh --base origin/develop --run
 ```
 
 Update `.gemini/STATE/MEMORY.md` with new VM details and port assignment.
