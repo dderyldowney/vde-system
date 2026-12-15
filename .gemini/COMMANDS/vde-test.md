@@ -26,7 +26,7 @@ git diff --name-only --cached
 
 | Changed Files | Test Command |
 |--------------|-------------|
-| `lib/`, `bin/`, `configs/`, `data/` or a rule file | `zsh bin/vde-run-touched-suites.zsh --run` (every unit suite that names a changed file), then the feature file(s) that exercise it |
+| `lib/`, `bin/`, `configs/`, `data/`, a rule, skill, command or other agent instruction file | `zsh bin/vde-run-touched-suites.zsh --run` (every unit suite that names a changed file), then the feature file(s) that exercise it |
 | `tests/features/steps/*.py` | Run the feature file(s) for those steps |
 | `$ARGUMENTS` = feature name | Run that feature directly |
 | `$ARGUMENTS` = `full` | Run `./tests/run-sovereign-tests.zsh` (the CI-safe suite), then `python3 -m behave tests/features/` (Docker required) |

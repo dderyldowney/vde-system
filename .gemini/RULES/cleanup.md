@@ -4,7 +4,7 @@
 ## Automatic Housekeeping
 Once a fix is confirmed or the primary task is complete, you are MANDATED to perform these steps as part of the "Definition of Done":
 1. **Revert instrumentation:** Remove the temporary instrumentation you added, and only that: read `git diff` first, so work that is not yours or not committed is never discarded.
-2. **Artifact Deletion:** Remove the temporary files and diagnostic scripts this run created; they live in the run's scratch root outside the repository (`.gemini/RULES/scratch.md`).
+2. **Artifact Deletion:** Remove the temporary files and diagnostic scripts this run created; they live in the run's scratch root outside the repository, and the rule is in `.gemini/RULES/scratch.md`, which stays.
 3. **Silent Validation:** Perform one final execution of tests to ensure the cleanup is successful. Do not narrate every step; only report the final result.
 
 ## Rate Limit Protection (Batch Cleanup)

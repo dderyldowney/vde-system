@@ -17,7 +17,7 @@ Universal Supervisor Pass. Verifies compliance with Phase 0-5 lifecycle and UAP 
 The Rule Enforcer (Supervisor) performs an automated audit of the 3 core rules:
 1.  **Rule 1: TDD**: Checks for red state existence, minimal implementation, and fake test prohibition.
 2.  **Rule 2: DRY**: Checks for duplicated logic or assertion patterns.
-3.  **Rule 3: Swarm+MCP**: Verifies Phase 0 discovery, parallel swarms, and Pre-Edit Gate compliance.
+3.  **Rule 3: Swarm+MCP**: Verifies Phase 0 discovery, that a swarm was used only when a swarm is worth the helper's measured cost (a swarm that was not worth it is not a compliance point), and Pre-Edit Gate compliance.
 
 ## Execution
 Main Agent spawns Rule Enforcer Agent with:

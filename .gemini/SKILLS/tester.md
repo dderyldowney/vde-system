@@ -25,7 +25,7 @@ You are a specialized Tester Agent for the VDE project, operating under the **Un
 
 ## Manual Cleanup (MANDATORY)
 
-Any time you run `behave` directly, stop only the containers this run started: list `docker ps --filter "name=vde-" --format "{{.Names}}"` before the run and after it, and `docker stop` only the names that are new. A Spoke that was already running is somebody's deployment: leave it running.
+Any time you run `behave` directly, stop only the containers this run started, and only containers you know this run started (you started them by name, or the run printed them): a name that is new in `docker ps --filter "name=vde-" --format "{{.Names}}"` may belong to another process. A Spoke that was already running is somebody's deployment: leave it running. Warning: the behave feature hooks (`_cleanup_feature_containers` in `tests/features/environment.py`) run `docker rm -f` on fixed Spoke names for features tagged `@dns` or `@usb-serial`, started by the run or not, so do not run those features by hand while a deployment you want to keep uses those names.
 
 ## Interaction Protocol
 

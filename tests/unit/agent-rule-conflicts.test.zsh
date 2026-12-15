@@ -47,7 +47,7 @@ check_present() {
 
 # agent_files: every file that gives an agent instructions.
 agent_files() {
-    reply=(CLAUDE.md AGENTS.md .gemini/instructions.md "${ROOT}"/.gemini/(RULES|SKILLS|COMMANDS)/*.md(N))
+    reply=(CLAUDE.md AGENTS.md .gemini/instructions.md .gemini/STATE/handoff.md "${ROOT}"/.gemini/(RULES|SKILLS|COMMANDS)/*.md(N))
     reply=("${reply[@]#${ROOT}/}")
 }
 
@@ -56,7 +56,7 @@ check_named_things_exist() {
     local -a missing_paths missing_cmds reply
     agent_files
     for file in "${reply[@]}"; do
-        for word in ${(f)"$(grep -o -E 'tests/[A-Za-z0-9_./-]+\.(feature|zsh)' "${ROOT}/${file}")"}; do
+        for word in ${(f)"$(grep -o -E 'tests/[A-Za-z0-9_./-]+\.(feature|zsh|py)' "${ROOT}/${file}")"}; do
             [[ -e "${ROOT}/${word}" ]] || missing_paths+=("${file} -> ${word}")
         done
         for word in ${(f)"$(grep -o -E '`/(vde|yume)-[a-z-]*[a-z]' "${ROOT}/${file}")"}; do
@@ -75,11 +75,14 @@ main() {
     local -a gone=(
         # a test run must not stop containers it did not start
         ".gemini/SKILLS/tester.md|xargs -r docker stop"
+        ".gemini/SKILLS/tester.md|only the names that are new"
         # local tools are never a violation (AGENTS.md)
         ".gemini/RULES/constraints.md|Use MCP services BEFORE internal/local commands"
         ".gemini/RULES/failure_patterns.md|MCP services first"
         # commit messages carry the literal RED and GREEN runs
         ".gemini/RULES/token_economy.md|Short commits: 1 subject line"
+        ".gemini/RULES/token_economy.md|the literal RED and GREEN runs"
+        # the owner's evidence format is its own change: the rules say where the evidence goes, not what a commit holds
         # the build cache is not pruned by hand (#858), and scratch is removed
         ".gemini/STATE/handoff.md|docker builder prune"
         ".gemini/STATE/handoff.md|inside the scratchpad and leave it"
@@ -89,6 +92,11 @@ main() {
         ".gemini/RULES/efficiency.md|DEBUG_LOG"
         ".gemini/COMMANDS/vde-commit.md|DEBUG_LOG"
         ".gemini/COMMANDS/vde-commit.md|git add ."
+        ".gemini/COMMANDS/vde-commit.md|1.  **Stage**"
+        ".gemini/COMMANDS/vde-commit.md|(\`.gemini/RULES/scratch.md\`)"
+        ".gemini/RULES/cleanup.md|(\`.gemini/RULES/scratch.md\`)"
+        ".gemini/COMMANDS/vde-enforce.md|parallel swarms"
+        "AGENTS.md|(\`gh issue view/list\`, \`gh pr view/list\`)"
         # an unverified statement is labelled, not forbidden
         ".gemini/RULES/efficiency.md|Do not use tentative language"
         ".gemini/RULES/throttle.md|Avoid Tentative Language"
@@ -104,9 +112,18 @@ main() {
         ".gemini/SKILLS/tester.md|only the containers this run started"
         ".gemini/RULES/constraints.md|using a local tool is never a violation"
         ".gemini/RULES/failure_patterns.md|using a local tool is never a violation"
-        ".gemini/RULES/token_economy.md|the literal RED and GREEN runs"
-        ".gemini/RULES/cleanup.md|.gemini/RULES/scratch.md"
+        ".gemini/RULES/token_economy.md|where docs/development/testing.md says"
+        ".gemini/RULES/cleanup.md|the rule is in \`.gemini/RULES/scratch.md\`"
         ".gemini/COMMANDS/vde-commit.md|Stage each changed file by name"
+        ".gemini/COMMANDS/vde-commit.md|1.  **Clean**"
+        ".gemini/COMMANDS/vde-commit.md|the rule is in \`.gemini/RULES/scratch.md\`"
+        ".gemini/COMMANDS/vde-enforce.md|only when a swarm is worth the helper's measured cost"
+        ".gemini/COMMANDS/vde-test.md|agent instruction file"
+        ".gemini/SKILLS/tester.md|only containers you know this run started"
+        ".gemini/SKILLS/tester.md|\`_cleanup_feature_containers\`"
+        "AGENTS.md|\`gh issue list --json\`"
+        "AGENTS.md|Execute \`gh issue create\` with the User's go-ahead"
+        "AGENTS.md|Signet OPEN with Issue number confirmed (opened with the User's go-ahead)"
         ".gemini/RULES/efficiency.md|label it unverified"
         ".gemini/RULES/throttle.md|label it unverified"
         "AGENTS.md|only with the User's go-ahead"
