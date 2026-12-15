@@ -4,6 +4,8 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# The shared wiring-check helpers (wiring_expect_wording): #935.
+source "${0:A:h:h}/lib/wiring-check.zsh" || exit 1
 zmodload zsh/zselect || exit 1
 
 # Tests for issue #842: CI apt installs run through one script, .github/scripts/ci-apt-install.py, called from a
@@ -1393,6 +1395,15 @@ report "E11 an interrupt stops the fallback write and everything under it" "${(j
 # ---------------------------------------------------------------------------------------------- D1c: every shim log
 test_start "D1c every shim log of every case holds only the wrapped update, install and dpkg calls (no find, rm, clean or other call)"
 report "D1c every logged call is a wrapped update, install or dpkg" "${(j:; :)LOG_BAD}"
+
+test_start "DW each diagnostic builder says what the tool prints, in the wording typed here"
+wiring_expect_wording "DW" "diag_needs_timeout" "needs timeout-minutes" "$(diag_needs_timeout)"
+wiring_expect_wording "DW" "diag_below_budget" "is below the budget minimum" "$(diag_below_budget)"
+wiring_expect_wording "DW" "diag_no_script_call" "has no script call" "$(diag_no_script_call)"
+wiring_expect_wording "DW" "diag_no_zsh_element" "does not pass zsh as a list element" "$(diag_no_zsh_element)"
+wiring_expect_wording "DW" "diag_shell_true" "uses shell=True" "$(diag_shell_true)"
+wiring_expect_wording "DW" "diag_string_command" "passes a string command" "$(diag_string_command)"
+wiring_expect_wording "DW" "diag_no_exit_status" "does not exit with the script status" "$(diag_no_exit_status)"
 
 echo "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
