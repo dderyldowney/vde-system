@@ -65,12 +65,18 @@ typeset -a OLD_COPY_MARKERS=(
     'a page is done only when its steps were executed'
 )
 
+# The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
+# builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
+diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
+diag_old_copy_label() { print -r -- "old copy still present"; }
+diag_old_copy_present() { print -r -- "$(diag_old_copy_label): ${1}"; }
+
 # Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
 missing_frags() {
     local text="$1" frag
     shift
     for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: fragment missing: $frag"
+        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
     done
 }
 # Prints one PROBLEM line per marker that TEXT still holds (case-insensitive).
@@ -78,7 +84,7 @@ present_markers() {
     local text="${(L)1}" marker
     shift
     for marker in "$@"; do
-        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: old copy still present: $marker"
+        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: $(diag_old_copy_present "$marker")"
     done
 }
 # The body of the Testing Policy section (up to the next "## " heading); empty when absent.
@@ -149,7 +155,7 @@ typeset mutated frag
 for frag in "${PRINCIPLE_FRAGS[@]}"; do
     mutated="${GOOD//$frag/XXXX}"
     expect_changed "no-'${frag}' sample" "$GOOD" "$mutated" && \
-        expect_flag "text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${PRINCIPLE_FRAGS[@]}")"
+        expect_flag "text without '${frag}' is flagged" "$(diag_fragment_missing "$frag")" "$(missing_frags "$mutated" "${PRINCIPLE_FRAGS[@]}")"
 done
 typeset GOOD_TESTING=$'## Testing Policy (binding)\n\nWell documented, empirically tested: prove the issue.\n\n## Next section\n\nelsewhere'
 typeset GOOD_POLICY="$(policy_section "$GOOD_TESTING")"
@@ -160,15 +166,15 @@ else
 fi
 mutated="${GOOD_TESTING/Testing Policy \(binding\)/Other}"
 expect_changed "no-policy-section sample" "$GOOD_TESTING" "$mutated" && \
-    expect_flag "a principle outside the policy section is not counted" "fragment missing: $ANCHOR" "$(missing_frags "$(policy_section "$mutated")" "$ANCHOR")"
+    expect_flag "a principle outside the policy section is not counted" "$(diag_fragment_missing "$ANCHOR")" "$(missing_frags "$(policy_section "$mutated")" "$ANCHOR")"
 mutated="${GOOD_TESTING/prove the issue/prove something}"
 expect_changed "no-prove sample" "$GOOD_TESTING" "$mutated" && \
-    expect_flag "a policy section without 'prove the issue' is flagged" "fragment missing: prove the issue" "$(missing_frags "$(policy_section "$mutated")" "$ANCHOR" 'prove the issue')"
-expect_flag "the old long copy is detected" "old copy still present" "$(present_markers "x. IT INCLUDES CORRECT COMMANDS AND CORRECT ORDERINGS: y" "${OLD_COPY_MARKERS[@]}")"
+    expect_flag "a policy section without 'prove the issue' is flagged" "$(diag_fragment_missing 'prove the issue')" "$(missing_frags "$(policy_section "$mutated")" "$ANCHOR" 'prove the issue')"
+expect_flag "the old long copy is detected" "$(diag_old_copy_label)" "$(present_markers "x. IT INCLUDES CORRECT COMMANDS AND CORRECT ORDERINGS: y" "${OLD_COPY_MARKERS[@]}")"
 typeset SECOND_ONLY='Old copy: a page is done only when its steps were executed.'
 typeset WITHOUT_SECOND="${SECOND_ONLY/a page is done only when its steps were executed/XXXX}"
 expect_changed "no-second-marker sample" "$SECOND_ONLY" "$WITHOUT_SECOND" && \
-    expect_flag "text holding only the second old-copy marker is flagged" "old copy still present: a page is done only when its steps were executed" "$(present_markers "$SECOND_ONLY" "${OLD_COPY_MARKERS[@]}")"
+    expect_flag "text holding only the second old-copy marker is flagged" "$(diag_old_copy_present 'a page is done only when its steps were executed')" "$(present_markers "$SECOND_ONLY" "${OLD_COPY_MARKERS[@]}")"
 [[ -z "$(present_markers "a short pointer to .gemini/instructions.md" "${OLD_COPY_MARKERS[@]}")" ]] && test_pass "M8: a short pointer is not flagged" || test_fail "M8: a short pointer" "flagged"
 [[ -z "$(missing_frags "$GOOD" "${PRINCIPLE_FRAGS[@]}")" ]] && test_pass "M8: a fully correct sample is not flagged" || test_fail "M8: fully correct sample" "flagged"
 typeset dir_out
