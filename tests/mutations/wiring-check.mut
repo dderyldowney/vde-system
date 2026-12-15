@@ -25,3 +25,6 @@ WP-CI_APT_INSTALL-NO_ZSH_ELEMENT	tests/unit/ci-apt-install.test.zsh	diag_no_zsh_
 WP-CI_APT_INSTALL-SHELL_TRUE	tests/unit/ci-apt-install.test.zsh	diag_shell_true() { print -r -- "uses shell=True"; }	diag_shell_true() { print -r -- "Zuses shell=True"; }	tests/unit/ci-apt-install.test.zsh
 WP-CI_APT_INSTALL-STRING_COMMAND	tests/unit/ci-apt-install.test.zsh	diag_string_command() { print -r -- "passes a string command"; }	diag_string_command() { print -r -- "Zpasses a string command"; }	tests/unit/ci-apt-install.test.zsh
 WP-CI_APT_INSTALL-NO_EXIT_STATUS	tests/unit/ci-apt-install.test.zsh	diag_no_exit_status() { print -r -- "does not exit with the script status"; }	diag_no_exit_status() { print -r -- "Zdoes not exit with the script status"; }	tests/unit/ci-apt-install.test.zsh
+WC-MARKERS-MATCH-CASE-OF-TEXT	tests/lib/wiring-check.zsh	local builder="$1" text="${(L)2}" marker	local builder="$1" text="$2" marker	tests/unit/wiring-check-lib.test.zsh
+WC-MARKERS-MATCH-CASE-OF-MARKER	tests/lib/wiring-check.zsh	[[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: $("$builder" "$marker" "$n")"	[[ "$text" == *"${marker}"* ]] && print -r -- "PROBLEM: $("$builder" "$marker" "$n")"	tests/unit/wiring-check-lib.test.zsh
+WC-MARKERS-POSITION-STUCK	tests/lib/wiring-check.zsh	(( ++n ))	(( n += 0 ))	tests/unit/wiring-check-lib.test.zsh

@@ -152,6 +152,25 @@ main() {
             || test_fail "W19" "got [${lines}]"
     fi
 
+    test_start "W22 wiring_present_markers prints one PROBLEM line per held marker, built by the given builder from the marker and its position"
+    if have_fn wiring_present_markers "W22"; then
+        pm_builder() { print -r -- "held ${1} at ${2}"; }
+        out="$(wiring_present_markers pm_builder 'one two three' one nine three)"
+        [[ "${out}" == $'PROBLEM: held one at 1\nPROBLEM: held three at 3' ]] \
+            && test_pass "W22 the held markers are reported with their 1-based position, the absent one is not" \
+            || test_fail "W22" "got [${out//$'\n'/ | }]"
+
+        test_start "W23 wiring_present_markers matches ignoring case, in the text and in the marker"
+        out="$(wiring_present_markers pm_builder 'Hello WORLD' world HELLO)"
+        [[ "${out}" == $'PROBLEM: held world at 1\nPROBLEM: held HELLO at 2' ]] \
+            && test_pass "W23 both markers are found whatever their case" \
+            || test_fail "W23" "got [${out//$'\n'/ | }]"
+
+        test_start "W24 wiring_present_markers prints nothing when no marker is held, and succeeds"
+        out="$(wiring_present_markers pm_builder 'one two' nine ten)"; rc=$?
+        [[ -z "${out}" && ${rc} -eq 0 ]] && test_pass "W24 no output, status 0" || test_fail "W24" "rc=${rc} output [${out}]"
+    fi
+
     test_start "W20 wiring_expect_wording moves the caller's counters (pass +1 on an exact match, fail +1 otherwise)"
     if have_fn wiring_expect_wording "W20"; then
         counters_after wiring_expect_wording "Z9" "l" "want" "want"

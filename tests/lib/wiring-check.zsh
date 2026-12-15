@@ -33,6 +33,20 @@ missing_frags_bare() {
     return 0
 }
 
+# wiring_present_markers BUILDER TEXT MARKER...: prints one "PROBLEM: <message>" line per MARKER that TEXT holds, ignoring case in the
+# text and in the marker. The message is whatever the function BUILDER prints for "MARKER POSITION" (the marker and its 1-based
+# position in the list), so a suite words its own message and may name the position instead of the marker. The status is always 0.
+wiring_present_markers() {
+    local builder="$1" text="${(L)2}" marker
+    local -i n=0
+    shift 2
+    for marker in "$@"; do
+        (( ++n ))
+        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: $("$builder" "$marker" "$n")"
+    done
+    return 0
+}
+
 # wiring_expect_flag PREFIX LABEL NEEDLE OUT: passes when OUT holds NEEDLE; otherwise fails naming the needle and what was printed.
 # The reported name is "PREFIX: LABEL".
 wiring_expect_flag() {
