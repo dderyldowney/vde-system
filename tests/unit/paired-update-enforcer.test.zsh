@@ -85,6 +85,9 @@ make_tree() {  # make_tree NAME -> a repo with the real enforcer and a good comm
 
 commit_all() { git_in "$1" add -A; git_in "$1" commit -qm "$2"; }
 
+# The message bin/paired_update_enforcer prints when a file has no Paired Update Policy section. It comes from that tool (a separate
+# process), so it is a contract with the tool, defined ONCE here for every pin below; if the tool rewords it, change it here only.
+typeset -gr MSG_POLICY_MISSING='Paired Update Policy missing'
 run_enf() {  # run_enf TREE [ENV=VAL ...] -> sets OUT and RC; VDE_PAIRED_BASE defaults to "base"
     local t="$1"; shift
     local raw
@@ -165,10 +168,10 @@ test_case6_each_policy_and_cross_link_is_required() {
     t="$(make_tree c6a)"; print -r -- "# Handover only" > "${t}/${H}"; good_remediation > "${t}/${R}"; commit_all "${t}" x
     # the handover lost its policy AND its link; the remediation plan is untouched-good: both changed -> pairing OK, static fails
     print -r -- "- also" >> "${t}/${R}"; commit_all "${t}" y
-    run_enf "${t}"; expect_fail "case6a the handover without the policy section fails" "Paired Update Policy missing in ${H}"
+    run_enf "${t}"; expect_fail "case6a the handover without the policy section fails" "${MSG_POLICY_MISSING} in ${H}"
     t="$(make_tree c6b)"; good_handover > "${t}/${H}"; print -r -- "# Remediation only" > "${t}/${R}"; commit_all "${t}" x
     print -r -- "- also" >> "${t}/${H}"; commit_all "${t}" y
-    run_enf "${t}"; expect_fail "case6b the remediation plan without the policy section fails" "Paired Update Policy missing in ${R}"
+    run_enf "${t}"; expect_fail "case6b the remediation plan without the policy section fails" "${MSG_POLICY_MISSING} in ${R}"
     t="$(make_tree c6c)"; { print -r -- "## Paired Update Policy"; print -r -- "no link here"; } > "${t}/${H}"; print -r -- "- also" >> "${t}/${R}"; commit_all "${t}" x
     run_enf "${t}"; expect_fail "case6c the handover without a link to the remediation plan fails" "Handover missing cross-link"
     t="$(make_tree c6d)"; { print -r -- "## Paired Update Policy"; print -r -- "no link here"; } > "${t}/${R}"; print -r -- "- also" >> "${t}/${H}"; commit_all "${t}" x
@@ -179,7 +182,7 @@ test_case6e_a_mention_is_not_a_section_and_a_filename_is_not_a_link() {
     test_start "6e: the policy must be a real heading and the cross-link a real markdown link, not a mention in prose"
     local t
     t="$(make_tree c6e)"; { print -r -- "# Handover"; print -r -- "see the Paired Update Policy notes, and [x](../../plans/session_handover_remediation.md)"; } > "${t}/${H}"; print -r -- "- u" >> "${t}/${R}"; commit_all "${t}" x
-    run_enf "${t}"; expect_fail "case6e a phrase in body text is not a Paired Update Policy section" "Paired Update Policy missing in ${H}"
+    run_enf "${t}"; expect_fail "case6e a phrase in body text is not a Paired Update Policy section" "${MSG_POLICY_MISSING} in ${H}"
     t="$(make_tree c6f)"; { print -r -- "## Paired Update Policy"; print -r -- "pair of session_handover_remediation.md, no link"; } > "${t}/${H}"; print -r -- "- u" >> "${t}/${R}"; commit_all "${t}" x
     run_enf "${t}"; expect_fail "case6f a bare filename is not a cross-link" "Handover missing cross-link"
     t="$(make_tree c6g)"; { print -r -- "## Paired Update Policy"; print -r -- "pair of .gemini/STATE/session_handover.md, no link"; } > "${t}/${R}"; print -r -- "- u" >> "${t}/${H}"; commit_all "${t}" x
@@ -235,7 +238,7 @@ test_case10_skip_is_explicit_and_loud_and_typos_fail() {
     expect_fail "case10b a typo is an error, not a silent skip" "VDE_PAIRED_DIFF"
     t="$(make_tree c10c)"; print -r -- "# no policy" > "${t}/${H}"; print -r -- "- u" >> "${t}/${R}"; commit_all "${t}" x
     run_enf "${t}" VDE_PAIRED_DIFF=skip
-    expect_fail "case10c skip still enforces the policy text and cross-links" "Paired Update Policy missing"
+    expect_fail "case10c skip still enforces the policy text and cross-links" "${MSG_POLICY_MISSING}"
 }
 
 # The CI step: its last command decides the step (zsh {0} has no errexit).
