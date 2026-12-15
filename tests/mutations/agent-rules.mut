@@ -39,5 +39,11 @@ AR-CLEANUP-RULE-LOST	.gemini/STATE/handoff.md	Remove your own worktrees	Remove w
 AR-778-STAYS-OPEN	.gemini/STATE/handoff.md	#778 is closed (2026-12-15, #928)	#778 stays open	tests/unit/agent-rule-conflicts.test.zsh
 AR-WAIT-BY-POLLING-TURNS	.gemini/RULES/workflow.md	never by running a status command turn after turn	by running a status command each turn	tests/unit/agent-rule-conflicts.test.zsh
 AR-WAIT-RULE-LOST	.gemini/RULES/workflow.md	Wait on CI, a push gate	Check CI, a push gate	tests/unit/agent-rule-conflicts.test.zsh
-AR-WAIT-COSTS-TOKENS	.gemini/RULES/workflow.md	so the waiting costs no tokens	so the session stays alive	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-COSTS-TOKENS	.gemini/RULES/workflow.md	no model turn is spent while it waits	the session stays alive while it waits	tests/unit/agent-rule-conflicts.test.zsh
 AR-WAIT-HANDOFF-LOST	.gemini/STATE/handoff.md	Waiting costs no tokens	Waiting is free	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-CAP-CLAIM-LOST	.gemini/RULES/workflow.md	the 10-minute cap is for foreground commands	the cap is ten minutes	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-ZSELECT-NOT-LOADED	.gemini/RULES/workflow.md	zmodload zsh/zselect	source the helpers	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-TIMEOUT-IS-FAILURE	.gemini/RULES/workflow.md	a timeout returns 1	a timeout is fatal	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-EMPTY-LIST-IS-DONE	.gemini/RULES/workflow.md	is not empty and nothing is pending	has nothing pending	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-UNKNOWN-MERGE-STATE	.gemini/RULES/workflow.md	is no longer UNKNOWN	is shown	tests/unit/agent-rule-conflicts.test.zsh
+AR-WAIT-FOREGROUND-WATCH	.gemini/STATE/handoff.md	not in the foreground	in the foreground	tests/unit/agent-rule-conflicts.test.zsh
