@@ -52,12 +52,20 @@ typeset -r RETIRED='Scratch work never goes in `/tmp`'
 typeset -r SECURITY_DIR_SENTENCE='set VDE_SECURITY_DIR to the permanent private security directory when HOME is a scratch HOME'
 typeset -ar REQUIRED_CS=("$ANCHOR" "$MKTEMP" "$NEVER_RUN_FULL" "$NEVER_RUN" "$EXCEPTION" "$SUBAGENT" '.gemini/RULES/scratch.md' '/tmp/vde-XXXXXX' "$SECURITY_DIR_SENTENCE")
 
+# The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
+# builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
+diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
+diag_fragment_missing_ci() { print -r -- "fragment missing (any case): ${1}"; }
+diag_retired_present() { print -r -- "retired rule still present: ${1}"; }
+diag_empty_document() { print -r -- "empty document"; }
+diag_read_failed() { print -r -- "${1}: cannot read it, the read failed"; }
+
 # Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
 missing_frags() {
     local text="$1" frag
     shift
     for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: fragment missing: $frag"
+        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
     done
     return 0
 }
@@ -66,7 +74,7 @@ missing_frags_ci() {
     local text="${(L)1}" frag
     shift
     for frag in "$@"; do
-        [[ "$text" == *"${(L)frag}"* ]] || print -r -- "PROBLEM: fragment missing (any case): $frag"
+        [[ "$text" == *"${(L)frag}"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing_ci "$frag")"
     done
     return 0
 }
@@ -75,7 +83,7 @@ present_frags() {
     local text="$1" frag
     shift
     for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] && print -r -- "PROBLEM: retired rule still present: $frag"
+        [[ "$text" == *"$frag"* ]] && print -r -- "PROBLEM: $(diag_retired_present "$frag")"
     done
     return 0
 }
@@ -90,7 +98,7 @@ doc_problem() {
 }
 # Prints a problem when TEXT is empty: a document with no text must never pass an absence check.
 empty_problem() {
-    [[ -n "$1" ]] || print -r -- "empty document"
+    [[ -n "$1" ]] || print -r -- "$(diag_empty_document)"
     return 0
 }
 # Reads a file into REPLY; a missing file, or a directory in its place, is a FAIL naming it.
@@ -101,7 +109,7 @@ read_doc() {
         return 1
     fi
     if ! text="$(<"${ROOT}/${rel}")"; then
-        test_fail "$case_id" "${rel}: cannot read it, the read failed"
+        test_fail "$case_id" "$(diag_read_failed "$rel")"
         return 1
     fi
     problem="$(empty_problem "$text")"
@@ -155,15 +163,15 @@ typeset frag mutated
 for frag in "${REQUIRED_CS[@]}"; do
     mutated="${GOOD//${(b)frag}/XXXX}"
     expect_changed "no-'${frag}' sample" "$GOOD" "$mutated" && \
-        expect_flag "text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${REQUIRED_CS[@]}")"
+        expect_flag "text without '${frag}' is flagged" "$(diag_fragment_missing "$frag")" "$(missing_frags "$mutated" "${REQUIRED_CS[@]}")"
 done
 mutated="${GOOD//${(b)HEADING}/XXXX}"
 expect_changed "no-heading sample" "$GOOD" "$mutated" && \
-    expect_flag "text without the heading (any case) is flagged" "fragment missing (any case): $HEADING" "$(missing_frags_ci "$mutated" "$HEADING")"
+    expect_flag "text without the heading (any case) is flagged" "$(diag_fragment_missing_ci "$HEADING")" "$(missing_frags_ci "$mutated" "$HEADING")"
 typeset LOWER_HEADING="## clean as you go and stay isolated"
 [[ -z "$(missing_frags_ci "$LOWER_HEADING" "$HEADING")" ]] && test_pass "C7: a lower-case heading is accepted (any case)" || test_fail "C7: lower-case heading" "flagged"
 typeset RETIRED_TEXT="Old rule: ${RETIRED}."
-expect_flag "a surviving retired sentence is detected" "retired rule still present: $RETIRED" "$(present_frags "$RETIRED_TEXT" "$RETIRED")"
+expect_flag "a surviving retired sentence is detected" "$(diag_retired_present "$RETIRED")" "$(present_frags "$RETIRED_TEXT" "$RETIRED")"
 mutated="${RETIRED_TEXT/${(b)RETIRED}/XXXX}"
 expect_changed "no-retired sample" "$RETIRED_TEXT" "$mutated" && \
     [[ -z "$(present_frags "$mutated" "$RETIRED")" ]] && test_pass "C7: text without the retired sentence is not flagged" || test_fail "C7: text without the retired sentence" "flagged"
@@ -195,16 +203,16 @@ expect_fail_naming() {
     fi
 }
 expect_changed "emptied sample" "$GOOD" "" && \
-    expect_flag "empty text is flagged" "empty document" "$(empty_problem "")"
+    expect_flag "empty text is flagged" "$(diag_empty_document)" "$(empty_problem "")"
 [[ -z "$(empty_problem "$GOOD")" ]] && test_pass "C7: a non-empty sample is not flagged as empty" || test_fail "C7: non-empty sample" "flagged as empty"
 
 # A read that fails after the readability check (a directory standing in, with the -r/-f check bypassed) must FAIL
 # naming the file; an empty file (/dev/null, read-only) must FAIL. Each runs in a subshell so the parent counts stay honest.
 typeset rf_out rd_out
 rf_out="$( doc_problem() { return 0 }; read_doc .gemini C7; print -r -- "rc=$?" )"
-expect_fail_naming "a failed read after the readability check is a FAIL naming the file" ".gemini: cannot read" "$rf_out"
+expect_fail_naming "a failed read after the readability check is a FAIL naming the file" "$(diag_read_failed .gemini)" "$rf_out"
 rd_out="$( ROOT=/; doc_problem() { return 0 }; read_doc dev/null C7; print -r -- "rc=$?" )"
-expect_fail_naming "an empty document is a FAIL naming the file" "dev/null: empty document" "$rd_out"
+expect_fail_naming "an empty document is a FAIL naming the file" "dev/null: $(diag_empty_document)" "$rd_out"
 rd_out="$( read_doc AGENTS.md C7; print -r -- "rc=$?:${#REPLY}" )"
 [[ "$rd_out" == "rc=0:"[1-9]* ]] && test_pass "C7: a readable non-empty document is read" || test_fail "C7: readable document" "got: ${rd_out:-<nothing>}"
 

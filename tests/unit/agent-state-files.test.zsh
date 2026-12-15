@@ -20,12 +20,30 @@ load_private_markers() {
     (( ${#PRIVATE_MARKERS} > 0 ))
 }
 
+# The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
+# builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text,
+# so a pin still proves that the right check fired. The wording itself is unchanged (tests/unit/gate-private-markers.test.zsh
+# reads "private marker present" from the gate output and pins it independently).
+# FIRST must be worked before ACTUAL_FIRST, but ACTUAL_FIRST comes first.
+diag_order_reversed() { print -r -- "${2} is first, ${1} must be worked first"; }
+# The snapshot-line count message tail: "found N".
+diag_snapshot_found() { print -r -- "found ${1}"; }
+diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
+diag_shape_present() { print -r -- "private shape present: ${1}"; }
+diag_number_missing() { print -r -- "${1} is missing"; }
+diag_file_problem() { print -r -- "${1}: ${2}"; }
+diag_snapshot_dates_differ() { print -r -- "the state files carry different snapshot dates"; }
+# KIND is "private marker" (DETAIL is the 1-based list position, never the word) or any other kind (DETAIL is the marker).
+diag_marker_present() {
+    if [[ "$1" == "private marker" ]]; then print -r -- "${1} present (list entry ${2})"; else print -r -- "${1} present: ${2}"; fi
+}
+
 # Prints one PROBLEM line per fragment of the list that TEXT does not hold.
 missing_frags() {
     local text="$1" frag
     shift
     for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: fragment missing: $frag"
+        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
     done
 }
 
@@ -39,9 +57,9 @@ present_markers() {
         (( ++n ))
         [[ "$text" == *"${(L)marker}"* ]] || continue
         if [[ "$kind" == "private marker" ]]; then
-            print -r -- "PROBLEM: ${kind} present (list entry ${n})"
+            print -r -- "PROBLEM: $(diag_marker_present "$kind" "$n")"
         else
-            print -r -- "PROBLEM: ${kind} present: $marker"
+            print -r -- "PROBLEM: $(diag_marker_present "$kind" "$marker")"
         fi
     done
 }
@@ -50,7 +68,7 @@ present_markers() {
 present_patterns() {
     local text="$1" name
     for name in "${(@k)PRIVATE_PATTERNS}"; do
-        [[ "$text" =~ ${PRIVATE_PATTERNS[$name]} ]] && print -r -- "PROBLEM: private shape present: ${name}"
+        [[ "$text" =~ ${PRIVATE_PATTERNS[$name]} ]] && print -r -- "PROBLEM: $(diag_shape_present "$name")"
     done
 }
 
@@ -91,7 +109,7 @@ snapshot_of() {
     if (( ${#found} == 1 )); then
         print -r -- "${found[1]}"
     else
-        print -r -- "PROBLEM: expected exactly one 'State snapshot: YYYY-MM-DD' line, found ${#found}"
+        print -r -- "PROBLEM: expected exactly one 'State snapshot: YYYY-MM-DD' line, $(diag_snapshot_found ${#found})"
     fi
 }
 
@@ -102,13 +120,13 @@ snapshot_problems() {
     for entry in "$@"; do
         value="${entry#*$'\t'}"
         if [[ "$value" == PROBLEM:* ]]; then
-            print -r -- "PROBLEM: ${entry%%$'\t'*}: ${value#PROBLEM: }"
+            print -r -- "PROBLEM: $(diag_file_problem "${entry%%$'\t'*}" "${value#PROBLEM: }")"
         else
             dates+=("$value")
         fi
     done
     local -a uniq=("${(@u)dates}")
-    (( ${#uniq} <= 1 )) || print -r -- "PROBLEM: the state files carry different snapshot dates: ${(j:, :)uniq}"
+    (( ${#uniq} <= 1 )) || print -r -- "PROBLEM: $(diag_snapshot_dates_differ): ${(j:, :)uniq}"
 }
 
 # C8: the three files that name the next work (handoff, session handover and the remediation plan) agree that #830 is
@@ -135,7 +153,7 @@ order_problems() {
         a="$(first_offset "$line" "$num_a")"
         b="$(first_offset "$line" "$num_b")"
         if (( a > b )); then
-            print -r -- "PROBLEM: ${name}: ${num_b} is first, ${num_a} must be worked first"
+            print -r -- "PROBLEM: ${name}: $(diag_order_reversed "$num_a" "$num_b")"
             return 0
         fi
     done
@@ -150,10 +168,10 @@ order_problems() {
     fi
     a="$(first_offset "$scope" "$num_a")"
     b="$(first_offset "$scope" "$num_b")"
-    [[ -n "$a" ]] || print -r -- "PROBLEM: ${name}: ${num_a} is missing"
-    [[ -n "$b" ]] || print -r -- "PROBLEM: ${name}: ${num_b} is missing"
+    [[ -n "$a" ]] || print -r -- "PROBLEM: ${name}: $(diag_number_missing "$num_a")"
+    [[ -n "$b" ]] || print -r -- "PROBLEM: ${name}: $(diag_number_missing "$num_b")"
     if [[ -n "$a" && -n "$b" ]] && (( a > b )); then
-        print -r -- "PROBLEM: ${name}: ${num_b} is first, ${num_a} must be worked first"
+        print -r -- "PROBLEM: ${name}: $(diag_order_reversed "$num_a" "$num_b")"
     fi
 }
 
@@ -209,6 +227,17 @@ expect_flag() {
         test_pass "C6: ${label}"
     else
         test_fail "C6: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"
+    fi
+}
+
+# Pins a diagnostic builder's output to a wording typed here, apart from the builder: the other pins take their needle from the
+# builder, so a builder that was emptied or reworded would still match them.
+expect_wording() {
+    local label="$1" want="$2" got="$3"
+    if [[ "$got" == "$want" ]]; then
+        test_pass "C6: wording of ${label}"
+    else
+        test_fail "C6: wording of ${label}" "expected '${want}', got: ${got:-<nothing>}"
     fi
 }
 
@@ -580,7 +609,7 @@ main() {
     for frag in "${HANDOFF_FRAGS[@]}"; do
         mutated="${GOOD//$frag/XXXX}"
         expect_changed "no-'${frag}' sample" "$GOOD" "$mutated" && \
-            expect_flag "text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${HANDOFF_FRAGS[@]}")"
+            expect_flag "text without '${frag}' is flagged" "$(diag_fragment_missing "$frag")" "$(missing_frags "$mutated" "${HANDOFF_FRAGS[@]}")"
     done
 
     typeset -a CTRL_SET
@@ -589,7 +618,7 @@ main() {
         for frag in "${(@P)CTRL_SET}"; do
             mutated="${CGOOD//$frag/XXXX}"
             expect_changed "${CTRL_SET}: no-'${frag}' sample" "$CGOOD" "$mutated" && \
-                expect_flag "${CTRL_SET}: text without '${frag}' is flagged" "fragment missing: $frag" "$(missing_frags "$mutated" "${(@P)CTRL_SET}")"
+                expect_flag "${CTRL_SET}: text without '${frag}' is flagged" "$(diag_fragment_missing "$frag")" "$(missing_frags "$mutated" "${(@P)CTRL_SET}")"
         done
     done
 
@@ -619,11 +648,11 @@ main() {
         (( ++entry_idx ))
         mutated="${GOOD} contact ${frag} here"
         expect_changed "private-marker '${frag}' sample" "$GOOD" "$mutated" && \
-            expect_flag "text holding listed marker ${entry_idx} is flagged by position" "private marker present (list entry ${entry_idx})" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+            expect_flag "text holding listed marker ${entry_idx} is flagged by position" "$(diag_marker_present 'private marker' ${entry_idx})" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
     done
     mutated="${GOOD} ZZ-FAKE-PRIVATE-WORD"
     expect_changed "upper-case private-marker sample" "$GOOD" "$mutated" && \
-        expect_flag "a private marker is found whatever its case (entry 1)" "private marker present (list entry 1)" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
+        expect_flag "a private marker is found whatever its case (entry 1)" "$(diag_marker_present 'private marker' 1)" "$(present_markers "$mutated" "private marker" "${PRIVATE_MARKERS[@]}")"
     # A hit on a private marker must not echo the word: the synthetic word is entry 1, and its text must be absent from the output.
     typeset hit_out
     hit_out="$(present_markers "${GOOD} zz-fake-private-word" "private marker" "${PRIVATE_MARKERS[@]}")"
@@ -644,7 +673,7 @@ main() {
     for frag in "${STALE_MARKERS[@]}"; do
         mutated="${GOOD} ${frag}"
         expect_changed "stale-marker '${frag}' sample" "$GOOD" "$mutated" && \
-            expect_flag "text holding '${frag}' is flagged" "stale marker present: $frag" "$(present_markers "$mutated" "stale marker" "${STALE_MARKERS[@]}")"
+            expect_flag "text holding '${frag}' is flagged" "$(diag_marker_present 'stale marker' "$frag")" "$(present_markers "$mutated" "stale marker" "${STALE_MARKERS[@]}")"
     done
 
     typeset -A SHAPE_SAMPLES=(
@@ -657,7 +686,7 @@ main() {
     for frag in "${(@k)SHAPE_SAMPLES}"; do
         mutated="${GOOD} ${SHAPE_SAMPLES[$frag]}"
         expect_changed "private-shape '${frag}' sample" "$GOOD" "$mutated" && \
-            expect_flag "text holding a ${frag} is flagged" "private shape present: ${frag}" "$(present_patterns "$mutated")"
+            expect_flag "text holding a ${frag} is flagged" "$(diag_shape_present "$frag")" "$(present_patterns "$mutated")"
     done
     mutated="${GOOD} the private directory ~/.vde-security/ (or VDE_SECURITY_DIR) holds it"
     expect_changed "private-directory-name sample" "$GOOD" "$mutated" && \
@@ -667,11 +696,11 @@ main() {
     # C7 controls: a missing, malformed, duplicated or differing snapshot line is flagged; equal dates are not.
     typeset snap_ok="State snapshot: 2026-01-02"
     expect_flag "a snapshot line is read" "2026-01-02" "$(snapshot_of "text"$'\n'"${snap_ok}")"
-    expect_flag "no snapshot line is flagged" "found 0" "$(snapshot_of "no marker here")"
-    expect_flag "two snapshot lines are flagged" "found 2" "$(snapshot_of "${snap_ok}"$'\n'"${snap_ok}")"
-    expect_flag "a malformed date is flagged" "found 0" "$(snapshot_of "State snapshot: 2026-1-2")"
-    expect_flag "differing dates are flagged" "different snapshot dates" "$(snapshot_problems $'a\t2026-01-02' $'b\t2026-01-03')"
-    expect_flag "a bad file is named" "PROBLEM: b:" "$(snapshot_problems $'a\t2026-01-02' $'b\tPROBLEM: expected exactly one x')"
+    expect_flag "no snapshot line is flagged" "$(diag_snapshot_found 0)" "$(snapshot_of "no marker here")"
+    expect_flag "two snapshot lines are flagged" "$(diag_snapshot_found 2)" "$(snapshot_of "${snap_ok}"$'\n'"${snap_ok}")"
+    expect_flag "a malformed date is flagged" "$(diag_snapshot_found 0)" "$(snapshot_of "State snapshot: 2026-1-2")"
+    expect_flag "differing dates are flagged" "$(diag_snapshot_dates_differ)" "$(snapshot_problems $'a\t2026-01-02' $'b\t2026-01-03')"
+    expect_flag "a bad file is named" "$(diag_file_problem b 'expected exactly one x')" "$(snapshot_problems $'a\t2026-01-02' $'b\tPROBLEM: expected exactly one x')"
     [[ -z "$(snapshot_problems $'a\t2026-01-02' $'b\t2026-01-02')" ]] && test_pass "C6: equal snapshot dates are not flagged" || test_fail "C6: equal snapshot dates" "flagged"
 
     # C8 controls: the order pin flags #833 before #830 and a missing number, and passes the right order.
@@ -680,18 +709,18 @@ main() {
     typeset order_missing_833="${order_good//'#833'/XXXX}"
     typeset order_missing_830="${order_good//'#830'/XXXX}"
     expect_changed "swapped order sample" "$order_good" "$order_swapped" && \
-        expect_flag "a text with #833 before #830 is flagged" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$order_swapped")"
+        expect_flag "a text with #833 before #830 is flagged" "$(diag_order_reversed '#830' '#833')" "$(order_problems "sample" "$order_swapped")"
     expect_changed "missing #833 sample" "$order_good" "$order_missing_833" && \
-        expect_flag "a text missing #833 is flagged" "PROBLEM: sample: #833 is missing" "$(order_problems "sample" "$order_missing_833")"
+        expect_flag "a text missing #833 is flagged" "PROBLEM: sample: $(diag_number_missing '#833')" "$(order_problems "sample" "$order_missing_833")"
     expect_changed "missing #830 sample" "$order_good" "$order_missing_830" && \
-        expect_flag "a text missing #830 is flagged" "PROBLEM: sample: #830 is missing" "$(order_problems "sample" "$order_missing_830")"
+        expect_flag "a text missing #830 is flagged" "PROBLEM: sample: $(diag_number_missing '#830')" "$(order_problems "sample" "$order_missing_830")"
     typeset order_good_837="intro #830 first, then #837 last"
     typeset order_swapped_837="intro #837 first, then #830 last"
     typeset order_missing_837="${order_good_837//'#837'/XXXX}"
     expect_changed "swapped #837 order sample" "$order_good_837" "$order_swapped_837" && \
-        expect_flag "a text with #837 before #830 is flagged" "#837 is first, #830 must be worked first" "$(order_problems "sample" "$order_swapped_837" '#830' '#837')"
+        expect_flag "a text with #837 before #830 is flagged" "$(diag_order_reversed '#830' '#837')" "$(order_problems "sample" "$order_swapped_837" '#830' '#837')"
     expect_changed "missing #837 sample" "$order_good_837" "$order_missing_837" && \
-        expect_flag "a text missing #837 is flagged" "PROBLEM: sample: #837 is missing" "$(order_problems "sample" "$order_missing_837" '#830' '#837')"
+        expect_flag "a text missing #837 is flagged" "PROBLEM: sample: $(diag_number_missing '#837')" "$(order_problems "sample" "$order_missing_837" '#830' '#837')"
     [[ -z "$(order_problems "sample" "$order_good_837" '#830' '#837')" ]] && test_pass "C6: the right #837 order (#830 before #837) is not flagged" || test_fail "C6: right #837 order" "flagged: $(order_problems "sample" "$order_good_837" '#830' '#837')"
     [[ -z "$(order_problems "sample" "$order_good")" ]] && test_pass "C6: the right order (#830 before #833) is not flagged" || test_fail "C6: right order" "flagged: $(order_problems "sample" "$order_good")"
     # Every line that holds both numbers counts: an in-order explanatory line must not mask a reversed queue line below it.
@@ -700,13 +729,13 @@ main() {
     typeset ord_queue_rev="1. #833 x, #830 y"
     typeset ord_mixed="${ord_explain_good}"$'\n'"${ord_queue_rev}"
     expect_changed "in-order explainer then reversed queue sample" "${ord_explain_good}"$'\n'"${ord_queue_good}" "$ord_mixed" && \
-        expect_flag "an in-order explainer line does not mask a reversed queue line below it" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$ord_mixed")"
+        expect_flag "an in-order explainer line does not mask a reversed queue line below it" "$(diag_order_reversed '#830' '#833')" "$(order_problems "sample" "$ord_mixed")"
     typeset ord_two_good="${ord_explain_good}"$'\n'"${ord_queue_good}"
     expect_changed "two in-order lines sample" "$ord_mixed" "$ord_two_good" && \
         { [[ -z "$(order_problems "sample" "$ord_two_good")" ]] && test_pass "C6: two in-order lines holding both numbers are not flagged" || test_fail "C6: two in-order lines" "flagged: $(order_problems "sample" "$ord_two_good")"; }
     typeset ord_explain_rev="explainer: #833 before #830 is wrong"
     expect_changed "reversed explainer alone sample" "$ord_explain_good" "$ord_explain_rev" && \
-        expect_flag "a reversed explainer line alone is flagged" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$ord_explain_rev")"
+        expect_flag "a reversed explainer line alone is flagged" "$(diag_order_reversed '#830' '#833')" "$(order_problems "sample" "$ord_explain_rev")"
 
     # C9 controls: a queue line (the line that holds both numbers) decides the order, even when an earlier line names #830 alone.
     typeset queue_head="NEXT ACTION: #830"
@@ -714,12 +743,12 @@ main() {
     typeset queue_good_837="${queue_head}"$'\n'"1. #830 x, #837 y, #833 z"
     typeset queue_swapped_833="${queue_head}"$'\n'"1. #833 x, #830 y, #837 z"
     expect_changed "queue line with #837 before #830 sample" "$queue_good_837" "$queue_swapped_837" && \
-        expect_flag "a queue line with #837 before #830 is flagged for the pair (#830,#837)" "#837 is first, #830 must be worked first" "$(order_problems "sample" "$queue_swapped_837" '#830' '#837')"
+        expect_flag "a queue line with #837 before #830 is flagged for the pair (#830,#837)" "$(diag_order_reversed '#830' '#837')" "$(order_problems "sample" "$queue_swapped_837" '#830' '#837')"
     [[ -z "$(order_problems "sample" "$queue_good_837" '#830' '#837')" ]] && test_pass "C6: a queue line with #830 before #837 is not flagged" || test_fail "C6: queue line right order" "flagged: $(order_problems "sample" "$queue_good_837" '#830' '#837')"
     typeset queue_good_843="1. #843 x, #830 y, #833 z"
     typeset queue_swapped_843="1. #830 x, #843 y, #833 z"
     expect_changed "queue line with #830 before #843 sample" "$queue_good_843" "$queue_swapped_843" && \
-        expect_flag "a queue line with #830 before #843 is flagged for the pair (#843,#830)" "#830 is first, #843 must be worked first" "$(order_problems "sample" "$queue_swapped_843" '#843' '#830')"
+        expect_flag "a queue line with #830 before #843 is flagged for the pair (#843,#830)" "$(diag_order_reversed '#843' '#830')" "$(order_problems "sample" "$queue_swapped_843" '#843' '#830')"
     [[ -z "$(order_problems "sample" "$queue_good_843" '#843' '#830')" ]] && test_pass "C6: a queue line with #843 before #830 is not flagged" || test_fail "C6: queue line #843 right order" "flagged: $(order_problems "sample" "$queue_good_843" '#843' '#830')"
     # The numbered queue decides when its items sit on separate lines: an earlier explanatory mention of #843 must not mask a
     # reversed queue (the handoff names #843 in an earlier section than its numbered list).
@@ -727,17 +756,17 @@ main() {
     typeset nq_good="${nq_intro}"$'\n'"1. **#843**, safety first"$'\n'"2. **#830**, the policing command"
     typeset nq_swapped="${nq_intro}"$'\n'"1. **#830**, the policing command"$'\n'"2. **#843**, safety first"
     expect_changed "reversed numbered queue behind an earlier mention sample" "$nq_good" "$nq_swapped" && \
-        expect_flag "a reversed numbered queue is flagged even when an earlier line names #843 first" "#830 is first, #843 must be worked first" "$(order_problems "sample" "$nq_swapped" '#843' '#830')"
+        expect_flag "a reversed numbered queue is flagged even when an earlier line names #843 first" "$(diag_order_reversed '#843' '#830')" "$(order_problems "sample" "$nq_swapped" '#843' '#830')"
     [[ -z "$(order_problems "sample" "$nq_good" '#843' '#830')" ]] && test_pass "C6: a numbered queue with #843 before #830 is not flagged" || test_fail "C6: numbered queue right order" "flagged: $(order_problems "sample" "$nq_good" '#843' '#830')"
     expect_changed "queue line with #833 before #830 sample" "$queue_good_837" "$queue_swapped_833" && \
-        expect_flag "a queue line with #833 before #830 is flagged for the pair (#830,#833)" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$queue_swapped_833" '#830' '#833')"
+        expect_flag "a queue line with #833 before #830 is flagged for the pair (#830,#833)" "$(diag_order_reversed '#830' '#833')" "$(order_problems "sample" "$queue_swapped_833" '#830' '#833')"
 
     # C10 controls: the chain #843 -> #859 -> trigger-event typos -> #854 -> #830 -> #833 -> #836 catches each reversed adjacent pair,
     # and an in-order prose line holding both items must not mask a multi-line reversed numbered queue below it.
     typeset prose_then_rev_nq=$'Overview: #843 comes before #859.\n1. **#859**, mandate\n2. **#843**, detector'
     typeset prose_then_good_nq=$'Overview: #843 comes before #859.\n1. **#843**, detector\n2. **#859**, mandate'
     expect_changed "in-order prose then multi-line reversed numbered queue sample" "$prose_then_good_nq" "$prose_then_rev_nq" && \
-        expect_flag "an in-order prose line holding both items does not mask a multi-line reversed numbered queue" "#859 is first, #843 must be worked first" "$(order_problems "sample" "$prose_then_rev_nq" '#843' '#859')"
+        expect_flag "an in-order prose line holding both items does not mask a multi-line reversed numbered queue" "$(diag_order_reversed '#843' '#859')" "$(order_problems "sample" "$prose_then_rev_nq" '#843' '#859')"
     typeset chain_good=$'1. #843 detector\n2. #859 mandate\n3. trigger-event typos\n4. #854 reviewers\n5. #830 policing\n6. #833 stale\n7. #836 contract'
     typeset chain_swap_1=$'1. #859 mandate\n2. #843 detector\n3. trigger-event typos\n4. #854 reviewers\n5. #830 policing\n6. #833 stale\n7. #836 contract'
     typeset chain_swap_w1=$'1. #843 detector\n2. trigger-event typos\n3. #859 mandate\n4. #854 reviewers\n5. #830 policing\n6. #833 stale\n7. #836 contract'
@@ -746,17 +775,17 @@ main() {
     typeset chain_swap_4=$'1. #843 detector\n2. #859 mandate\n3. trigger-event typos\n4. #854 reviewers\n5. #833 stale\n6. #830 policing\n7. #836 contract'
     typeset chain_swap_5=$'1. #843 detector\n2. #859 mandate\n3. trigger-event typos\n4. #854 reviewers\n5. #830 policing\n6. #836 contract\n7. #833 stale'
     expect_changed "chain swap (#843,#859) sample" "$chain_good" "$chain_swap_1" && \
-        expect_flag "a numbered queue with #859 before #843 is flagged" "#859 is first, #843 must be worked first" "$(order_problems "sample" "$chain_swap_1" '#843' '#859')"
+        expect_flag "a numbered queue with #859 before #843 is flagged" "$(diag_order_reversed '#843' '#859')" "$(order_problems "sample" "$chain_swap_1" '#843' '#859')"
     expect_changed "chain swap (#859,trigger-event typos) sample" "$chain_good" "$chain_swap_w1" && \
-        expect_flag "a numbered queue with trigger-event typos before #859 is flagged" "trigger-event typos is first, #859 must be worked first" "$(order_problems "sample" "$chain_swap_w1" '#859' 'trigger-event typos')"
+        expect_flag "a numbered queue with trigger-event typos before #859 is flagged" "$(diag_order_reversed '#859' 'trigger-event typos')" "$(order_problems "sample" "$chain_swap_w1" '#859' 'trigger-event typos')"
     expect_changed "chain swap (trigger-event typos,#854) sample" "$chain_good" "$chain_swap_w2" && \
-        expect_flag "a numbered queue with #854 before trigger-event typos is flagged" "#854 is first, trigger-event typos must be worked first" "$(order_problems "sample" "$chain_swap_w2" 'trigger-event typos' '#854')"
+        expect_flag "a numbered queue with #854 before trigger-event typos is flagged" "$(diag_order_reversed 'trigger-event typos' '#854')" "$(order_problems "sample" "$chain_swap_w2" 'trigger-event typos' '#854')"
     expect_changed "chain swap (#854,#830) sample" "$chain_good" "$chain_swap_3" && \
-        expect_flag "a numbered queue with #830 before #854 is flagged" "#830 is first, #854 must be worked first" "$(order_problems "sample" "$chain_swap_3" '#854' '#830')"
+        expect_flag "a numbered queue with #830 before #854 is flagged" "$(diag_order_reversed '#854' '#830')" "$(order_problems "sample" "$chain_swap_3" '#854' '#830')"
     expect_changed "chain swap (#830,#833) sample" "$chain_good" "$chain_swap_4" && \
-        expect_flag "a numbered queue with #833 before #830 is flagged" "#833 is first, #830 must be worked first" "$(order_problems "sample" "$chain_swap_4" '#830' '#833')"
+        expect_flag "a numbered queue with #833 before #830 is flagged" "$(diag_order_reversed '#830' '#833')" "$(order_problems "sample" "$chain_swap_4" '#830' '#833')"
     expect_changed "chain swap (#833,#836) sample" "$chain_good" "$chain_swap_5" && \
-        expect_flag "a numbered queue with #836 before #833 is flagged" "#836 is first, #833 must be worked first" "$(order_problems "sample" "$chain_swap_5" '#833' '#836')"
+        expect_flag "a numbered queue with #836 before #833 is flagged" "$(diag_order_reversed '#833' '#836')" "$(order_problems "sample" "$chain_swap_5" '#833' '#836')"
     [[ -z "$(order_problems "sample" "$chain_good" '#843' '#859')$(order_problems "sample" "$chain_good" '#859' 'trigger-event typos')$(order_problems "sample" "$chain_good" 'trigger-event typos' '#854')$(order_problems "sample" "$chain_good" '#854' '#830')$(order_problems "sample" "$chain_good" '#830' '#833')$(order_problems "sample" "$chain_good" '#833' '#836')" ]] && \
         test_pass "C6: a numbered queue with #843 -> #859 -> trigger-event typos -> #854 -> #830 -> #833 -> #836 is not flagged" || \
         test_fail "C6: chain right order" "flagged on valid chain"
@@ -777,7 +806,7 @@ main() {
         test_pass "C6: historical text below a Markdown-prefixed HISTORY divider is not flagged by C5" || \
         test_fail "C6: Markdown-prefixed history divider exclusion" "flagged"
     expect_changed "stale marker above HISTORY divider sample" "$hist_clean" "$hist_stale_above" && \
-        expect_flag "a stale marker ABOVE the HISTORY divider is still flagged after active_text_of" "stale marker present: State snapshot: 2026-12-04" "$(present_markers "$(active_text_of "$hist_stale_above")" "stale marker" "${STALE_MARKERS[@]}")"
+        expect_flag "a stale marker ABOVE the HISTORY divider is still flagged after active_text_of" "$(diag_marker_present 'stale marker' 'State snapshot: 2026-12-04')" "$(present_markers "$(active_text_of "$hist_stale_above")" "stale marker" "${STALE_MARKERS[@]}")"
     if read_doc .gemini/STATE/session_handover.md C6-handover-hist; then
         typeset handover_active="$(active_text_of "$REPLY")"
         if [[ "$handover_active" == *'# VDE Session Handover:'* && "$handover_active" != *'Everything below this line is HISTORY'* && "$handover_active" != *'PR #527'* ]]; then
@@ -806,6 +835,17 @@ main() {
     else
         test_fail "C6: directory in place of a state file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
     fi
+
+    # The wording of every diagnostic builder, typed here and not taken from the builders.
+    expect_wording "diag_order_reversed" "B is first, A must be worked first" "$(diag_order_reversed A B)"
+    expect_wording "diag_snapshot_found" "found 3" "$(diag_snapshot_found 3)"
+    expect_wording "diag_fragment_missing" "fragment missing: frag-x" "$(diag_fragment_missing frag-x)"
+    expect_wording "diag_shape_present" "private shape present: shape-x" "$(diag_shape_present shape-x)"
+    expect_wording "diag_number_missing" "7 is missing" "$(diag_number_missing 7)"
+    expect_wording "diag_file_problem" "file-x: cannot read" "$(diag_file_problem file-x 'cannot read')"
+    expect_wording "diag_snapshot_dates_differ" "the state files carry different snapshot dates" "$(diag_snapshot_dates_differ)"
+    expect_wording "diag_marker_present (private marker)" "private marker present (list entry 2)" "$(diag_marker_present 'private marker' 2)"
+    expect_wording "diag_marker_present (other kind)" "kind-x present: detail-x" "$(diag_marker_present kind-x detail-x)"
 
     print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
     (( TESTS_FAILED == 0 ))

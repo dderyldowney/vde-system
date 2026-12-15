@@ -73,12 +73,19 @@ typeset -a STALE_MARKERS=(
     'tool is planned: issue #843'
 )
 
+# The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
+# builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
+diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
+diag_stale_present() { print -r -- "stale wording still present: ${1}"; }
+diag_row_not_implemented() { print -r -- "is not Implemented"; }
+diag_no_layer_row() { print -r -- "no layer-table row names"; }
+
 # Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
 missing_frags() {
     local text="$1" frag
     shift
     for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: fragment missing: $frag"
+        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
     done
 }
 # Prints one PROBLEM line per stale marker that TEXT still holds (case-insensitive).
@@ -86,7 +93,7 @@ present_markers() {
     local text="${(L)1}" marker
     shift
     for marker in "$@"; do
-        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: stale wording still present: $marker"
+        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: $(diag_stale_present "$marker")"
     done
 }
 # The body of the Testing Policy section (up to the next "## " heading); empty when absent.
@@ -113,8 +120,8 @@ layer_row() {
 }
 layer_row_problems() {
     local row
-    row="$(layer_row "$1")" || { print -r -- "PROBLEM: no layer-table row names ${TOOL} with tests/unit/vde-sandbox.test.zsh"; return 0; }
-    [[ "$row" == *'| Implemented |' ]] || print -r -- "PROBLEM: the sandbox layer-table row is not Implemented: $row"
+    row="$(layer_row "$1")" || { print -r -- "PROBLEM: $(diag_no_layer_row) ${TOOL} with tests/unit/vde-sandbox.test.zsh"; return 0; }
+    [[ "$row" == *'| Implemented |' ]] || print -r -- "PROBLEM: the sandbox layer-table row $(diag_row_not_implemented): $row"
 }
 # Reads a file into REPLY; a missing file, or a directory in its place, is a FAIL naming it.
 read_doc() {
@@ -188,27 +195,27 @@ typeset mutated frag
 for frag in "${SANDBOX_FRAGS[@]}"; do
     mutated="${GOOD_S//$frag/XXXX}"
     expect_changed "sandbox fragment '${frag}' sample" "$GOOD_S" "$mutated" && \
-        expect_flag "a sandbox text without '${frag}' is flagged" "fragment missing: ${frag}" "$(missing_frags "$mutated" "${SANDBOX_FRAGS[@]}")"
+        expect_flag "a sandbox text without '${frag}' is flagged" "$(diag_fragment_missing "$frag")" "$(missing_frags "$mutated" "${SANDBOX_FRAGS[@]}")"
 done
 for frag in "${FAILCLOSED_FRAGS[@]}"; do
     mutated="${GOOD_F//$frag/XXXX}"
     expect_changed "fail-closed fragment '${frag}' sample" "$GOOD_F" "$mutated" && \
-        expect_flag "a fail-closed text without '${frag}' is flagged" "fragment missing: ${frag}" "$(missing_frags "$mutated" "${FAILCLOSED_FRAGS[@]}")"
+        expect_flag "a fail-closed text without '${frag}' is flagged" "$(diag_fragment_missing "$frag")" "$(missing_frags "$mutated" "${FAILCLOSED_FRAGS[@]}")"
 done
 typeset stale
 for stale in "${STALE_MARKERS[@]}"; do
-    expect_flag "a text still saying '${stale}' is flagged (any case)" "stale wording still present: ${stale}" "$(present_markers "Intro. ${(U)stale}. Outro." "${STALE_MARKERS[@]}")"
+    expect_flag "a text still saying '${stale}' is flagged (any case)" "$(diag_stale_present "$stale")" "$(present_markers "Intro. ${(U)stale}. Outro." "${STALE_MARKERS[@]}")"
 done
 typeset POLICY_DOC=$'## Testing Policy (binding)\n'"${GOOD_S}"$'\n## 1. OTHER\n'
 mutated="${POLICY_DOC/Testing Policy \(binding\)/Other}"
 expect_changed "no-policy-section sample" "$POLICY_DOC" "$mutated" && \
-    expect_flag "a sandbox text outside the policy section is not counted" "fragment missing: ${TOOL}" "$(missing_frags "$(policy_section "$mutated")" "${TOOL}")"
+    expect_flag "a sandbox text outside the policy section is not counted" "$(diag_fragment_missing "$TOOL")" "$(missing_frags "$(policy_section "$mutated")" "${TOOL}")"
 [[ -z "$(missing_frags "$(policy_section "$POLICY_DOC")" "${SANDBOX_FRAGS[@]}")" ]] && test_pass "W9: a sandbox text inside the policy section is counted" || test_fail "W9: policy section" "flagged"
 typeset ROW_GOOD='| Sandbox (`bin/vde-sandbox`) | `bin/vde-sandbox` and `tests/unit/vde-sandbox.test.zsh` | Implemented |'
 typeset ROW_BAD="${ROW_GOOD/Implemented/Planned (#843)}"
 expect_changed "layer-row sample" "$ROW_GOOD" "$ROW_BAD" && \
-    expect_flag "a Planned layer row is flagged" "is not Implemented" "$(layer_row_problems "$ROW_BAD")"
-expect_flag "a missing layer row is flagged" "no layer-table row names" "$(layer_row_problems "| Other | other | Implemented |")"
+    expect_flag "a Planned layer row is flagged" "$(diag_row_not_implemented)" "$(layer_row_problems "$ROW_BAD")"
+expect_flag "a missing layer row is flagged" "$(diag_no_layer_row)" "$(layer_row_problems "| Other | other | Implemented |")"
 [[ -z "$(layer_row_problems "$ROW_GOOD")" ]] && test_pass "W9: an Implemented layer row is not flagged" || test_fail "W9: layer row" "flagged: $(layer_row_problems "$ROW_GOOD")"
 [[ -z "$(missing_frags "$GOOD_S" "${SANDBOX_FRAGS[@]}")" && -z "$(missing_frags "$GOOD_F" "${FAILCLOSED_FRAGS[@]}")" && -z "$(present_markers "a current sentence naming ${RULE}" "${STALE_MARKERS[@]}")" ]] && test_pass "W9: a fully correct sample is not flagged" || test_fail "W9: fully correct sample" "flagged"
 typeset dir_out

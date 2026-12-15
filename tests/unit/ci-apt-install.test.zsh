@@ -457,6 +457,15 @@ typeset -a lint_viol lint_steps
 #   R4  every other Install step: the first non-comment line of its run body is `setopt errexit pipefail`.
 #   R5  every Install step: timeout-minutes present, * 60 >= the script budget (APT_MIN_STEP_SECONDS), and <= its job's
 #       timeout-minutes, which must leave at least 5 minutes of headroom (the job must have one).
+# The lint message tails. Each is defined ONCE here: lint_workflow prints it and the neg_check pin builds its needle from the
+# same function, so rewording a message is one edit. Each violation keeps its own distinct text.
+diag_needs_timeout() { print -r -- "needs timeout-minutes"; }
+diag_below_budget() { print -r -- "is below the budget minimum"; }
+diag_no_script_call() { print -r -- "has no script call"; }
+diag_no_zsh_element() { print -r -- "does not pass zsh as a list element"; }
+diag_shell_true() { print -r -- "uses shell=True"; }
+diag_string_command() { print -r -- "passes a string command"; }
+diag_no_exit_status() { print -r -- "does not exit with the script status"; }
 lint_workflow() {
     local label="$1" k i e ind nm shellv hasto stepto r v tok job bline bk t lead runall tl ln exact nexit
     local curjob="" ignored
@@ -514,7 +523,7 @@ lint_workflow() {
         # R5: budget, job timeout and headroom.
         job="${jobof[i]}"
         if (( ! hasto )); then
-            lint_viol+=("R5 ${label}:${i} \"${nm}\" needs timeout-minutes")
+            lint_viol+=("R5 ${label}:${i} \"${nm}\" $(diag_needs_timeout)")
         else
             if [[ -z "${jobto[${job}]-}" ]]; then
                 lint_viol+=("R5 ${label}:${i} \"${nm}\" job \"${job}\" has no timeout-minutes")
@@ -524,7 +533,7 @@ lint_workflow() {
                 lint_viol+=("R5 ${label}:${i} \"${nm}\" job timeout-minutes ${jobto[${job}]} leaves less than 5 minutes of headroom over this step's ${stepto}")
             fi
             if (( stepto * 60 < APT_MIN_STEP_SECONDS )); then
-                lint_viol+=("R5 ${label}:${i} \"${nm}\" timeout-minutes ${stepto} is below the budget minimum of $(( (APT_MIN_STEP_SECONDS + 59) / 60 )) minutes")
+                lint_viol+=("R5 ${label}:${i} \"${nm}\" timeout-minutes ${stepto} $(diag_below_budget) of $(( (APT_MIN_STEP_SECONDS + 59) / 60 )) minutes")
             fi
         fi
 
@@ -561,14 +570,14 @@ lint_workflow() {
         fi
         # The step is `shell: python3 {0}`, so its run: body is Python source, not a shell line.
         runall="${(j: :)ll[r,e-1]}"
-        [[ "$runall" =~ 'subprocess\.run\(\[[^]]*ci-apt-install\.py[^]]*\]' ]] || lint_viol+=("R3 ${label}:${i} \"${nm}\" has no script call")
-        [[ "$runall" =~ 'ci-apt-install\.py"[[:space:]]*,[[:space:]]*"zsh"' ]] || lint_viol+=("R3 ${label}:${i} \"${nm}\" does not pass zsh as a list element")
-        [[ "$runall" == *shell=True* ]] && lint_viol+=("R3 ${label}:${i} \"${nm}\" uses shell=True")
+        [[ "$runall" =~ 'subprocess\.run\(\[[^]]*ci-apt-install\.py[^]]*\]' ]] || lint_viol+=("R3 ${label}:${i} \"${nm}\" $(diag_no_script_call)")
+        [[ "$runall" =~ 'ci-apt-install\.py"[[:space:]]*,[[:space:]]*"zsh"' ]] || lint_viol+=("R3 ${label}:${i} \"${nm}\" $(diag_no_zsh_element)")
+        [[ "$runall" == *shell=True* ]] && lint_viol+=("R3 ${label}:${i} \"${nm}\" $(diag_shell_true)")
         [[ "$runall" == *os.system* || "$runall" == *os.popen* ]] && lint_viol+=("R3 ${label}:${i} \"${nm}\" uses os.system or os.popen")
         if [[ "$runall" == *"subprocess.run("* ]]; then
             tl="${runall#*subprocess.run\(}"
             tl="${tl##[[:space:]]#}"
-            [[ "$tl" == \[* ]] || lint_viol+=("R3 ${label}:${i} \"${nm}\" passes a string command to subprocess.run")
+            [[ "$tl" == \[* ]] || lint_viol+=("R3 ${label}:${i} \"${nm}\" $(diag_string_command) to subprocess.run")
         fi
         # One subprocess call in the whole body (the import line names the module without a dot).
         sp=("${(@s:subprocess.:)runall}")
@@ -591,7 +600,7 @@ lint_workflow() {
             [[ "$ln" == *"sys.exit("* ]] && (( ++nexit ))
             [[ "$ln" =~ '^sys\.exit\(subprocess\.run\(\[[^]]*ci-apt-install\.py[^]]*\]\)\.returncode\)$' ]] && (( ++exact ))
         done
-        (( exact == 1 && nexit == 1 )) || lint_viol+=("R3 ${label}:${i} \"${nm}\" does not exit with the script status: need exactly one sys.exit(subprocess.run([... ci-apt-install.py ...]).returncode) and no other sys.exit")
+        (( exact == 1 && nexit == 1 )) || lint_viol+=("R3 ${label}:${i} \"${nm}\" $(diag_no_exit_status): need exactly one sys.exit(subprocess.run([... ci-apt-install.py ...]).returncode) and no other sys.exit")
     done
 }
 
@@ -692,47 +701,47 @@ neg_check "N2 shell: bash is flagged (R2)" "${(F)wf_n}" "R2"
 
 test_start "N3 an Install step with no timeout-minutes is flagged"
 wf_n=("${(@)WF_GOOD:#        timeout-minutes:*}")
-neg_check "N3 a missing step timeout-minutes is flagged (R5)" "${(F)wf_n}" "needs timeout-minutes"
+neg_check "N3 a missing step timeout-minutes is flagged (R5)" "${(F)wf_n}" "$(diag_needs_timeout)"
 
 test_start "N4 an Install step that does not call the script is flagged"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
 wf_n[kn]='          sys.exit(subprocess.run(["echo", "zsh", "jq"]).returncode)'
-neg_check "N4 a missing script call is flagged (R3)" "${(F)wf_n}" "has no script call"
+neg_check "N4 a missing script call is flagged (R3)" "${(F)wf_n}" "$(diag_no_script_call)"
 
 test_start "N5 an Install step with shell=True is flagged"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
 wf_n[kn]='          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"], shell=True).returncode)'
-neg_check "N5 shell=True is flagged (R3)" "${(F)wf_n}" "uses shell=True"
+neg_check "N5 shell=True is flagged (R3)" "${(F)wf_n}" "$(diag_shell_true)"
 
 test_start "N6 an Install step that passes a string command to subprocess.run is flagged"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
 wf_n[kn]='          sys.exit(subprocess.run("python3 .github/scripts/ci-apt-install.py zsh", check=True).returncode)'
-neg_check "N6 a string command is flagged (R3)" "${(F)wf_n}" "passes a string command"
+neg_check "N6 a string command is flagged (R3)" "${(F)wf_n}" "$(diag_string_command)"
 
 test_start "N7 an Install step whose script call omits the zsh element is flagged"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
 wf_n[kn]='          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "jq"]).returncode)'
-neg_check "N7 a missing zsh element is flagged (R3)" "${(F)wf_n}" "does not pass zsh as a list element"
+neg_check "N7 a missing zsh element is flagged (R3)" "${(F)wf_n}" "$(diag_no_zsh_element)"
 
 test_start "N8 an Install step that does not exit with the script status is flagged"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
 wf_n[kn]='          subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"])'
-neg_check "N8 a missing exit status is flagged (R3)" "${(F)wf_n}" "does not exit with the script status"
+neg_check "N8 a missing exit status is flagged (R3)" "${(F)wf_n}" "$(diag_no_exit_status)"
 
 test_start "N9 sys.exit(0) after the script call (the status swallowed) is flagged"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
 wf_n[kn]=$'          subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"])\n          sys.exit(0)'
-neg_check "N9 sys.exit(0) after the call is flagged (R3)" "${(F)wf_n}" "does not exit with the script status"
+neg_check "N9 sys.exit(0) after the call is flagged (R3)" "${(F)wf_n}" "$(diag_no_exit_status)"
 
 test_start "N10 a missing .returncode on the exit line is flagged"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
 wf_n[kn]='          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]))'
-neg_check "N10 a missing .returncode is flagged (R3)" "${(F)wf_n}" "does not exit with the script status"
+neg_check "N10 a missing .returncode is flagged (R3)" "${(F)wf_n}" "$(diag_no_exit_status)"
 
 test_start "N11 check=False on the script call is flagged"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)*ci-apt-install.py*]}
 wf_n[kn]='          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"], check=False).returncode)'
-neg_check "N11 check=False is flagged (R3)" "${(F)wf_n}" "does not exit with the script status"
+neg_check "N11 check=False is flagged (R3)" "${(F)wf_n}" "$(diag_no_exit_status)"
 
 test_start "N12 each raw package-tool token in a run line is flagged (R1): apt install, apt update, apt upgrade, apt-cache, dpkg -i, dpkg --install"
 typeset -a r1_cmds=("apt install -y jq" "apt update" "apt upgrade" "apt-cache policy jq" "dpkg -i x.deb" "dpkg --install x.deb")
@@ -754,7 +763,7 @@ neg_clean "N14 setopt first (after comments) passes R4" "${(F)wf_n}" "R4"
 test_start "N15 a step timeout-minutes too small for the budget is flagged (R5)"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)        timeout-minutes:*]}
 wf_n[kn]="        timeout-minutes: 8"
-neg_check "N15 timeout-minutes 8 is flagged (R5)" "${(F)wf_n}" "is below the budget minimum"
+neg_check "N15 timeout-minutes 8 is flagged (R5)" "${(F)wf_n}" "$(diag_below_budget)"
 
 test_start "N16 a step timeout-minutes larger than its job's is flagged (R5)"
 wf_n=("${WF_GOOD[@]}"); kn=${wf_n[(i)    timeout-minutes:*]}
