@@ -12,3 +12,5 @@ IC-INDENTED-END-ACCEPTED	bin/vde-indent-check.zsh	if (dash[head]) sub	sub	tests/
 IC-SHEBANG-SCRIPT-IGNORED	bin/vde-indent-check.zsh	[[ "$file" == *.(zsh|sh) ]] && named=1	named=1	tests/unit/indent-check.test.zsh
 IC-BAD-ROOT-PASSES	bin/vde-indent-check.zsh	[[ -d "$root" ]] ||	[[ -n "$root" ]] ||	tests/unit/indent-check.test.zsh
 IC-FINDINGS-PASS	bin/vde-indent-check.zsh	(( total == 0 )) || return 1	(( 1 )) || return 1	tests/unit/indent-check.test.zsh
+IC-OLD-ARITHMETIC-IS-A-HEREDOC	bin/vde-indent-check.zsh	|| two == "$[") {	) {	tests/unit/indent-check.test.zsh
+IC-BOTH-OUTPUT-PIPE-ENDS	bin/vde-indent-check.zsh	\||\|&|&&	\||&&	tests/unit/indent-check.test.zsh

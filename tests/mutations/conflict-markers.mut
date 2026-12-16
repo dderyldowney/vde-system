@@ -1,0 +1,7 @@
+# Mutants for bin/vde-conflict-markers.zsh.
+# @forge (Governance Sentinel)
+CM-OURS-MISSED	bin/vde-conflict-markers.zsh	<{7}|	<{9}|	tests/unit/conflict-markers.test.zsh
+CM-THEIRS-MISSED	bin/vde-conflict-markers.zsh	>{7}|	>{9}|	tests/unit/conflict-markers.test.zsh
+CM-UNTRACKED-SKIPPED	bin/vde-conflict-markers.zsh	grep --untracked -nIE	grep -nIE	tests/unit/conflict-markers.test.zsh
+CM-BAD-ROOT-PASSES	bin/vde-conflict-markers.zsh	[[ -d "$root" ]] ||	[[ -n "$root" ]] ||	tests/unit/conflict-markers.test.zsh
+CM-FINDINGS-PASS	bin/vde-conflict-markers.zsh	[[ -z "$out" ]] || return 1	(( 1 )) || return 1	tests/unit/conflict-markers.test.zsh

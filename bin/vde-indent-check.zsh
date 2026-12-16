@@ -42,8 +42,9 @@ pending {
         if (two == "$" SQ) { q = "$"; i++; code = code "x"; continue }
         if (c == SQ || c == "\"") { q = c; code = code "x"; continue }
         if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[ \t;&|]/)) break
-        if (two == "((") { arith++; i++; code = code "x"; continue }
+        if (two == "((" || two == "$[") { arith++; i++; code = code "x"; continue }
         if (two == "))" && arith) { arith--; i++; code = code "x"; continue }
+        if (c == "]" && arith && two != "]]") { arith--; code = code "x"; continue }
         if (c == "(") { depth++; frame[depth] = "" }
         else if (c == ")" && depth) { q = frame[depth]; depth-- }
         if (substr($0, i, 3) == "<<<") { i += 2; code = code "x"; continue }
@@ -66,7 +67,7 @@ pending {
         }
         code = code c
     }
-    cont = escaped || (code ~ /(\||&&)[ \t]*$/ && code !~ /;\|[ \t]*$/)
+    cont = escaped || (code ~ /(\||\|&|&&)[ \t]*$/ && code !~ /;\|[ \t]*$/)
     if (tail >= head && tail) pending = 1
 }
 END { if (!other) print stray + 0 }

@@ -9,8 +9,7 @@ typeset -g _VDE_SELF="${0:A}"
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 
 # The project indents shell by 4 spaces (#777). bin/vde-indent-check.zsh judges every indented line of every tracked
-# shell
-# script, and there is no list of exceptions. This suite runs the real tool on small git trees.
+# shell script, and there is no list of exceptions. This suite runs the real tool on small git trees.
 
 typeset -gi TESTS_PASSED=0 TESTS_FAILED=0
 typeset -g GREEN='' RED='' YELLOW='' RESET=''
@@ -92,6 +91,10 @@ main() {
     expect "Scenario: an indented copy of the delimiter does not end the body" "$d" 0 "0 stray"
     d="$(tree tabbed $'cat <<E\n\tE\n  y\nE\n:')"
     expect "Scenario: a tab-indented copy ends the body only after <<-" "$d" 0 "0 stray"
+    d="$(tree oldarith $'x=$[1<<n]\n  z')"
+    expect "Scenario: a shift inside the old arithmetic form opens nothing" "$d" 1 "1 stray"
+    d="$(tree pipeamp $'a |&\n  b')"
+    expect "Scenario: a line ending in a pipe of both outputs is continued" "$d" 0 "0 stray"
     d="$(tree remark $': # a &&\n  x')"
     expect "Scenario: an operator at the end of a comment continues nothing" "$d" 1 "1 stray"
     d="$(tree text $'print "a &&"\n  x\nprint a \\\\\\\\\n  y')"

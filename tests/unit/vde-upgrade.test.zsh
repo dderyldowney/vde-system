@@ -332,6 +332,11 @@ test_case19_local_files_in_the_way_are_refused_not_overwritten() {
     print -r -- "my edit" > "${f}/install/file-a"; run_up "${f}" "${f}/install" --dry-run
     [[ "${UP_RC}" == 13 && "$(cat "${f}/install/file-a")" == "my edit" ]] \
         && test_pass "case19d --dry-run reports the same clash instead of promising an upgrade" || test_fail "case19d --dry-run reports the same clash instead of promising an upgrade" "rc=${UP_RC} out=${UP_OUT}"
+    f="$(make_fixture c19f)"; publish "${f}" stable one.txt "upstream" "1.5.7"; publish "${f}" stable two.txt "upstream" "1.5.7"
+    print -r -- "mine" > "${f}/install/one.txt"; print -r -- "mine" > "${f}/install/two.txt"; run_up "${f}"
+    [[ "${UP_RC}" == 13 && "${UP_OUT}" == *$'\n    one.txt\n    two.txt\n'* ]] \
+        && test_pass "case19f every clashing path is listed with the same 4-space indent" \
+        || test_fail "case19f every clashing path is listed with the same 4-space indent" "rc=${UP_RC} out=${UP_OUT}"
     f="$(make_fixture c19e)"; publish "${f}" stable keep.conf "upstream" "1.5.7"
     print -r -- "keep.conf" > "${f}/install/.git/info/exclude"; print -r -- "upstream" > "${f}/install/keep.conf"
     run_up "${f}"
