@@ -22,7 +22,7 @@ AR-UNEXERCISABLE-LINE-GETS-A-MUTANT	.gemini/RULES/workflow.md	has no mutant	has 
 AR-RULESET-LESSON-LOST	.gemini/STATE/handoff.md	The branches are bound by three repository rulesets	The branches are bound by one ruleset	tests/unit/agent-rule-conflicts.test.zsh
 AR-ISSUE-ATTACHMENT-LOST	.gemini/STATE/handoff.md	Ask which existing issue	Pick an issue	tests/unit/agent-rule-conflicts.test.zsh
 AR-SILENT-SKIP-ALLOWED	.gemini/STATE/handoff.md	Say so before you skip a step the owner approved	Skip a step the owner approved	tests/unit/agent-rule-conflicts.test.zsh
-AR-STATE-SNAPSHOT-STALE	.gemini/STATE/MEMORY.md	State snapshot: 2026-12-15	State snapshot: 2026-12-14	tests/unit/agent-state-files.test.zsh
+AR-STATE-SNAPSHOT-STALE	.gemini/STATE/MEMORY.md	State snapshot: 2026-12-16	State snapshot: 2026-12-14	tests/unit/agent-state-files.test.zsh
 AR-STATE-LOSES-THE-NEWEST-MERGE	.gemini/STATE/handoff.md	#930 (agent rules that contradicted	#93 (agent rules that contradicted	tests/unit/agent-state-files.test.zsh
 AR-OPEN-CONFIGURATION-GAP-WRITTEN-PUBLICLY	.gemini/STATE/handoff.md	None has a bypass, so even a one-line refresh goes through a pull request.	None has a bypass, so even a one-line refresh goes through a pull request. `stable` is not covered.	tests/unit/agent-rule-conflicts.test.zsh
 AR-REFACTOR-RULING-LOST	.gemini/RULES/workflow.md	Owner's ruling, 2026-12-15	is the owner's open decision	tests/unit/agent-rule-conflicts.test.zsh
