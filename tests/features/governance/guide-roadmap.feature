@@ -4,8 +4,8 @@
 Feature: The plan to generate the guides from the test suites reports its own progress
   The guides (the User's Guide, the Getting Started guide and the Developer's Handbook) are to be generated from the
   display text of the test suites. The plan has ten ordered steps. Each scenario below asks the repository whether one
-  step is done. A step that is done passes. A step with only part of its work is "in progress" and one with none is "not built yet", each with its reason
-  and does not fail the run, so this page shows what is done and what is left.
+  step is done. A step that is done passes. A step with only part of its work is "in progress" and one with none is
+  "not built yet"; each gives its reason and does not fail the run, so this page shows what is done and what is left.
 
   Background:
     Given the roadmap tool has looked at the repository
