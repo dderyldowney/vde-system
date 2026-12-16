@@ -4,6 +4,8 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# The shared wiring-check helpers (diag_fragment_missing, missing_frags, wiring_expect_flag, wiring_expect_changed): #935.
+source "${0:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 # Wiring test for the sandbox rule (issue #843): every agent that runs a script under test or a probe runs it
 # through bin/vde-sandbox, and the tools that change the system fail closed. The rule must be stated where agents
@@ -75,27 +77,12 @@ typeset -a STALE_MARKERS=(
 
 # The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
 # builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
-diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
 diag_stale_present() { print -r -- "stale wording still present: ${1}"; }
 diag_row_not_implemented() { print -r -- "is not Implemented"; }
 diag_no_layer_row() { print -r -- "no layer-table row names"; }
 
-# Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
-missing_frags() {
-    local text="$1" frag
-    shift
-    for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
-    done
-}
 # Prints one PROBLEM line per stale marker that TEXT still holds (case-insensitive).
-present_markers() {
-    local text="${(L)1}" marker
-    shift
-    for marker in "$@"; do
-        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: $(diag_stale_present "$marker")"
-    done
-}
+present_markers() { wiring_present_markers diag_stale_present "$@"; }
 # The body of the Testing Policy section (up to the next "## " heading); empty when absent.
 policy_section() {
     local text="$1" line body=""
@@ -180,14 +167,8 @@ if read_doc docs/reference/scripts.md W8; then
 fi
 
 # W9: negative controls on in-memory texts.
-expect_flag() {
-    local label="$1" needle="$2" out="$3"
-    if [[ "$out" == *"$needle"* ]]; then test_pass "W9: ${label}"; else test_fail "W9: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"; fi
-}
-expect_changed() {
-    local label="$1" before="$2" after="$3"
-    if [[ "$before" == "$after" ]]; then test_fail "W9: ${label}" "substitution did not change the text (vacuous control)"; return 1; fi
-}
+expect_flag() { wiring_expect_flag "W9" "$@"; }
+expect_changed() { wiring_expect_changed "W9" "$@"; }
 test_start "W9: each pinned fragment, each stale marker, a missing policy section and a bad layer row are each detected"
 typeset GOOD_S="${(j: :)SANDBOX_FRAGS}"
 typeset GOOD_F="${(j: :)FAILCLOSED_FRAGS}"
@@ -227,6 +208,11 @@ if [[ "$dir_out" == *'cannot read tests'* ]] && (( dir_rc != 0 )); then
 else
     test_fail "W9: directory in place of a file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
 fi
+
+test_start "W9 each diagnostic builder says what the tool prints, in the wording typed here"
+wiring_expect_wording "W9" "diag_stale_present" "stale wording still present: x" "$(diag_stale_present x)"
+wiring_expect_wording "W9" "diag_row_not_implemented" "is not Implemented" "$(diag_row_not_implemented)"
+wiring_expect_wording "W9" "diag_no_layer_row" "no layer-table row names" "$(diag_no_layer_row)"
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))

@@ -4,6 +4,8 @@
 typeset _ZSH_PURE=${(%):-%x}
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${0:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+# The shared wiring-check helpers (diag_fragment_missing, missing_frags, wiring_expect_flag, wiring_expect_changed): #935.
+source "${0:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 # Wiring test for the project-wide principle "Well documented, empirically tested" (issue #832). The principle governs how
 # an agent SELECTS what to do: document everything; prove the issue before choosing a remedy and prove the remedy; a
@@ -67,26 +69,11 @@ typeset -a OLD_COPY_MARKERS=(
 
 # The diagnostic texts the checkers below print. Each is defined ONCE here: a checker prints it and the test that pins it
 # builds its needle from the same function, so rewording a message is one edit. Each violation keeps its own distinct text.
-diag_fragment_missing() { print -r -- "fragment missing: ${1}"; }
 diag_old_copy_label() { print -r -- "old copy still present"; }
 diag_old_copy_present() { print -r -- "$(diag_old_copy_label): ${1}"; }
 
-# Prints one PROBLEM line per fragment (literal substring) that TEXT does not hold.
-missing_frags() {
-    local text="$1" frag
-    shift
-    for frag in "$@"; do
-        [[ "$text" == *"$frag"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "$frag")"
-    done
-}
 # Prints one PROBLEM line per marker that TEXT still holds (case-insensitive).
-present_markers() {
-    local text="${(L)1}" marker
-    shift
-    for marker in "$@"; do
-        [[ "$text" == *"${(L)marker}"* ]] && print -r -- "PROBLEM: $(diag_old_copy_present "$marker")"
-    done
-}
+present_markers() { wiring_present_markers diag_old_copy_present "$@"; }
 # The body of the Testing Policy section (up to the next "## " heading); empty when absent.
 policy_section() {
     local text="$1" line body=""
@@ -141,14 +128,8 @@ check M9 .gemini/RULES/testing.md "points at the principle" frags "$ANCHOR" '.ge
 check M9 .gemini/RULES/security-preamble.md "points at the principle" frags "$ANCHOR" '.gemini/instructions.md'
 
 # M8: negative controls on in-memory texts.
-expect_flag() {
-    local label="$1" needle="$2" out="$3"
-    if [[ "$out" == *"$needle"* ]]; then test_pass "M8: ${label}"; else test_fail "M8: ${label}" "expected diagnostic '${needle}', got: ${out:-<nothing>}"; fi
-}
-expect_changed() {
-    local label="$1" before="$2" after="$3"
-    if [[ "$before" == "$after" ]]; then test_fail "M8: ${label}" "substitution did not change the text (vacuous control)"; return 1; fi
-}
+expect_flag() { wiring_expect_flag "M8" "$@"; }
+expect_changed() { wiring_expect_changed "M8" "$@"; }
 test_start "M8: each pinned fragment, a missing policy section and a surviving old copy are each detected"
 typeset GOOD="${(j: :)PRINCIPLE_FRAGS}"
 typeset mutated frag
@@ -186,6 +167,10 @@ if [[ "$dir_out" == *'cannot read tests'* ]] && (( dir_rc != 0 )); then
 else
     test_fail "M8: directory in place of a file" "rc=${dir_rc}, output: ${dir_out:-<nothing>}"
 fi
+
+test_start "M8 each diagnostic builder says what the tool prints, in the wording typed here"
+wiring_expect_wording "M8" "diag_old_copy_label" "old copy still present" "$(diag_old_copy_label)"
+wiring_expect_wording "M8" "diag_old_copy_present" "old copy still present: x" "$(diag_old_copy_present x)"
 
 print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
 (( TESTS_FAILED == 0 ))
