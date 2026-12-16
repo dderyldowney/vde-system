@@ -32,6 +32,13 @@ fixture() { local d="${SCRATCH}/$1"; mkdir -p -- "$d/tests/unit" "$d/docs/develo
 # line_of OUTPUT N: the report line of step N.
 line_of() { print -r -- "$1" | grep -E "^Step $2 " | head -1; }
 
+# prove DIR FILE: give FILE what the roadmap asks as proof that it works, a unit suite that uses it and a mutant of it.
+prove() {
+    mkdir -p -- "$1/tests/unit" "$1/tests/mutations"
+    print -r -- "zsh $2" >> "$1/tests/unit/proof.test.zsh"
+    printf 'ID\t%s\ta\tb\ttests/unit/proof.test.zsh\n' "$2" >> "$1/tests/mutations/proof.mut"
+}
+
 # expect_step NAME OUTPUT N WORD: the report line of step N starts "Step N WORD".
 expect_step() {
     local label="$1" out="$2" n="$3" want="$4" got
@@ -87,6 +94,16 @@ main() {
     for pair in "${pairs[@]}"; do
         n="${pair%%:*}"; d="$(fixture "s${n}")"; mkdir -p -- "$d/${pair#*:}:h"; print -r -- 'content' > "$d/${pair#*:}"
         out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        expect_step "Scenario: the file ${pair#*:} with no suite that uses it leaves step ${n} not built yet" "${out}" "${n}" "not built yet"
+        print -r -- "# zsh ${pair#*:}" > "$d/tests/unit/proof.test.zsh"
+        print -r -- "zsh ${pair#*:}" > "$d/tests/unit/guide-roadmap.test.zsh"
+        out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        expect_step "Scenario: a comment, or the roadmap's own suite, is no proof for step ${n}" "${out}" "${n}" "not built yet"
+        print -r -- "zsh ${pair#*:}" > "$d/tests/unit/proof.test.zsh"
+        out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        [[ "${n}" == 7 ]] || expect_step "Scenario: a suite without a mutant of ${pair#*:} leaves step ${n} not built yet" "${out}" "${n}" "not built yet"
+        prove "$d" "${pair#*:}"
+        out="$(zsh "${TOOL}" --root "$d" 2>&1)"
         expect_step "Scenario: the file ${pair#*:} makes step ${n} done" "${out}" "${n}" "done"
     done
 
@@ -100,7 +117,7 @@ main() {
     expect_step "Scenario: every suite converted makes step 6 done" "${out}" 6 "done"
 
     # step 8: the skeleton has no section still marked without a scenario
-    d="$(fixture s8)"; mkdir -p -- "$d/docs/guides"; print -r -- $'## Install\nScenario: install' > "$d/docs/guides/skeleton.md"
+    d="$(fixture s8)"; mkdir -p -- "$d/docs/guides"; print -r -- $'## Install\nScenario: install' > "$d/docs/guides/skeleton.md"; prove "$d" docs/guides/skeleton.md
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: a skeleton with no empty section makes step 8 done" "${out}" 8 "done"
     print -r -- '## Use' >> "$d/docs/guides/skeleton.md"
@@ -109,7 +126,7 @@ main() {
 
     # step 10: the unbacked-line report is run only in the tool's own checkout (a copy of the tool in the fixture)
     d="$(fixture s10)"; cp -- "${TOOL}" "$d/bin/vde-guide-roadmap.zsh"
-    print -r -- 'print -r -- "unbacked lines: 0"' > "$d/bin/vde-unbacked-lines.zsh"
+    print -r -- 'print -r -- "unbacked lines: 0"' > "$d/bin/vde-unbacked-lines.zsh"; prove "$d" bin/vde-unbacked-lines.zsh
     out="$(zsh "$d/bin/vde-guide-roadmap.zsh" 2>&1)"
     expect_step "Scenario: an unbacked-line report that says 0 makes step 10 done" "${out}" 10 "done"
     print -r -- 'print -r -- "unbacked lines: 3"' > "$d/bin/vde-unbacked-lines.zsh"
@@ -120,6 +137,7 @@ main() {
     expect_step "Scenario: a report that says 0 but fails leaves step 10 not built yet" "${out}" 10 "not built yet"
 
     d="$(fixture other)"; print -r -- ": > '$d/ran'; print -r -- 'unbacked lines: 0'" > "$d/bin/vde-unbacked-lines.zsh"
+    prove "$d" bin/vde-unbacked-lines.zsh
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: another tree's report is not trusted for step 10" "${out}" 10 "not built yet"
     test_start "Scenario: looking at another tree runs none of its code"
@@ -143,10 +161,33 @@ main() {
     out="$(cd "${bare}" && zsh "${TOOL}" 2>&1)"
     expect_step "Scenario: without --root the tool reports its own checkout, not the caller's directory" "${out}" 1 "done"
 
+    # proof alone is not enough: the file must be there and hold something
+    d="$(fixture proofonly)"; prove "$d" bin/vde-generate-guides.zsh
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a suite and a mutant for a file that is missing leave step 9 not built yet" "${out}" 9 "not built yet"
+    print -r -- '# only a comment' > "$d/bin/vde-generate-guides.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a proven file that holds only a comment leaves step 9 not built yet" "${out}" 9 "not built yet"
+
+    # a step built under another name is reported, never silently missed
+    local alike
+    for alike in "4:tests/lib/vocabulary.zsh" "5:bin/vde-markdown.zsh" "7:docs/guides/guide-skeleton.md" "9:bin/vde-guide-generate.zsh" "10:bin/vde-unbacked.zsh"; do
+        n="${alike%%:*}"; d="$(fixture "alike${n}")"; mkdir -p -- "$d/${alike#*:}:h"; print -r -- 'content' > "$d/${alike#*:}"
+        out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        test_start "Scenario: ${alike#*:} is reported as a step ${n} file under another name"
+        [[ "$(line_of "${out}" "${n}")" == *"under another name: ${alike#*:}"* ]] \
+            && test_pass "Scenario: ${alike#*:} is reported as a step ${n} file under another name" \
+            || test_fail "alike ${n}" "got [$(line_of "${out}" "${n}")]"
+    done
+
     # the real repository
     out="$(zsh "${TOOL}" --root "${ROOT}" 2>&1)"
     expect_step "Scenario: in this repository the shared library step is done" "${out}" 1 "done"
     expect_step "Scenario: in this repository the standing order step is done" "${out}" 2 "done"
+
+    test_start "Scenario: in this repository no step is built under a name the roadmap does not expect"
+    [[ "${out}" != *'under another name'* ]] && test_pass "Scenario: in this repository no step is built under a name the roadmap does not expect" \
+        || test_fail "name drift" "change the constant in the tool: ${out//$'\n'/ | }"
 
     test_start "Scenario: a root that is not a directory is refused"
     zsh "${TOOL}" --root "${SCRATCH}/nope" >/dev/null 2>&1 && test_fail "refuse" "exit 0 for a missing root" || test_pass "Scenario: a root that is not a directory is refused"

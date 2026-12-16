@@ -12,3 +12,7 @@ GR-MISSING-FILE-COUNTS-AS-DONE	bin/vde-guide-roadmap.zsh	[[ -f "$1/$2" ]] || { p
 GR-EMPTY-FILE-COUNTS-AS-DONE	bin/vde-guide-roadmap.zsh	grep -qE -- "${CODE_LINE}" "$1/$2" 2>/dev/null && return 0	return 0	tests/unit/guide-roadmap.test.zsh
 GR-HEADING-ALONE-IS-ENOUGH	bin/vde-guide-roadmap.zsh	for n in "${POLICY_STATEMENTS[@]}"; do	for n in; do	tests/unit/guide-roadmap.test.zsh
 GR-DEFAULT-ROOT-IS-THE-CALLERS	bin/vde-guide-roadmap.zsh	local root="${OWN_ROOT}" reason n	local root="${PWD}" reason n	tests/unit/guide-roadmap.test.zsh
+GR-NO-SUITE-NEEDED	bin/vde-guide-roadmap.zsh	|| { print -r -- "${file} is not used by any unit suite, so nothing shows it works"; return; }	|| true	tests/unit/guide-roadmap.test.zsh
+GR-NO-CATALOGUE-NEEDED	bin/vde-guide-roadmap.zsh	[[ "${3:-}" == catalogue ]] || return 0	return 0	tests/unit/guide-roadmap.test.zsh
+GR-OWN-SUITE-IS-PROOF	bin/vde-guide-roadmap.zsh	suites=( ${suites:#*/guide-roadmap.test.zsh} )	: ${suites}	tests/unit/guide-roadmap.test.zsh
+GR-WRONG-NAME-UNNOTICED	bin/vde-guide-roadmap.zsh	(( ${#found} )) && {	(( 0 )) && {	tests/unit/guide-roadmap.test.zsh

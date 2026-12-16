@@ -9,7 +9,8 @@ typeset _ZSH_PURE=${(%):-%x}
 #
 # Prints one line per step, "Step N done: <title>" or "Step N not built yet: <title> (<reason>)", then "Steps done: X of 10".
 # Each step is judged from the live tree, never from a stored status. A step with no artifact yet is reported as not built yet
-# and never as done. A comment, an empty file or a heading alone does not count, and only this script's own checkout has a
+# and never as done. A file step counts only with proof that it works (a unit suite that uses it and, for a script or a
+# library, a mutation catalogue that targets it), and a file built under another name is reported. A comment, an empty file or a heading alone does not count, and only this script's own checkout has a
 # script of its run (step 10). The default root is that checkout. The files named for steps 4, 5, 7, 9 and 10 are the paths the step is expected to produce; when a step
 # picks another path, change the constant below in the same pull request.
 # Exit: 0 after a report, 2 for a bad argument or a root that is not a directory.
@@ -46,6 +47,45 @@ need_file() {
     grep -qE -- "${CODE_LINE}" "$1/$2" 2>/dev/null && return 0
     print -r -- "${2} is empty or cannot be read"
     return 1
+}
+
+# The names a step's file could plausibly be built under instead: a match that is not the expected path is reported.
+typeset -gA LOOKALIKE=(
+    "${VOCABULARY_FILE}" 'tests/lib/*vocab*'
+    "${FORMATTER_FILE}"  'bin/*markdown*'
+    "${SKELETON_FILE}"   'docs/guides/*skeleton*'
+    "${GENERATOR_FILE}"  'bin/*generat*guide*|bin/*guide*generat*'
+    "${UNBACKED_FILE}"   'bin/*unbacked*'
+)
+
+# proof_reason ROOT FILE [catalogue]: prints the reason unless something shows that FILE works. A unit suite must use it on a
+# code line (the gate runs every suite), and, with "catalogue", a mutation catalogue must target it (so the suite is shown to
+# notice when the file is wrong). The roadmap's own suite names these files and is never proof.
+proof_reason() {
+    local root="$1" file="$2"
+    local -a suites muts
+    suites=( ${root}/tests/unit/*.test.zsh(N) )
+    suites=( ${suites:#*/guide-roadmap.test.zsh} )
+    (( ${#suites} )) && grep -hE -- "${CODE_LINE}" "${suites[@]}" 2>/dev/null | grep -qF -- "$file" \
+        || { print -r -- "${file} is not used by any unit suite, so nothing shows it works"; return; }
+    [[ "${3:-}" == catalogue ]] || return 0
+    muts=( ${root}/tests/mutations/*.mut(N) )
+    (( ${#muts} )) && grep -hv '^#' "${muts[@]}" 2>/dev/null | cut -f2 | grep -qxF -- "$file" \
+        || print -r -- "no mutation catalogue targets ${file}"
+}
+
+# artifact_reason ROOT FILE [catalogue]: prints the reason unless FILE exists under the expected name and is shown to work.
+artifact_reason() {
+    local root="$1" file="$2" pattern
+    local -a found
+    if [[ ! -f "${root}/${file}" ]]; then
+        for pattern in ${(s:|:)LOOKALIKE[$file]}; do
+            found+=( ${root}/${~pattern}(N.) )
+        done
+        (( ${#found} )) && { print -r -- "no ${file}, but a file under another name: ${found[1]#${root}/}"; return; }
+    fi
+    need_file "$root" "$file" || return 0
+    proof_reason "$root" "$file" "${3:-}"
 }
 
 # empty_sections FILE: the number of "## " sections of the skeleton that carry no "Scenario:" line (1 when it has no section
@@ -92,23 +132,24 @@ step_reason() {
                     || { print -r -- ".gemini/STATE/${f}.md does not name #939 and #941"; return; }
             done
             ;;
-        4) need_file "$root" "${VOCABULARY_FILE}" ;;
-        5) need_file "$root" "${FORMATTER_FILE}" ;;
+        4) artifact_reason "$root" "${VOCABULARY_FILE}" catalogue ;;
+        5) artifact_reason "$root" "${FORMATTER_FILE}" catalogue ;;
         6)
             suites=( ${root}/tests/unit/*.test.zsh(N) )
             (( ${#suites} )) || { print -r -- "no unit suites"; return; }
             hits=( ${(f)"$(grep -lE '^[[:space:]]*print -r -- "Feature:' -- "${suites[@]}" 2>/dev/null)"} )
             (( ${#hits} == ${#suites} )) || print -r -- "${#hits} of ${#suites} suites converted"
             ;;
-        7) need_file "$root" "${SKELETON_FILE}" ;;
+        7) artifact_reason "$root" "${SKELETON_FILE}" ;;
         8)
-            need_file "$root" "${SKELETON_FILE}" >/dev/null || { print -r -- "step 7 is not done"; return; }
+            [[ -z "$(artifact_reason "$root" "${SKELETON_FILE}")" ]] || { print -r -- "step 7 is not done"; return; }
             f="$(empty_sections "${root}/${SKELETON_FILE}")"
             [[ "$f" == 0 ]] || print -r -- "a skeleton section has no scenario yet"
             ;;
-        9) need_file "$root" "${GENERATOR_FILE}" ;;
+        9) artifact_reason "$root" "${GENERATOR_FILE}" catalogue ;;
         10)
-            need_file "$root" "${UNBACKED_FILE}" >/dev/null || { print -r -- "no ${UNBACKED_FILE}"; return; }
+            f="$(artifact_reason "$root" "${UNBACKED_FILE}" catalogue)"
+            [[ -z "$f" ]] || { print -r -- "$f"; return; }
             # Judging another tree must not run its code: the report is run only in this script's own checkout.
             [[ "${root:A}" == "${OWN_ROOT}" ]] || { print -r -- "the report is run only in the tool's own checkout"; return; }
             local report
