@@ -113,7 +113,7 @@ Fake tests are forbidden. The rule and its examples are in `.gemini/RULES/fake_t
 
 The full suite and the Proof of Life run at the push are the certification. Do not hand-run them first in place of the certification.
 
-An independent review must pass before a commit. The review checklist is Implemented as the Testing Policy step in the reviewer skill (`.gemini/SKILLS/reviewer.md`). A reviewer applies that step; no tool checks that the review took place.
+An independent review must pass before a push; when it happens and what counts is stated in `.gemini/RULES/review.md`. The review checklist is Implemented as the Testing Policy step in the reviewer skill (`.gemini/SKILLS/reviewer.md`). A reviewer applies that step; no tool checks that the review took place.
 
 ### A check that reports a measurement must be shown to measure (binding)
 

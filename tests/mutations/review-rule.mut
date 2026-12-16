@@ -9,3 +9,4 @@ RR-POL-BEFORE-COMMIT-RETURNS	AGENTS.md	is mandatory before pushing, and so is	is
 RR-PR-MAY-SKIP-POL	.gemini/RULES/review.md	never left out of a pull request	usually part of a pull request	tests/unit/review-rule-wiring.test.zsh
 RR-CONSTRAINTS-OLD-RULE	.gemini/RULES/constraints.md	reviewed before a push	reviewed before commit	tests/unit/review-rule-wiring.test.zsh
 RR-SPOKE-COMMIT-EXEMPT	.gemini/RULES/review.md	touches Spokes does need	touches Spokes does not need	tests/unit/review-rule-wiring.test.zsh
+RR-POLICY-OLD-RULE	docs/development/testing.md	review must pass before a push	review must pass before a commit	tests/unit/review-rule-wiring.test.zsh

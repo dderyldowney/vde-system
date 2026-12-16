@@ -65,6 +65,9 @@ main() {
         it_finds_nothing "${page:t} asks for the review before a push, not before a commit" lacking "${page}" 'before a push'
     done
 
+    it_finds_nothing "The Testing Policy asks for the review before a push, not before a commit" \
+        holding docs/development/testing.md 'review must pass before a commit'
+
     spec_summary
 }
 
