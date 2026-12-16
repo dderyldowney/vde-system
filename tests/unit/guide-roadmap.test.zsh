@@ -107,14 +107,24 @@ main() {
         expect_step "Scenario: the file ${pair#*:} makes step ${n} done" "${out}" "${n}" "done"
     done
 
-    # step 6: every unit suite prints a Feature line
+    # step 6: every unit suite loads the vocabulary and opens a feature with it
     d="$(fixture s6)"
-    print -r -- 'print -r -- "Feature: a"' > "$d/tests/unit/x.test.zsh"; print -r -- 'echo none' > "$d/tests/unit/y.test.zsh"
+    local converted=$'source "${ROOT}/tests/lib/suite-vocabulary.zsh"\nfeature "a"'
+    print -r -- "${converted}" > "$d/tests/unit/x.test.zsh"; print -r -- 'echo none' > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: one converted suite of two leaves step 6 not built yet" "${out}" 6 "not built yet"
-    print -r -- 'print -r -- "Feature: b"' > "$d/tests/unit/y.test.zsh"
+    print -r -- "${converted}" > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: every suite converted makes step 6 done" "${out}" 6 "done"
+    print -r -- 'print -r -- "Feature: b"' > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a printed Feature label is not a converted suite" "${out}" 6 "not built yet"
+    print -r -- 'source "${ROOT}/tests/lib/suite-vocabulary.zsh"' > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: loading the vocabulary without a feature is not a converted suite" "${out}" 6 "not built yet"
+    print -r -- 'feature "b"' > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a feature without the vocabulary is not a converted suite" "${out}" 6 "not built yet"
 
     # step 8: the skeleton has no section still marked without a scenario
     d="$(fixture s8)"; mkdir -p -- "$d/docs/guides"; print -r -- $'## Install\nScenario: install' > "$d/docs/guides/skeleton.md"; prove "$d" docs/guides/skeleton.md

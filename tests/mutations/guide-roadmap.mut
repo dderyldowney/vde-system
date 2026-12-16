@@ -16,3 +16,5 @@ GR-NO-SUITE-NEEDED	bin/vde-guide-roadmap.zsh	|| { print -r -- "${file} is not us
 GR-NO-CATALOGUE-NEEDED	bin/vde-guide-roadmap.zsh	[[ "${3:-}" == catalogue ]] || return 0	return 0	tests/unit/guide-roadmap.test.zsh
 GR-OWN-SUITE-IS-PROOF	bin/vde-guide-roadmap.zsh	suites=( ${suites:#*/guide-roadmap.test.zsh} )	: ${suites}	tests/unit/guide-roadmap.test.zsh
 GR-WRONG-NAME-UNNOTICED	bin/vde-guide-roadmap.zsh	(( ${#found} )) && {	(( 0 )) && {	tests/unit/guide-roadmap.test.zsh
+GR-LOADING-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*source [^#]*tests/lib/suite-vocabulary\.zsh'	'.'	tests/unit/guide-roadmap.test.zsh
+GR-FEATURE-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*feature ["'\'']'	'.'	tests/unit/guide-roadmap.test.zsh

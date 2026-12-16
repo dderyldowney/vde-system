@@ -137,7 +137,9 @@ step_reason() {
         6)
             suites=( ${root}/tests/unit/*.test.zsh(N) )
             (( ${#suites} )) || { print -r -- "no unit suites"; return; }
-            hits=( ${(f)"$(grep -lE '^[[:space:]]*print -r -- "Feature:' -- "${suites[@]}" 2>/dev/null)"} )
+            # Converted: the suite loads the vocabulary and opens a feature with it. A printed label is not enough.
+            hits=( ${(f)"$(grep -lE '^[[:space:]]*source [^#]*tests/lib/suite-vocabulary\.zsh' -- "${suites[@]}" 2>/dev/null)"} )
+            (( ${#hits} )) && hits=( ${(f)"$(grep -lE '^[[:space:]]*feature ["'\'']' -- "${hits[@]}" 2>/dev/null)"} )
             (( ${#hits} == ${#suites} )) || print -r -- "${#hits} of ${#suites} suites converted"
             ;;
         7) artifact_reason "$root" "${SKELETON_FILE}" ;;
