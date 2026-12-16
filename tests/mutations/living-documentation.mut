@@ -1,0 +1,10 @@
+# Mutants for the standing order that suites read as living documentation (Refs #937): each rewrites the wiring suite or one of the two files it pins, and the suite must notice.
+# @forge (Governance Sentinel)
+LD-PIN-EMPTIED	tests/unit/living-documentation-wiring.test.zsh	    'backed by a test'	    ''	tests/unit/living-documentation-wiring.test.zsh
+LD-MISSING-STATEMENT-NEVER-FLAGGED	tests/unit/living-documentation-wiring.test.zsh	[[ "${sec}" == *"${frag}"* ]] || print -r -- "PROBLEM: $(diag_fragment_missing "${frag}")"	[[ -n "${sec}" ]] || print -r -- "PROBLEM: $(diag_fragment_missing "${frag}")"	tests/unit/living-documentation-wiring.test.zsh
+LD-MISSING-SUBSECTION-NOT-FLAGGED	tests/unit/living-documentation-wiring.test.zsh	[[ -n "${sec}" ]] || { print -r -- "PROBLEM: $(diag_no_heading)"; return 0; }	[[ -n "${sec}" ]] || { return 0; }	tests/unit/living-documentation-wiring.test.zsh
+LD-RULE-LINK-ANCHOR-DROPPED	tests/unit/living-documentation-wiring.test.zsh	testing.md#suites-read-as-living-documentation-binding)'	testing.md)'	tests/unit/living-documentation-wiring.test.zsh
+LD-RULE-HEADING-AND-LINK-ON-ANY-LINE	tests/unit/living-documentation-wiring.test.zsh	[[ "$line" == *'Suites read as living documentation'* && "$line" == *"${RULE_LINK}"* ]] && return 0	[[ "$line" == *'Suites read as living documentation'* || "$line" == *"${RULE_LINK}"* ]] && return 0	tests/unit/living-documentation-wiring.test.zsh
+LD-POLICY-STATES-GENERATION-AS-CURRENT	docs/development/testing.md	are to be generated from that output once the formatter exists	are generated from that output	tests/unit/living-documentation-wiring.test.zsh
+LD-POLICY-HEADING-RENAMED	docs/development/testing.md	### Suites read as living documentation (binding)	### Suites read as living docs (binding)	tests/unit/living-documentation-wiring.test.zsh
+LD-RULE-LINK-ANCHOR-LOST	.gemini/RULES/testing.md	testing.md#suites-read-as-living-documentation-binding)	testing.md)	tests/unit/living-documentation-wiring.test.zsh
