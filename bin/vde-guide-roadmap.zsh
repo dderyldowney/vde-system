@@ -172,10 +172,11 @@ step_reason() {
         4)
             f="$(file_reason "$root" "${VOCABULARY_FILE}")"
             [[ -z "$f" ]] || { print -r -- "$f"; return; }
-            # The words are only delivered when a suite other than the vocabulary's own reads in them.
+            # The words are delivered only when every unit suite reads in them: until then the step is in progress.
+            # That state blocks nothing: other steps are built beside it, and the words are changed whenever needed.
+            suites=( ${root}/tests/unit/*.test.zsh(N) )
             hits=( ${(f)"$(converted_suites "$root")"} )
-            hits=( ${hits:#*/suite-vocabulary.test.zsh} )
-            (( ${#hits} )) || print -r -- "${PARTIAL}no suite besides the vocabulary's own reads this way yet"
+            (( ${#hits} == ${#suites} )) || print -r -- "${PARTIAL}${#hits} of ${#suites} suites read this way"
             ;;
         5)
             local -i built=0

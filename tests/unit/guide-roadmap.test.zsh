@@ -116,7 +116,12 @@ main() {
             expect_step "Scenario: the file ${pair#*:} alone leaves step ${n} in progress" "${out}" "${n}" "in progress"
         fi
         case "${n}" in
-            4) print -r -- $'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"' > "$d/tests/unit/other.test.zsh" ;;
+            4)
+                local words=$'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"'
+                print -r -- "${words}" > "$d/tests/unit/other.test.zsh"
+                out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+                expect_step "Scenario: one converted suite among unconverted ones leaves step 4 in progress" "${out}" 4 "in progress"
+                for f in "$d"/tests/unit/*.test.zsh; do print -r -- "${words}" >> "$f"; done ;;
             5) for f in bin/vde-suite-trivial.zsh bin/vde-suite-mythos.zsh; do print -r -- 'content' > "$d/$f"; prove "$d" "$f"; done ;;
             9) print -r -- 'zsh bin/vde-generate-guides.zsh --check' >> "$d/tests/unit/proof.test.zsh" ;;
         esac
