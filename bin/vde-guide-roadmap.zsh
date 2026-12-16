@@ -9,7 +9,8 @@ typeset _ZSH_PURE=${(%):-%x}
 #
 # Prints one line per step, "Step N done: <title>" or "Step N not built yet: <title> (<reason>)", then "Steps done: X of 10".
 # Each step is judged from the live tree, never from a stored status. A step with no artifact yet is reported as not built yet
-# and never as done. The files named for steps 4, 5, 7, 9 and 10 are the paths the step is expected to produce; when a step
+# and never as done. A comment, an empty file or a heading alone does not count, and only this script's own checkout has a
+# script of its run (step 10). The default root is that checkout. The files named for steps 4, 5, 7, 9 and 10 are the paths the step is expected to produce; when a step
 # picks another path, change the constant below in the same pull request.
 # Exit: 0 after a report, 2 for a bad argument or a root that is not a directory.
 #===============================================================================
@@ -31,13 +32,39 @@ typeset -gr FORMATTER_FILE='bin/vde-suite-markdown.zsh'
 typeset -gr SKELETON_FILE='docs/guides/skeleton.md'
 typeset -gr GENERATOR_FILE='bin/vde-generate-guides.zsh'
 typeset -gr UNBACKED_FILE='bin/vde-unbacked-lines.zsh'
-typeset -gr EMPTY_MARKER='<!-- no scenario yet -->'
 
-# need_file ROOT FILE: prints the reason and returns 1 when ROOT/FILE does not exist.
+# The checkout this script belongs to: the default tree to judge, and the only tree whose scripts it will run.
+typeset -gr OWN_ROOT="${${(%):-%x}:A:h:h}"
+# A line that is code, not blank and not a comment.
+typeset -gr CODE_LINE='^[[:space:]]*[^#[:space:]]'
+# The statements the Testing Policy subsection must carry, not only its heading.
+typeset -ga POLICY_STATEMENTS=( 'backed by a test' 'written apart from the check code' 'shown to fail on a violating fixture' )
+
+# need_file ROOT FILE: prints the reason and returns 1 unless ROOT/FILE exists and holds something besides blanks and comments.
 need_file() {
-    [[ -f "$1/$2" ]] && return 0
-    print -r -- "no ${2}"
+    [[ -f "$1/$2" ]] || { print -r -- "no ${2}"; return 1; }
+    grep -qE -- "${CODE_LINE}" "$1/$2" 2>/dev/null && return 0
+    print -r -- "${2} is empty or cannot be read"
     return 1
+}
+
+# empty_sections FILE: the number of "## " sections of the skeleton that carry no "Scenario:" line (1 when it has no section
+# or cannot be read).
+empty_sections() {
+    local line
+    local -i open=0 filled=0 empty=0
+    [[ -r "$1" ]] || { print -r -- 1; return; }
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == '## '* ]]; then
+            (( open && ! filled )) && (( ++empty ))
+            open=1; filled=0
+        elif [[ "$line" == 'Scenario:'* ]]; then
+            filled=1
+        fi
+    done < "$1"
+    (( open && ! filled )) && (( ++empty ))
+    (( open )) || empty=1
+    print -r -- "$empty"
 }
 
 # step_reason ROOT N: prints nothing when step N is done, else the reason it is not built yet.
@@ -48,12 +75,16 @@ step_reason() {
         1)
             [[ -f "${root}/tests/lib/wiring-check.zsh" ]] || { print -r -- "no tests/lib/wiring-check.zsh"; return; }
             suites=( ${root}/tests/unit/*.test.zsh(N) )
-            hits=( ${(f)"$( (( ${#suites} )) && grep -lF 'wiring-check.zsh' -- "${suites[@]}" 2>/dev/null)"} )
+            hits=( ${(f)"$( (( ${#suites} )) && grep -lE '^[[:space:]]*(source|\.)[[:space:]].*wiring-check\.zsh' -- "${suites[@]}" 2>/dev/null)"} )
             (( ${#hits} >= 8 )) || print -r -- "${#hits} suites use it, 8 needed"
             ;;
         2)
-            [[ -f "${root}/docs/development/testing.md" ]] && grep -qF '### Suites read as living documentation (binding)' "${root}/docs/development/testing.md" \
-                || print -r -- "no such subsection in docs/development/testing.md"
+            f="${root}/docs/development/testing.md"
+            [[ -f "$f" ]] && grep -qF '### Suites read as living documentation (binding)' "$f" 2>/dev/null \
+                || { print -r -- "no such subsection in docs/development/testing.md"; return; }
+            for n in "${POLICY_STATEMENTS[@]}"; do
+                grep -qF -- "$n" "$f" 2>/dev/null || { print -r -- "the subsection lacks '${n}'"; return; }
+            done
             ;;
         3)
             for f in MEMORY handoff session_handover; do
@@ -66,24 +97,29 @@ step_reason() {
         6)
             suites=( ${root}/tests/unit/*.test.zsh(N) )
             (( ${#suites} )) || { print -r -- "no unit suites"; return; }
-            hits=( ${(f)"$(grep -lF 'print -r -- "Feature:' -- "${suites[@]}" 2>/dev/null)"} )
+            hits=( ${(f)"$(grep -lE '^[[:space:]]*print -r -- "Feature:' -- "${suites[@]}" 2>/dev/null)"} )
             (( ${#hits} == ${#suites} )) || print -r -- "${#hits} of ${#suites} suites converted"
             ;;
         7) need_file "$root" "${SKELETON_FILE}" ;;
         8)
             need_file "$root" "${SKELETON_FILE}" >/dev/null || { print -r -- "step 7 is not done"; return; }
-            grep -qF -- "${EMPTY_MARKER}" "${root}/${SKELETON_FILE}" && print -r -- "a skeleton section has no scenario yet"
+            f="$(empty_sections "${root}/${SKELETON_FILE}")"
+            [[ "$f" == 0 ]] || print -r -- "a skeleton section has no scenario yet"
             ;;
         9) need_file "$root" "${GENERATOR_FILE}" ;;
         10)
             need_file "$root" "${UNBACKED_FILE}" >/dev/null || { print -r -- "no ${UNBACKED_FILE}"; return; }
-            [[ "$(zsh "${root}/${UNBACKED_FILE}" 2>/dev/null)" == *'unbacked lines: 0'* ]] || print -r -- "the unbacked-line report is not at 0"
+            # Judging another tree must not run its code: the report is run only in this script's own checkout.
+            [[ "${root:A}" == "${OWN_ROOT}" ]] || { print -r -- "the report is run only in the tool's own checkout"; return; }
+            local report
+            report="$(zsh "${root}/${UNBACKED_FILE}" 2>/dev/null)" || { print -r -- "the unbacked-line report failed"; return; }
+            [[ "$report" == *'unbacked lines: 0'* ]] || print -r -- "the unbacked-line report is not at 0"
             ;;
     esac
 }
 
 main() {
-    local root="${PWD}" reason n
+    local root="${OWN_ROOT}" reason n
     local -i done_count=0
     while (( $# )); do
         case "$1" in

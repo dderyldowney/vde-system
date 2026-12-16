@@ -58,7 +58,7 @@ main() {
 
     local d
     # step 2: the standing order in the Testing Policy
-    d="$(fixture s2)"; print -r -- '### Suites read as living documentation (binding)' > "$d/docs/development/testing.md"
+    d="$(fixture s2)"; print -r -- $'### Suites read as living documentation (binding)\nbacked by a test\nwritten apart from the check code\nshown to fail on a violating fixture' > "$d/docs/development/testing.md"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: the standing order in the Testing Policy makes step 2 done" "${out}" 2 "done"
     expect_step "Scenario: the standing order alone leaves step 1 not built yet" "${out}" 1 "not built yet"
@@ -85,7 +85,7 @@ main() {
     local -a pairs=( "4:tests/lib/suite-vocabulary.zsh" "5:bin/vde-suite-markdown.zsh" "7:docs/guides/skeleton.md" "9:bin/vde-generate-guides.zsh" )
     local pair
     for pair in "${pairs[@]}"; do
-        n="${pair%%:*}"; d="$(fixture "s${n}")"; mkdir -p -- "$d/${pair#*:}:h"; : > "$d/${pair#*:}"
+        n="${pair%%:*}"; d="$(fixture "s${n}")"; mkdir -p -- "$d/${pair#*:}:h"; print -r -- 'content' > "$d/${pair#*:}"
         out="$(zsh "${TOOL}" --root "$d" 2>&1)"
         expect_step "Scenario: the file ${pair#*:} makes step ${n} done" "${out}" "${n}" "done"
     done
@@ -100,20 +100,48 @@ main() {
     expect_step "Scenario: every suite converted makes step 6 done" "${out}" 6 "done"
 
     # step 8: the skeleton has no section still marked without a scenario
-    d="$(fixture s8)"; mkdir -p -- "$d/docs/guides"; print -r -- '## Install' > "$d/docs/guides/skeleton.md"
+    d="$(fixture s8)"; mkdir -p -- "$d/docs/guides"; print -r -- $'## Install\nScenario: install' > "$d/docs/guides/skeleton.md"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: a skeleton with no empty section makes step 8 done" "${out}" 8 "done"
-    print -r -- '<!-- no scenario yet -->' >> "$d/docs/guides/skeleton.md"
+    print -r -- '## Use' >> "$d/docs/guides/skeleton.md"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: a skeleton with an empty section leaves step 8 not built yet" "${out}" 8 "not built yet"
 
-    # step 10: the unbacked-line report exists and reports zero
-    d="$(fixture s10)"; print -r -- 'print -r -- "unbacked lines: 0"' > "$d/bin/vde-unbacked-lines.zsh"
-    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    # step 10: the unbacked-line report is run only in the tool's own checkout (a copy of the tool in the fixture)
+    d="$(fixture s10)"; cp -- "${TOOL}" "$d/bin/vde-guide-roadmap.zsh"
+    print -r -- 'print -r -- "unbacked lines: 0"' > "$d/bin/vde-unbacked-lines.zsh"
+    out="$(zsh "$d/bin/vde-guide-roadmap.zsh" 2>&1)"
     expect_step "Scenario: an unbacked-line report that says 0 makes step 10 done" "${out}" 10 "done"
     print -r -- 'print -r -- "unbacked lines: 3"' > "$d/bin/vde-unbacked-lines.zsh"
-    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    out="$(zsh "$d/bin/vde-guide-roadmap.zsh" 2>&1)"
     expect_step "Scenario: an unbacked-line report that says 3 leaves step 10 not built yet" "${out}" 10 "not built yet"
+    print -r -- 'print -r -- "unbacked lines: 0"; exit 1' > "$d/bin/vde-unbacked-lines.zsh"
+    out="$(zsh "$d/bin/vde-guide-roadmap.zsh" 2>&1)"
+    expect_step "Scenario: a report that says 0 but fails leaves step 10 not built yet" "${out}" 10 "not built yet"
+
+    d="$(fixture other)"; print -r -- ": > '$d/ran'; print -r -- 'unbacked lines: 0'" > "$d/bin/vde-unbacked-lines.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: another tree's report is not trusted for step 10" "${out}" 10 "not built yet"
+    test_start "Scenario: looking at another tree runs none of its code"
+    [[ ! -e "$d/ran" ]] && test_pass "Scenario: looking at another tree runs none of its code" || test_fail "executed" "the tree's script ran"
+
+    d="$(fixture text)"; : > "$d/tests/lib/wiring-check.zsh"
+    for n in 1 2 3 4 5 6 7 8; do print -r -- $'# source tests/lib/wiring-check.zsh\n# print -r -- "Feature: a"' > "$d/tests/unit/c$n.test.zsh"; done
+    print -r -- '### Suites read as living documentation (binding)' > "$d/docs/development/testing.md"
+    mkdir -p -- "$d/tests/lib" "$d/docs/guides"; : > "$d/tests/lib/suite-vocabulary.zsh"; print -r -- $'## Install\n\n## Use\nScenario: use' > "$d/docs/guides/skeleton.md"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: comments that mention the library leave step 1 not built yet" "${out}" 1 "not built yet"
+    expect_step "Scenario: the heading without its statements leaves step 2 not built yet" "${out}" 2 "not built yet"
+    expect_step "Scenario: an empty expected file leaves step 4 not built yet" "${out}" 4 "not built yet"
+    expect_step "Scenario: commented Feature lines leave step 6 not built yet" "${out}" 6 "not built yet"
+    expect_step "Scenario: a skeleton section without a scenario leaves step 8 not built yet" "${out}" 8 "not built yet"
+    chmod 000 "$d/docs/guides/skeleton.md"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a skeleton that cannot be read leaves step 8 not built yet" "${out}" 8 "not built yet"
+    chmod 600 "$d/docs/guides/skeleton.md"
+
+    out="$(cd "${bare}" && zsh "${TOOL}" 2>&1)"
+    expect_step "Scenario: without --root the tool reports its own checkout, not the caller's directory" "${out}" 1 "done"
 
     # the real repository
     out="$(zsh "${TOOL}" --root "${ROOT}" 2>&1)"
