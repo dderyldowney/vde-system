@@ -38,7 +38,7 @@ REVIEWER: BLOCKED
 
 ## The Dual Approval Gate
 
-**APPROVED** does not permit a commit. The process is:
+**APPROVED** does not permit a push. When a review happens and what counts is stated in [review.md](../RULES/review.md). The process is:
 1.  Reviewer Agent returns **APPROVED**.
 2.  **User** must explicitly provide approval.
 3.  Only then can Phase 5 (Finalization) begin.
