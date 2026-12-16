@@ -115,8 +115,8 @@ stage_and_run c4 deploy/compose.yml "      - ${PW}=\${${PW}}"
 expect_blocked "case4 \${NAME} without the empty default blocked"
 
 test_start "5: a pass-through next to a literal in the same file is blocked"
-stage_and_run c5 deploy/compose.yml "      - ${PW}=\${${PW}:-}
-      - DB_${PL}=hunter2"
+stage_and_run c5 deploy/compose.yml "        - ${PW}=\${${PW}:-}
+        - DB_${PL}=hunter2"
 expect_blocked "case5 the literal is still found beside an exempt line"
 
 test_start "6: API_KEY and SECRET with spaces around = are blocked"

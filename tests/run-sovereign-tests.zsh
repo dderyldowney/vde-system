@@ -108,7 +108,7 @@ _vde_junit_add() {
     local kind="$2" msg=''
     case "$2" in
         fail)  kind=failure; msg="failed"
-               [[ -n "${JUNIT_QUARANTINE_MSG}" ]] && { kind=skipped; msg="quarantined: ${JUNIT_QUARANTINE_MSG}"; } ;;
+                [[ -n "${JUNIT_QUARANTINE_MSG}" ]] && { kind=skipped; msg="quarantined: ${JUNIT_QUARANTINE_MSG}"; } ;;
         flaky) msg="failed, then passed on the rerun" ;;
     esac
     if [[ -n "${4:-}" ]]; then kind="$4"; msg="${5:-}"; fi

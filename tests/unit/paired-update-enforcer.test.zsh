@@ -382,57 +382,57 @@ test_case12h_an_ambient_ci_context_cannot_decide_a_case() {
 # real parser (PyYAML) installed in the CI test jobs, which they do not have today.
 workflow_check_names() {  # workflow_check_names FILE
     awk '
-      function bad(why) { print "UNREADABLE: " why; bad_seen = 1; exit }
-      function ind(l) { match(l, /^ */); return RLENGTH }
-      /^jobs:[[:space:]]*(#.*)?$/ { f = 1; next }
-      !f { next }
-      /^[[:space:]]*(#.*)?$/ { next }
-      /^[^[:space:]]/ { exit }
-      {
-          n = ind($0)
-          if (after_name) { after_name = 0; if (n > 4) bad("a job name continues on the next line") }
-          if (need_child && n != 2) { need_child = 0; if (n != 4) bad("a job property is not indented by exactly 4 spaces") }
-          if (n == 2) {
-              if ($0 !~ /^  ("[^"\\]*"|\047[^\047]*\047|[A-Za-z0-9_-]+):[[:space:]]*(#.*)?$/) bad("a job header is not a plain or simply quoted id on its own line")
-              if (id != "") print (nm != "" ? nm : id)
-              id = $0; sub(/^  /, "", id)
-              if (id ~ /^"/) { sub(/^"/, "", id); id = substr(id, 1, index(id, "\"") - 1) }
-              else if (id ~ /^\047/) { sub(/^\047/, "", id); id = substr(id, 1, index(id, "\047") - 1) }
-              else { sub(/:.*$/, "", id) }
-              nm = ""; need_child = 1; next
-          }
-          if (id == "") bad("jobs are not indented by exactly 2 spaces")
-          if (n == 4) {
-              if ($0 !~ /^    [A-Za-z_][A-Za-z0-9_-]*:([[:space:]]|$)/) bad("a job property is not a plain key")
-              if ($0 !~ /^    name:/) next
-              v = $0; sub(/^    name:[[:space:]]*/, "", v)
-              if (v == "" || v ~ /^#/) bad("a job name has its value on the next line")
-              if (v ~ /\\/) bad("a job name uses an escape sequence")
-              if (v ~ /\$\{\{/) bad("a job name is an expression")
-              if (v ~ /^(null|Null|NULL|~)([[:space:]]+#.*)?$/) bad("a job name is null, which GitHub resolves to the job id")
-              if (v ~ /^[|>&*!%@`\[{]/) bad("a job name is a block scalar, anchor, alias, tag or flow collection")
-              if (v ~ /^"/) {
-                  sub(/^"/, "", v); q = index(v, "\"")
-                  if (!q) bad("a quoted job name is not closed on its line")
-                  if (substr(v, q + 1) !~ /^[[:space:]]*(#.*)?$/) bad("text follows a quoted job name")
-                  v = substr(v, 1, q - 1)
-                  if (v == "") bad("a quoted job name is empty")
-              } else if (v ~ /^\047/) {
-                  sub(/^\047/, "", v)
-                  if (v ~ /\047\047/) bad("a quoted job name uses the doubled-quote escape")
-                  q = index(v, "\047")
-                  if (!q) bad("a quoted job name is not closed on its line")
-                  if (substr(v, q + 1) !~ /^[[:space:]]*(#.*)?$/) bad("text follows a quoted job name")
-                  v = substr(v, 1, q - 1)
-                  if (v == "") bad("a quoted job name is empty")
-              } else {
-                  sub(/[[:space:]]+#.*$/, "", v); sub(/[[:space:]]+$/, "", v); after_name = 1
-              }
-              nm = v; next
-          }
-          if (n < 4) bad("a job line is indented by neither 2 nor 4 spaces")
-      }
-      END { if (bad_seen) exit; if (!f) print "UNREADABLE: no plain jobs: block"; else if (id != "") print (nm != "" ? nm : id) }
+        function bad(why) { print "UNREADABLE: " why; bad_seen = 1; exit }
+        function ind(l) { match(l, /^ */); return RLENGTH }
+        /^jobs:[[:space:]]*(#.*)?$/ { f = 1; next }
+        !f { next }
+        /^[[:space:]]*(#.*)?$/ { next }
+        /^[^[:space:]]/ { exit }
+        {
+            n = ind($0)
+            if (after_name) { after_name = 0; if (n > 4) bad("a job name continues on the next line") }
+            if (need_child && n != 2) { need_child = 0; if (n != 4) bad("a job property is not indented by exactly 4 spaces") }
+            if (n == 2) {
+                if ($0 !~ /^  ("[^"\\]*"|\047[^\047]*\047|[A-Za-z0-9_-]+):[[:space:]]*(#.*)?$/) bad("a job header is not a plain or simply quoted id on its own line")
+                if (id != "") print (nm != "" ? nm : id)
+                id = $0; sub(/^  /, "", id)
+                if (id ~ /^"/) { sub(/^"/, "", id); id = substr(id, 1, index(id, "\"") - 1) }
+                else if (id ~ /^\047/) { sub(/^\047/, "", id); id = substr(id, 1, index(id, "\047") - 1) }
+                else { sub(/:.*$/, "", id) }
+                nm = ""; need_child = 1; next
+            }
+            if (id == "") bad("jobs are not indented by exactly 2 spaces")
+            if (n == 4) {
+                if ($0 !~ /^    [A-Za-z_][A-Za-z0-9_-]*:([[:space:]]|$)/) bad("a job property is not a plain key")
+                if ($0 !~ /^    name:/) next
+                v = $0; sub(/^    name:[[:space:]]*/, "", v)
+                if (v == "" || v ~ /^#/) bad("a job name has its value on the next line")
+                if (v ~ /\\/) bad("a job name uses an escape sequence")
+                if (v ~ /\$\{\{/) bad("a job name is an expression")
+                if (v ~ /^(null|Null|NULL|~)([[:space:]]+#.*)?$/) bad("a job name is null, which GitHub resolves to the job id")
+                if (v ~ /^[|>&*!%@`\[{]/) bad("a job name is a block scalar, anchor, alias, tag or flow collection")
+                if (v ~ /^"/) {
+                    sub(/^"/, "", v); q = index(v, "\"")
+                    if (!q) bad("a quoted job name is not closed on its line")
+                    if (substr(v, q + 1) !~ /^[[:space:]]*(#.*)?$/) bad("text follows a quoted job name")
+                    v = substr(v, 1, q - 1)
+                    if (v == "") bad("a quoted job name is empty")
+                } else if (v ~ /^\047/) {
+                    sub(/^\047/, "", v)
+                    if (v ~ /\047\047/) bad("a quoted job name uses the doubled-quote escape")
+                    q = index(v, "\047")
+                    if (!q) bad("a quoted job name is not closed on its line")
+                    if (substr(v, q + 1) !~ /^[[:space:]]*(#.*)?$/) bad("text follows a quoted job name")
+                    v = substr(v, 1, q - 1)
+                    if (v == "") bad("a quoted job name is empty")
+                } else {
+                    sub(/[[:space:]]+#.*$/, "", v); sub(/[[:space:]]+$/, "", v); after_name = 1
+                }
+                nm = v; next
+            }
+            if (n < 4) bad("a job line is indented by neither 2 nor 4 spaces")
+        }
+        END { if (bad_seen) exit; if (!f) print "UNREADABLE: no plain jobs: block"; else if (id != "") print (nm != "" ? nm : id) }
     ' "$1"
 }
 

@@ -1,0 +1,10 @@
+# Mutants for bin/vde-indent-check.zsh (Refs #777).
+# @forge (Governance Sentinel)
+IC-WIDTH-TWO-ACCEPTED	bin/vde-indent-check.zsh	${#ws} % 4 ))	${#ws} % 2 ))	tests/unit/indent-check.test.zsh
+IC-TAB-ACCEPTED	bin/vde-indent-check.zsh	[[ "$ws" == *$'\t'* ]] ||	[[ "$ws" == never ]] ||	tests/unit/indent-check.test.zsh
+IC-HEREDOC-BODY-JUDGED	bin/vde-indent-check.zsh	end="${match[1]}"	end=""	tests/unit/indent-check.test.zsh
+IC-HEREDOC-NEVER-ENDS	bin/vde-indent-check.zsh	== "$end" ]] && end=""	== "$end" ]] && :	tests/unit/indent-check.test.zsh
+IC-LEFT-SHIFT-IS-A-HEREDOC	bin/vde-indent-check.zsh	&& "$probe" != *'(('* && "$probe"	&& "$probe"	tests/unit/indent-check.test.zsh
+IC-CONTINUATION-JUDGED	bin/vde-indent-check.zsh	&& cont=1	&& cont=0	tests/unit/indent-check.test.zsh
+IC-SHEBANG-SCRIPT-IGNORED	bin/vde-indent-check.zsh	|| "$line" =~ '^#!.*[/ ](zsh|sh|bash)( |$)' ]]	]]	tests/unit/indent-check.test.zsh
+IC-FINDINGS-PASS	bin/vde-indent-check.zsh	(( total == 0 )) || return 1	(( 1 )) || return 1	tests/unit/indent-check.test.zsh

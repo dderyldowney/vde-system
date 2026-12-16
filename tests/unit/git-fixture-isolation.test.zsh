@@ -57,8 +57,8 @@ typeset -a SUITES=(pol-stamp vde-prune-safety shibboleth-check ghost-zone-report
 # The one definition of "the git environment this test removes" (this test's own bookkeeping and
 # the clean/polluted runs both use it).
 typeset -a GIT_UNSET=(-u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR
-                      -u GIT_PREFIX -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_NAMESPACE
-                      -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS -u GIT_TEMPLATE_DIR)
+                        -u GIT_PREFIX -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_NAMESPACE
+                        -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS -u GIT_TEMPLATE_DIR)
 
 # One git, always scrubbed: this test's own bookkeeping must not be fooled by the same variables.
 cgit() {
@@ -122,11 +122,11 @@ variant_env() {
         D) VENV=(GIT_NAMESPACE=leak) ;;
         E) VENV=(GIT_COMMON_DIR="$2/.git") ;;
         F) make_hook "$2-hooks" "$2/.git/hook-ran"
-           VENV=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$2-hooks") ;;
+            VENV=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$2-hooks") ;;
         G) make_hook "$2-hooks" "$2/.git/hook-ran"
-           VENV=(GIT_CONFIG_PARAMETERS="'core.hooksPath'='$2-hooks'") ;;
+            VENV=(GIT_CONFIG_PARAMETERS="'core.hooksPath'='$2-hooks'") ;;
         H) make_hook "$2-template/hooks" "$2/.git/hook-ran"
-           VENV=(GIT_TEMPLATE_DIR="$2-template") ;;
+            VENV=(GIT_TEMPLATE_DIR="$2-template") ;;
     esac
 }
 

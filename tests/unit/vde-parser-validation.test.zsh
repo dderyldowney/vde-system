@@ -72,7 +72,7 @@ expect_rc() {
 test_dangerous_chars_each_metacharacter() {
     test_start "contains_dangerous_chars flags every listed metacharacter"
     local -a bad=( 'a;b' 'a|b' 'a&b' 'a$b' 'a`b' 'a(b' 'a)b' 'a{b' 'a}b'
-                   'a[b' 'a]b' 'a<b' 'a>b' 'a!b' 'a#b' 'a*b' 'a?b' 'a\b' 'a"b' )
+                    'a[b' 'a]b' 'a<b' 'a>b' 'a!b' 'a#b' 'a*b' 'a?b' 'a\b' 'a"b' )
     local s
     for s in "${bad[@]}"; do
         contains_dangerous_chars "${s}"

@@ -27,11 +27,11 @@ for vm in "${all_vms[@]}"; do
     if "${VDE_ROOT_DIR}/bin/vde" start "${vm}" > /tmp/audit_start.log 2>&1; then
         # Attempt Enter (Proof of Connection)
         if "${VDE_ROOT_DIR}/bin/vde" enter "${vm}" "echo 'Handshake'" > /tmp/audit_enter.log 2>&1; then
-             echo "| ${vm} | PASS | Start and Handshake successful |" >> "${AUDIT_LOG}"
-             vde_log_success "${vm} PASS" "audit"
+            echo "| ${vm} | PASS | Start and Handshake successful |" >> "${AUDIT_LOG}"
+            vde_log_success "${vm} PASS" "audit"
         else
-             echo "| ${vm} | FAILED | Handshake failed: $(cat /tmp/audit_enter.log | tr '\n' ' ') |" >> "${AUDIT_LOG}"
-             vde_log_error "${vm} Handshake FAILED" "audit"
+            echo "| ${vm} | FAILED | Handshake failed: $(cat /tmp/audit_enter.log | tr '\n' ' ') |" >> "${AUDIT_LOG}"
+            vde_log_error "${vm} Handshake FAILED" "audit"
         fi
         
         # Cleanup

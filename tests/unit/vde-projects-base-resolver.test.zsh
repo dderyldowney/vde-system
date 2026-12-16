@@ -185,7 +185,7 @@ _forge() {  # $1 = .env content line (optional) ; echoes forge root
 }
 _projects_dir_in() {  # $1=forge ; env var VAL (optional) -> stdout/stderr of vde_projects_dir
     ( unset VDE_PROJECTS_DIR; [[ -n "${VAL:-}" ]] && VDE_PROJECTS_DIR="${VAL}"
-      VDE_ROOT_DIR="$1"; vde_projects_dir )
+        VDE_ROOT_DIR="$1"; vde_projects_dir )
 }
 
 test_projects_dir_expands_tilde_from_env() {
