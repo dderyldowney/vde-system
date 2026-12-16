@@ -30,7 +30,11 @@ typeset -ga POLICY_FRAGS=(
     'reads like the Proof of Life'
     'what is true of the project'
     'written apart from the check code'
-    'generated from'
+    'to be generated from'
+    "User's Guide"
+    'Getting Started guide'
+    "Developer's Handbook"
+    'tests/scripts/generate_user_guide.py'
     'only the structure'
     'backed by a test'
     'shown to fail on a violating fixture'
@@ -68,10 +72,15 @@ policy_problems() {
     return 0
 }
 
-# rule_problems TEXT: one PROBLEM line when the agent rule does not point at the subsection.
+# rule_problems TEXT: one PROBLEM line when no single bullet of the agent rule names the subsection AND links to it (the heading
+# and the path anywhere else in the file do not count).
+typeset -gr RULE_LINK='](../../docs/development/testing.md#suites-read-as-living-documentation-binding)'
 rule_problems() {
-    [[ "$1" == *'Suites read as living documentation'* && "$1" == *'docs/development/testing.md'* ]] \
-        || print -r -- "PROBLEM: $(diag_fragment_missing 'Suites read as living documentation')"
+    local line
+    while IFS= read -r line; do
+        [[ "$line" == *'Suites read as living documentation'* && "$line" == *"${RULE_LINK}"* ]] && return 0
+    done <<< "$1"
+    print -r -- "PROBLEM: $(diag_fragment_missing 'Suites read as living documentation')"
     return 0
 }
 
@@ -104,6 +113,8 @@ main() {
     done
     mutated="${policy//${HEADING}/### Something else}"
     expect_flag "L3 a policy without the subsection is flagged" "$(diag_no_heading)" "$(policy_problems "${mutated}")"
+    expect_flag "L3 an agent rule with the heading and the link on different lines is flagged" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "Suites read as living documentation"$'\n'"see ${RULE_LINK}")"
+    expect_flag "L3 an agent rule whose link lost the anchor is flagged" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "Suites read as living documentation (../../docs/development/testing.md)")"
     expect_flag "L3 an agent rule that does not point at the subsection is flagged" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "no pointer here")"
 
     # L4: the wording of each builder, typed here apart from the builder.
