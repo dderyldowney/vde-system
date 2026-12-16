@@ -7,7 +7,8 @@ typeset _ZSH_PURE=${(%):-%x}
 typeset -g _VDE_SELF="${0:A}"
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
-# The shared wiring-check helpers (missing_frags_bare): #935.
+# The words this suite reads in (#937), and the shared wiring-check helpers (missing_frags_bare, #935).
+source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
 source "${_VDE_SELF:A:h:h}/lib/wiring-check.zsh" || exit 1
 
 # Wiring test for the terminology rule (owner's standing order, 2026-12-10): agents write plain words, never the mythos
@@ -16,19 +17,9 @@ source "${_VDE_SELF:A:h:h}/lib/wiring-check.zsh" || exit 1
 # files and the Contract in .gemini/instructions.md) stays bound by the mythos; what the engine outputs (commit messages, code
 # comments, pull requests, replies, Project text) uses professional industry wording.
 #
-# Cases (each reads files; a missing file or a directory in its place is a FAIL naming it):
-#   T0  .gemini/RULES/terminology.md exists and carries every required statement.
-#   T1  .gemini/RULES/security-preamble.md (every sub-agent prompt begins with it) carries the rule and names the rule file.
-#   T2  .gemini/instructions.md, AGENTS.md and CLAUDE.md (the files every agent reads) point at the rule file.
-#   T3  .gemini/instructions.md says the engine stays bound by the mythos and its output uses industry wording.
-#   T4  negative controls on in-memory texts: a removed statement is reported, a complete sample is not flagged, and the
-#       substitution really changed the text.
-#
 # Read-only: it reads the listed files and never writes.
 
 typeset -g ROOT="" RULE_FILE='.gemini/RULES/terminology.md'
-typeset -gi TESTS_PASSED=0 TESTS_FAILED=0
-typeset -g GREEN='' RED='' YELLOW='' RESET=''
 
 typeset -a RULE_FRAGS=(
     '`armor` = **Toolset**'
@@ -47,50 +38,50 @@ typeset -a RULE_FRAGS=(
     'is its own work item'
 )
 
-test_start() { print -P "${YELLOW}[TEST]${RESET} $1"; }
-test_pass()  { print -P "${GREEN}[PASS]${RESET} $1"; (( ++TESTS_PASSED )); }
-test_fail()  { print -n -P "${RED}[FAIL]${RESET} "; print -r -- "$1: $2"; (( ++TESTS_FAILED )); }
-
-# expect_frags LABEL REL FRAG...: the file holds every fragment
-expect_frags() {
-    local label="$1" rel="$2"; shift 2
-    local text miss
-    test_start "${label}"
-    [[ -f "${ROOT}/${rel}" ]] || { test_fail "${label}" "${rel} is missing or not a regular file"; return; }
+# lacking REL FRAG...: prints what is wrong when the file REL does not hold every fragment.
+lacking() {
+    local rel="$1" text miss
+    shift
+    [[ -f "${ROOT}/${rel}" ]] || { print -r -- "${rel} is missing or not a regular file"; return; }
     text="$(<"${ROOT}/${rel}")"
     miss="$(missing_frags_bare "${text}" "$@")"
-    [[ -z "${miss}" ]] && test_pass "${label}" || test_fail "${label}" "${rel} lacks: ${miss//$'\n'/ | }"
+    [[ -z "${miss}" ]] || print -r -- "${rel} lacks: ${miss//$'\n'/ | }"
+}
+
+# checker_bites: the check reports exactly a statement removed from a sample, and nothing on a complete sample.
+checker_bites() {
+    local sample="${(j: :)RULE_FRAGS}" broken
+    broken="${sample/stays bound/}"
+    [[ "${broken}" != "${sample}" ]] || { print -r -- "the substitution changed nothing"; return; }
+    [[ -z "$(missing_frags_bare "${sample}" "${RULE_FRAGS[@]}")" ]] || { print -r -- "a complete sample was flagged"; return; }
+    [[ "$(missing_frags_bare "${broken}" "${RULE_FRAGS[@]}")" == 'stays bound' ]] \
+        || print -r -- "the removed statement was not the one reported"
 }
 
 main() {
-    if [[ -z "${VDE_ROOT_DIR:-}" ]]; then
-        export VDE_ROOT_DIR="${_VDE_SELF:h:h:h}"
-    fi
-    ROOT="${VDE_ROOT_DIR}"
-    if [[ -t 1 ]]; then
-        GREEN='\033[0;32m' RED='\033[0;31m' YELLOW='\033[0;33m' RESET='\033[0m'
-    fi
+    ROOT="${VDE_ROOT_DIR:-${_VDE_SELF:h:h:h}}"
+    export VDE_ROOT_DIR="${ROOT}"
 
-    expect_frags "T0 the rule file exists and states the rule" "${RULE_FILE}" "${RULE_FRAGS[@]}"
-    expect_frags "T1 the security preamble (read by every sub-agent) carries the rule" .gemini/RULES/security-preamble.md \
+    feature "Agents write what others read in plain, professional terms"
+
+    scenario "One rule says which words to use"
+    it_finds_nothing "The rule names Toolset, Governance and Shared as the formal terms and says where they apply" \
+        lacking "${RULE_FILE}" "${RULE_FRAGS[@]}"
+
+    scenario "Every agent is given the rule"
+    it_finds_nothing "A sub-agent receives it with the security preamble" \
+        lacking .gemini/RULES/security-preamble.md \
         'terminology.md' 'Toolset' 'Governance' 'Shared' 'professional industry wording' 'nothing is renamed'
-    expect_frags "T2a .gemini/instructions.md points at the rule file" .gemini/instructions.md 'terminology.md' 'Terminology'
-    expect_frags "T2b AGENTS.md points at the rule file" AGENTS.md 'terminology.md' 'Terminology'
-    expect_frags "T2c CLAUDE.md points at the rule file" CLAUDE.md 'terminology.md' 'TERMINOLOGY'
-    expect_frags "T3 .gemini/instructions.md says the engine stays bound and its output uses industry wording" .gemini/instructions.md \
-        'stays bound' 'industry wording'
+    it_finds_nothing "The project instructions point to it" lacking .gemini/instructions.md 'terminology.md' 'Terminology'
+    it_finds_nothing "AGENTS.md points to it" lacking AGENTS.md 'terminology.md' 'Terminology'
+    it_finds_nothing "CLAUDE.md points to it" lacking CLAUDE.md 'terminology.md' 'TERMINOLOGY'
+    it_finds_nothing "The instructions say the rule changes what is written, not the rules an agent follows" \
+        lacking .gemini/instructions.md 'stays bound' 'industry wording'
 
-    # T4: the checker bites
-    test_start "T4 controls: a removed statement is reported and a complete sample is clean"
-    local sample="${(j: :)RULE_FRAGS}" broken
-    broken="${sample/stays bound/}"
-    if [[ "${broken}" == "${sample}" ]]; then test_fail "T4" "the substitution changed nothing (vacuous control)"
-    elif [[ -n "$(missing_frags_bare "${sample}" "${RULE_FRAGS[@]}")" ]]; then test_fail "T4" "a complete sample was flagged"
-    elif [[ "$(missing_frags_bare "${broken}" "${RULE_FRAGS[@]}")" != 'stays bound' ]]; then test_fail "T4" "the removed statement was not the one reported"
-    else test_pass "T4"; fi
+    scenario "A missing statement would be noticed"
+    it_finds_nothing "Taking one statement out of the rule is reported, and a complete rule is not" checker_bites
 
-    print -r -- "terminology-wiring: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
-    (( TESTS_FAILED == 0 ))
+    spec_summary
 }
 
 main "$@"

@@ -1,0 +1,8 @@
+# Mutants for tests/unit/terminology-wiring.test.zsh (#937, #879).
+# @forge (Governance Sentinel)
+TM-RULE-TOOLSET-DROPPED	.gemini/RULES/terminology.md	`armor` = **Toolset**	removed	tests/unit/terminology-wiring.test.zsh
+TM-PREAMBLE-POINTER-DROPPED	.gemini/RULES/security-preamble.md	terminology.md	removed	tests/unit/terminology-wiring.test.zsh
+TM-INSTRUCTIONS-POINTER-DROPPED	.gemini/instructions.md	terminology.md	removed	tests/unit/terminology-wiring.test.zsh
+TM-AGENTS-POINTER-DROPPED	AGENTS.md	terminology.md	removed	tests/unit/terminology-wiring.test.zsh
+TM-CLAUDE-HEADING-DROPPED	CLAUDE.md	TERMINOLOGY	removed	tests/unit/terminology-wiring.test.zsh
+TM-ENGINE-CLAUSE-DROPPED	.gemini/instructions.md	stays bound	removed	tests/unit/terminology-wiring.test.zsh
