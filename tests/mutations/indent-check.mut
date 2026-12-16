@@ -1,10 +1,14 @@
 # Mutants for bin/vde-indent-check.zsh (Refs #777).
 # @forge (Governance Sentinel)
-IC-WIDTH-TWO-ACCEPTED	bin/vde-indent-check.zsh	${#ws} % 4 ))	${#ws} % 2 ))	tests/unit/indent-check.test.zsh
-IC-TAB-ACCEPTED	bin/vde-indent-check.zsh	[[ "$ws" == *$'\t'* ]] ||	[[ "$ws" == never ]] ||	tests/unit/indent-check.test.zsh
-IC-HEREDOC-BODY-JUDGED	bin/vde-indent-check.zsh	end="${match[1]}"	end=""	tests/unit/indent-check.test.zsh
-IC-HEREDOC-NEVER-ENDS	bin/vde-indent-check.zsh	== "$end" ]] && end=""	== "$end" ]] && :	tests/unit/indent-check.test.zsh
-IC-LEFT-SHIFT-IS-A-HEREDOC	bin/vde-indent-check.zsh	&& "$probe" != *'(('* && "$probe"	&& "$probe"	tests/unit/indent-check.test.zsh
-IC-CONTINUATION-JUDGED	bin/vde-indent-check.zsh	&& cont=1	&& cont=0	tests/unit/indent-check.test.zsh
-IC-SHEBANG-SCRIPT-IGNORED	bin/vde-indent-check.zsh	|| "$line" =~ '^#!.*[/ ](zsh|sh|bash)( |$)' ]]	]]	tests/unit/indent-check.test.zsh
+IC-WIDTH-TWO-ACCEPTED	bin/vde-indent-check.zsh	length(ws) % 4	length(ws) % 2	tests/unit/indent-check.test.zsh
+IC-TAB-ACCEPTED	bin/vde-indent-check.zsh	ws ~ /\t/ ||	0 ||	tests/unit/indent-check.test.zsh
+IC-HEREDOC-BODY-JUDGED	bin/vde-indent-check.zsh	if (tail >= head && tail) pending = 1	if (0) pending = 1	tests/unit/indent-check.test.zsh
+IC-HEREDOC-NEVER-ENDS	bin/vde-indent-check.zsh	{ head++; if	{ if	tests/unit/indent-check.test.zsh
+IC-LEFT-SHIFT-IS-A-HEREDOC	bin/vde-indent-check.zsh	two == "<<" && !arith	two == "<<"	tests/unit/indent-check.test.zsh
+IC-CONTINUATION-JUDGED	bin/vde-indent-check.zsh	cont = escaped ||	cont = 0 && escaped ||	tests/unit/indent-check.test.zsh
+IC-STRING-MARK-OPENS	bin/vde-indent-check.zsh	if (c == SQ || c == "\"") { q = c;	if (0) { q = c;	tests/unit/indent-check.test.zsh
+IC-COMMENT-LEXED	bin/vde-indent-check.zsh	~ /[ \t;&|]/)) break	~ /[ \t;&|]/) && 0) break	tests/unit/indent-check.test.zsh
+IC-INDENTED-END-ACCEPTED	bin/vde-indent-check.zsh	if (dash[head]) sub	sub	tests/unit/indent-check.test.zsh
+IC-SHEBANG-SCRIPT-IGNORED	bin/vde-indent-check.zsh	[[ "$file" == *.(zsh|sh) ]] && named=1	named=1	tests/unit/indent-check.test.zsh
+IC-BAD-ROOT-PASSES	bin/vde-indent-check.zsh	[[ -d "$root" ]] ||	[[ -n "$root" ]] ||	tests/unit/indent-check.test.zsh
 IC-FINDINGS-PASS	bin/vde-indent-check.zsh	(( total == 0 )) || return 1	(( 1 )) || return 1	tests/unit/indent-check.test.zsh

@@ -8,7 +8,8 @@ typeset -g _VDE_SELF="${0:A}"
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 
-# The project indents shell by 4 spaces (#777). bin/vde-indent-check.zsh judges every indented line of every tracked shell
+# The project indents shell by 4 spaces (#777). bin/vde-indent-check.zsh judges every indented line of every tracked
+# shell
 # script, and there is no list of exceptions. This suite runs the real tool on small git trees.
 
 typeset -gi TESTS_PASSED=0 TESTS_FAILED=0
@@ -37,7 +38,9 @@ expect() {
     local label="$1" out; local -i rc
     test_start "${label}"
     out="$(zsh "${TOOL}" --root "$2" 2>&1)"; rc=$?
-    (( rc == $3 )) && [[ "${out}" == *"$4"* ]] && test_pass "${label}" || test_fail "${label}" "status ${rc}: ${out//$'\n'/ | }"
+    (( rc == $3 )) && [[ "${out}" == *"$4"* ]] \
+        && test_pass "${label}" \
+        || test_fail "${label}" "status ${rc}: ${out//$'\n'/ | }"
 }
 
 main() {
@@ -45,7 +48,11 @@ main() {
     trap cleanup EXIT
     local d
     print -r -- "Feature: Shell scripts in this project are indented by 4 spaces"
-    [[ -f "${TOOL}" ]] || { test_fail "tool" "${TOOL} is missing"; print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"; return 1; }
+    if [[ ! -f "${TOOL}" ]]; then
+        test_fail "tool" "${TOOL} is missing"
+        print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
+        return 1
+    fi
 
     d="$(tree good $'f() {\n    if x; then\n        y\n    fi\n}')"
     expect "Scenario: a script indented by 4 spaces is accepted" "$d" 0 "0 stray"
@@ -72,12 +79,37 @@ main() {
     d="$(tree comment $'  # note')"
     expect "Scenario: a comment line is not judged" "$d" 0 "0 stray"
 
+    expect "Scenario: a root that is not a directory is refused" "${d}/absent" 2 "not a directory"
+    d="$(tree quoted $'print "a <<EOF b"\n  x')"
+    expect "Scenario: a here-document mark inside a string opens nothing" "$d" 1 "1 stray"
+    d="$(tree punct $'cat <<END-TAG\n  x\nEND-TAG\n  y')"
+    expect "Scenario: a delimiter with punctuation is matched whole" "$d" 1 "1 stray"
+    d="$(tree spaced $'cat <<"E F"\n  x\nE F\n  y')"
+    expect "Scenario: a quoted delimiter with a space is matched whole" "$d" 1 "1 stray"
+    d="$(tree double $'cat <<A <<B\n  x\nA\n  y\nB\n:')"
+    expect "Scenario: two here-documents on one line are both skipped" "$d" 0 "0 stray"
+    d="$(tree early $'cat <<E\n  E\n  y\nE\n:')"
+    expect "Scenario: an indented copy of the delimiter does not end the body" "$d" 0 "0 stray"
+    d="$(tree tabbed $'cat <<E\n\tE\n  y\nE\n:')"
+    expect "Scenario: a tab-indented copy ends the body only after <<-" "$d" 0 "0 stray"
+    d="$(tree remark $': # a &&\n  x')"
+    expect "Scenario: an operator at the end of a comment continues nothing" "$d" 1 "1 stray"
+    d="$(tree text $'print "a &&"\n  x\nprint a \\\\\\\\\n  y')"
+    expect "Scenario: a quoted operator or an even backslash run continues nothing" "$d" 1 "2 stray"
+    d="$(tree trail $'true && # why\n  x')"
+    expect "Scenario: an operator before a trailing comment still continues" "$d" 0 "0 stray"
+    d="$(tree newline $'  x' $'a\nb.zsh')"
+    expect "Scenario: a file whose name holds a newline is judged" "$d" 1 "1 stray"
+    d="$(tree envs $'#!/usr/bin/env -Szsh\n  x' tool)"
+    expect "Scenario: an env -S shebang marks a shell script" "$d" 1 "1 stray"
+
     d="$(tree nogit $'  x')"; rm -rf -- "$d/.git"
     expect "Scenario: a copy of a tree without its git directory is still judged" "$d" 1 "a.zsh: 1 stray"
 
     d="$(tree emptyindex $'  x')"; rm -rf -- "$d/.git"; git -C "$d" init -q; mkdir -p -- "$d/.git/hooks"
     print -r -- $'#!/bin/sh\n  x' > "$d/.git/hooks/pre-commit.sample"
-    expect "Scenario: a copy of a tree with an empty git index is still judged, without git's own files" "$d" 1 "1 stray line(s) in 1 file(s)"
+    expect "Scenario: a copy of a tree with an empty git index is still judged, without git's own files" \
+        "$d" 1 "1 stray line(s) in 1 file(s)"
 
     expect "Scenario: this repository holds no stray indent" "${ROOT}" 0 "indent: 0 stray line(s)"
 

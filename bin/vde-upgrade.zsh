@@ -309,7 +309,7 @@ main() {
     upgrade_preflight "${old}" "${new}"
     if (( ${#clash} > 0 )); then
         upgrade_refuse ${UP_DRIFT} "this update changes files you have edited or added, and would overwrite them:
-    ${(pj:\n  :)clash}
+    ${(pj:\n    :)clash}
 Keep them aside first (git stash, or commit them, or move them), then run vde upgrade again. Nothing was changed."
         return $?
     fi
@@ -334,7 +334,7 @@ Keep them aside first (git stash, or commit them, or move them), then run vde up
     upgrade_preflight "${old}" "${new}"
     if (( ${#clash} > 0 )); then
         upgrade_refuse ${UP_DRIFT} "files appeared that this update would overwrite:
-    ${(pj:\n  :)clash}
+    ${(pj:\n    :)clash}
 Nothing was changed. Move them aside and run vde upgrade again."
         return $?
     fi
