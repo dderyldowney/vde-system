@@ -26,6 +26,12 @@ typeset -gA SPEC_FORMAT=(
     detail   '      %s'
 )
 
+# The verdict mark is coloured on a terminal, or when VDE_SPEC_COLOR=1 is set before this file is sourced.
+if [[ -t 1 || "${VDE_SPEC_COLOR:-}" == 1 ]]; then
+    SPEC_FORMAT[pass]=$'    \e[0;32m[PASS]\e[0m %s'
+    SPEC_FORMAT[fail]=$'    \e[0;31m[FAIL]\e[0m %s'
+fi
+
 spec_line() { print -r -- "${SPEC_FORMAT[$1]/\%s/$2}"; }
 feature() { spec_line feature "$1"; }
 scenario() { spec_line scenario "$1"; }
@@ -46,33 +52,26 @@ test_fail() {
     return 0
 }
 
-# it SENTENCE CHECK [ARG...]: the sentence passes when CHECK ends with status 0.
-it() {
-    local sentence="$1" out
+# _spec_judge RULE SENTENCE [CHECK [ARG...]]: run CHECK and report SENTENCE. RULE "status": status 0 passes.
+# RULE "silent": status 0 and no output passes.
+_spec_judge() {
+    local rule="$1" sentence="$2" out
     local -i rc=0
-    shift
+    shift 2
     (( $# )) || { test_fail "$sentence" "no check was given"; return 0; }
     out="$("$@" 2>&1)" || rc=$?
-    if (( rc == 0 )); then
+    if (( rc == 0 )) && [[ "$rule" == status || -z "$out" ]]; then
         test_pass "$sentence"
     else
         test_fail "$sentence" "exit ${rc}: ${out}"
     fi
 }
 
+# it SENTENCE CHECK [ARG...]: the sentence passes when CHECK ends with status 0.
+it() { _spec_judge status "$@"; }
+
 # it_finds_nothing SENTENCE CHECK [ARG...]: the sentence passes when CHECK ends with status 0 AND prints nothing.
-it_finds_nothing() {
-    local sentence="$1" out
-    local -i rc=0
-    shift
-    (( $# )) || { test_fail "$sentence" "no check was given"; return 0; }
-    out="$("$@" 2>&1)" || rc=$?
-    if (( rc == 0 )) && [[ -z "$out" ]]; then
-        test_pass "$sentence"
-    else
-        test_fail "$sentence" "exit ${rc}: ${out}"
-    fi
-}
+it_finds_nothing() { _spec_judge silent "$@"; }
 
 # A run that checked nothing is a failure.
 spec_summary() {

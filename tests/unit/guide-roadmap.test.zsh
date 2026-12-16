@@ -117,7 +117,7 @@ main() {
         fi
         case "${n}" in
             4)
-                local words=$'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"'
+                local words=$'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nspec_summary'
                 print -r -- "${words}" > "$d/tests/unit/other.test.zsh"
                 out="$(zsh "${TOOL}" --root "$d" 2>&1)"
                 expect_step "Scenario: one converted suite among unconverted ones leaves step 4 in progress" "${out}" 4 "in progress"
@@ -131,7 +131,7 @@ main() {
 
     # step 6: every unit suite loads the vocabulary and opens a feature with it
     d="$(fixture s6)"
-    local converted=$'source "${ROOT}/tests/lib/suite-vocabulary.zsh"\nfeature "a"'
+    local converted=$'source "${ROOT}/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nspec_summary'
     print -r -- "${converted}" > "$d/tests/unit/x.test.zsh"; print -r -- 'echo none' > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: one converted suite of two leaves step 6 in progress" "${out}" 6 "in progress"
@@ -141,12 +141,19 @@ main() {
     print -r -- 'print -r -- "Feature: b"' > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: a printed Feature label is not a converted suite" "${out}" 6 "in progress"
-    print -r -- 'source "${ROOT}/tests/lib/suite-vocabulary.zsh"' > "$d/tests/unit/y.test.zsh"
+    print -r -- $'source "${ROOT}/tests/lib/suite-vocabulary.zsh"\nspec_summary' > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: loading the vocabulary without a feature is not a converted suite" "${out}" 6 "in progress"
-    print -r -- 'feature "b"' > "$d/tests/unit/y.test.zsh"
+    print -r -- $'feature "b"\nspec_summary' > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: a feature without the vocabulary is not a converted suite" "${out}" 6 "in progress"
+
+    print -r -- "${converted%$'\n'spec_summary}" > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a suite that never ends with the summary is not converted" "${out}" 6 "in progress"
+    print -r -- "${converted}"$'\n''test_pass() { :; }' > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a suite that keeps its own pass line is not converted" "${out}" 6 "in progress"
 
     # step 8: the skeleton has no section still marked without a scenario
     d="$(fixture s8)"; mkdir -p -- "$d/docs/guides"; print -r -- $'## Install\nScenario: install' > "$d/docs/guides/skeleton.md"; prove "$d" docs/guides/skeleton.md

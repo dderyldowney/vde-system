@@ -23,3 +23,5 @@ GR-VOCABULARY-DONE-WITHOUT-USERS	bin/vde-guide-roadmap.zsh	|| print -r -- "${PAR
 GR-FORMATTER-ALONE-IS-STEP-5	bin/vde-guide-roadmap.zsh	"${FORMATTER_FILE}" "${TRIVIAL_FILE}" "${MYTHOS_FILE}"; do	"${FORMATTER_FILE}"; do	tests/unit/guide-roadmap.test.zsh
 GR-GENERATOR-NEEDS-NO-CHECK	bin/vde-guide-roadmap.zsh	|| print -r -- "${PARTIAL}no unit suite runs its check	|| : "${PARTIAL}no unit suite runs its check	tests/unit/guide-roadmap.test.zsh
 GR-EMPTY-FILE-IS-STARTED	bin/vde-guide-roadmap.zsh	need_file "$root" "$f" >/dev/null && (( ++built ))	[[ -f "${root}/${f}" ]] && (( ++built ))	tests/unit/guide-roadmap.test.zsh
+GR-SUMMARY-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*spec_summary'	'.'	tests/unit/guide-roadmap.test.zsh
+GR-OWN-PASS-LINE-ALLOWED	bin/vde-guide-roadmap.zsh	grep -LE	grep -lvE	tests/unit/guide-roadmap.test.zsh

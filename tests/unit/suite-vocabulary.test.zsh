@@ -36,6 +36,11 @@ says() {
     done
 }
 
+plain_when_piped() {
+    run 'it a true; it b false; true'
+    [[ "$OUT" != *$'\e'* ]] || { print -r -- "colour in piped output: ${(V)OUT}"; return 1; }
+}
+
 main() {
     local nl=$'\n'
     feature "A suite reads as a description of the project"
@@ -57,6 +62,11 @@ main() {
         says 'it_finds_nothing T print PROBLEM; spec_summary' 1 "[FAIL] T" "PROBLEM"
     it "A check that finds nothing but ends badly fails" \
         says 'it_finds_nothing T false; spec_summary' 1 "[FAIL] T"
+
+    it "Piped output carries no colour codes" plain_when_piped
+    it "Colour, when asked for, marks only the verdict" \
+        says 'VDE_SPEC_COLOR=1; source '"${(q)LIBRARY}"'; test_pass p; test_fail f' 0 \
+        $'    \e[0;32m[PASS]\e[0m p' $'    \e[0;31m[FAIL]\e[0m f'
 
     scenario "The run ends with its counts"
     it "Passes and failures are counted" \

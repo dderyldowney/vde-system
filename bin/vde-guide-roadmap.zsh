@@ -3,15 +3,21 @@
 # ZSH-native shibboleth (Rule 1)
 typeset _ZSH_PURE=${(%):-%x}
 #===============================================================================
-# vde-guide-roadmap.zsh: report which steps of the plan to generate the guides from the test suites are done (Refs #940, #937).
+# vde-guide-roadmap.zsh: report which steps of the plan to generate the guides from the test suites are done (Refs #940,
+# #937).
 #
 #   vde-guide-roadmap.zsh [--root DIR]
 #
-# Prints one line per step, "Step N done: <title>" or "Step N not built yet: <title> (<reason>)", then "Steps done: X of 10".
-# Each step is judged from the live tree, never from a stored status. A step with no artifact yet is reported as not built yet
+# Prints one line per step: "Step N done: <title>", "Step N in progress: <title> (<reason>)" when part of its work
+# exists, or
+# "Step N not built yet: <title> (<reason>)"; then "Steps done: X of 10; in progress: Y".
+# Each step is judged from the live tree, never from a stored status. A step with no artifact yet is reported as not
+# built yet
 # and never as done. A file step counts only with proof that it works (a unit suite that uses it and, for a script or a
-# library, a mutation catalogue that targets it), and a file built under another name is reported. A comment, an empty file or a heading alone does not count, and only this script's own checkout has a
-# script of its run (step 10). The default root is that checkout. The files named for steps 4, 5, 7, 9 and 10 are the paths the step is expected to produce; when a step
+# library, a mutation catalogue that targets it), and a file built under another name is reported. A comment, an empty
+# file or a heading alone does not count, and only this script's own checkout has a
+# script of its run (step 10). The default root is that checkout. The files named for steps 4, 5, 7, 9 and 10 are the
+# paths the step is expected to produce; when a step
 # picks another path, change the constant below in the same pull request.
 # Exit: 0 after a report, 2 for a bad argument or a root that is not a directory.
 #===============================================================================
@@ -43,7 +49,8 @@ typeset -gr CODE_LINE='^[[:space:]]*[^#[:space:]]'
 # The statements the Testing Policy subsection must carry, not only its heading.
 typeset -ga POLICY_STATEMENTS=( 'backed by a test' 'written apart from the check code' 'shown to fail on a violating fixture' )
 
-# need_file ROOT FILE: prints the reason and returns 1 unless ROOT/FILE exists and holds something besides blanks and comments.
+# need_file ROOT FILE: prints the reason and returns 1 unless ROOT/FILE exists and holds something besides blanks and
+# comments.
 need_file() {
     [[ -f "$1/$2" ]] || { print -r -- "no ${2}"; return 1; }
     grep -qE -- "${CODE_LINE}" "$1/$2" 2>/dev/null && return 0
@@ -60,8 +67,10 @@ typeset -gA LOOKALIKE=(
     "${UNBACKED_FILE}"   'bin/*unbacked*'
 )
 
-# proof_reason ROOT FILE [catalogue]: prints the reason unless something shows that FILE works. A unit suite must use it on a
-# code line (the gate runs every suite), and, with "catalogue", a mutation catalogue must target it (so the suite is shown to
+# proof_reason ROOT FILE [catalogue]: prints the reason unless something shows that FILE works. A unit suite must use it
+# on a
+# code line (the gate runs every suite), and, with "catalogue", a mutation catalogue must target it (so the suite is
+# shown to
 # notice when the file is wrong). The roadmap's own suite names these files and is never proof.
 proof_reason() {
     local root="$1" file="$2"
@@ -76,7 +85,8 @@ proof_reason() {
         || print -r -- "no mutation catalogue targets ${file}"
 }
 
-# artifact_reason ROOT FILE [catalogue]: prints the reason unless FILE exists under the expected name and is shown to work.
+# artifact_reason ROOT FILE [catalogue]: prints the reason unless FILE exists under the expected name and is shown to
+# work.
 artifact_reason() {
     local root="$1" file="$2" pattern
     local -a found
@@ -90,7 +100,8 @@ artifact_reason() {
     proof_reason "$root" "$file" "${3:-}"
 }
 
-# empty_sections FILE: the number of "## " sections of the skeleton that carry no "Scenario:" line (1 when it has no section
+# empty_sections FILE: the number of "## " sections of the skeleton that carry no "Scenario:" line (1 when it has no
+# section
 # or cannot be read).
 empty_sections() {
     local line
@@ -122,13 +133,19 @@ file_reason() {
     print -r -- "$reason"
 }
 
-# converted_suites ROOT: the unit suites that load the vocabulary and open a feature with it, one per line.
+# converted_suites ROOT: the unit suites that are converted, one per line. A converted suite loads the vocabulary, opens
+# a
+# feature with it, ends with spec_summary and keeps no pass or fail line of its own.
 converted_suites() {
-    local -a suites hits
-    suites=( $1/tests/unit/*.test.zsh(N) )
-    (( ${#suites} )) || return 0
-    hits=( ${(f)"$(grep -lE '^[[:space:]]*source [^#]*tests/lib/suite-vocabulary\.zsh' -- "${suites[@]}" 2>/dev/null)"} )
-    (( ${#hits} )) && grep -lE '^[[:space:]]*feature ["'\'']' -- "${hits[@]}" 2>/dev/null
+    local -a hits
+    local pattern
+    hits=( $1/tests/unit/*.test.zsh(N) )
+    for pattern in '^[[:space:]]*source [^#]*tests/lib/suite-vocabulary\.zsh' '^[[:space:]]*feature ["'\'']' \
+        '^[[:space:]]*spec_summary'; do
+        (( ${#hits} )) || return 0
+        hits=( ${(f)"$(grep -lE -- "$pattern" "${hits[@]}" 2>/dev/null)"} )
+    done
+    (( ${#hits} )) && grep -LE '^[[:space:]]*test_(pass|fail)[[:space:]]*\(\)' -- "${hits[@]}" 2>/dev/null
     return 0
 }
 

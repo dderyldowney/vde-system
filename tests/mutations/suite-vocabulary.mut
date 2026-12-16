@@ -1,10 +1,11 @@
 # Mutants for tests/lib/suite-vocabulary.zsh (#937).
 # @forge (Governance Sentinel)
-SV-CHECK-STATUS-IGNORED	tests/lib/suite-vocabulary.zsh	if (( rc == 0 )); then	if (( 1 )); then	tests/unit/suite-vocabulary.test.zsh
-SV-FINDINGS-PASS	tests/lib/suite-vocabulary.zsh	(( rc == 0 )) && [[ -z "$out" ]]	(( rc == 0 ))	tests/unit/suite-vocabulary.test.zsh
-SV-BAD-STATUS-PASSES	tests/lib/suite-vocabulary.zsh	(( rc == 0 )) && [[ -z "$out" ]]	[[ -z "$out" ]]	tests/unit/suite-vocabulary.test.zsh
+SV-CHECK-STATUS-IGNORED	tests/lib/suite-vocabulary.zsh	if (( rc == 0 )) && [[	if (( 1 )) && [[	tests/unit/suite-vocabulary.test.zsh
+SV-FINDINGS-PASS	tests/lib/suite-vocabulary.zsh	[[ "$rule" == status || -z "$out" ]]	[[ 1 == 1 ]]	tests/unit/suite-vocabulary.test.zsh
+SV-BAD-STATUS-PASSES	tests/lib/suite-vocabulary.zsh	(( rc == 0 )) && [[ "$rule"	[[ -n x ]] && [[ "$rule"	tests/unit/suite-vocabulary.test.zsh
 SV-EMPTY-RUN-PASSES	tests/lib/suite-vocabulary.zsh	&& TESTS_PASSED > 0 ))	&& 1 ))	tests/unit/suite-vocabulary.test.zsh
 SV-FAILURES-PASS	tests/lib/suite-vocabulary.zsh	(( TESTS_FAILED == 0 &&	(( 1 &&	tests/unit/suite-vocabulary.test.zsh
 SV-DETAIL-DROPPED	tests/lib/suite-vocabulary.zsh	spec_line detail "$line"	:	tests/unit/suite-vocabulary.test.zsh
 SV-SCENARIO-NOT-INDENTED	tests/lib/suite-vocabulary.zsh	'  Scenario: %s'	'Scenario: %s'	tests/unit/suite-vocabulary.test.zsh
 SV-FAIL-NOT-COUNTED	tests/lib/suite-vocabulary.zsh	(( ++TESTS_FAILED ))	:	tests/unit/suite-vocabulary.test.zsh
+SV-ALWAYS-COLOURED	tests/lib/suite-vocabulary.zsh	[[ -t 1 || "${VDE_SPEC_COLOR:-}" == 1 ]]	[[ 1 == 1 ]]	tests/unit/suite-vocabulary.test.zsh
