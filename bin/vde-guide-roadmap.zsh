@@ -1,0 +1,188 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+#===============================================================================
+# vde-guide-roadmap.zsh: report which steps of the plan to generate the guides from the test suites are done (Refs #940, #937).
+#
+#   vde-guide-roadmap.zsh [--root DIR]
+#
+# Prints one line per step, "Step N done: <title>" or "Step N not built yet: <title> (<reason>)", then "Steps done: X of 10".
+# Each step is judged from the live tree, never from a stored status. A step with no artifact yet is reported as not built yet
+# and never as done. A file step counts only with proof that it works (a unit suite that uses it and, for a script or a
+# library, a mutation catalogue that targets it), and a file built under another name is reported. A comment, an empty file or a heading alone does not count, and only this script's own checkout has a
+# script of its run (step 10). The default root is that checkout. The files named for steps 4, 5, 7, 9 and 10 are the paths the step is expected to produce; when a step
+# picks another path, change the constant below in the same pull request.
+# Exit: 0 after a report, 2 for a bad argument or a root that is not a directory.
+#===============================================================================
+
+typeset -ga TITLES=(
+    "the shared wiring-check helper library (#935)"
+    "the standing order in the Testing Policy"
+    "the state files refreshed (#938)"
+    "the scenario vocabulary and terminal output (#937)"
+    "the markdown formatter, the guard against trivial checks and the no-mythos guard (#937)"
+    "the suites converted, one commit each (#937)"
+    "the structure of today's guides extracted into a skeleton file"
+    "a scenario for each empty skeleton section"
+    "the guides generated from a run, with a check that fails when a committed guide differs"
+    "the hand-written prose retired, with the unbacked-line report at 0"
+)
+typeset -gr VOCABULARY_FILE='tests/lib/suite-vocabulary.zsh'
+typeset -gr FORMATTER_FILE='bin/vde-suite-markdown.zsh'
+typeset -gr SKELETON_FILE='docs/guides/skeleton.md'
+typeset -gr GENERATOR_FILE='bin/vde-generate-guides.zsh'
+typeset -gr UNBACKED_FILE='bin/vde-unbacked-lines.zsh'
+
+# The checkout this script belongs to: the default tree to judge, and the only tree whose scripts it will run.
+typeset -gr OWN_ROOT="${${(%):-%x}:A:h:h}"
+# A line that is code, not blank and not a comment.
+typeset -gr CODE_LINE='^[[:space:]]*[^#[:space:]]'
+# The statements the Testing Policy subsection must carry, not only its heading.
+typeset -ga POLICY_STATEMENTS=( 'backed by a test' 'written apart from the check code' 'shown to fail on a violating fixture' )
+
+# need_file ROOT FILE: prints the reason and returns 1 unless ROOT/FILE exists and holds something besides blanks and comments.
+need_file() {
+    [[ -f "$1/$2" ]] || { print -r -- "no ${2}"; return 1; }
+    grep -qE -- "${CODE_LINE}" "$1/$2" 2>/dev/null && return 0
+    print -r -- "${2} is empty or cannot be read"
+    return 1
+}
+
+# The names a step's file could plausibly be built under instead: a match that is not the expected path is reported.
+typeset -gA LOOKALIKE=(
+    "${VOCABULARY_FILE}" 'tests/lib/*vocab*'
+    "${FORMATTER_FILE}"  'bin/*markdown*'
+    "${SKELETON_FILE}"   'docs/guides/*skeleton*'
+    "${GENERATOR_FILE}"  'bin/*generat*guide*|bin/*guide*generat*'
+    "${UNBACKED_FILE}"   'bin/*unbacked*'
+)
+
+# proof_reason ROOT FILE [catalogue]: prints the reason unless something shows that FILE works. A unit suite must use it on a
+# code line (the gate runs every suite), and, with "catalogue", a mutation catalogue must target it (so the suite is shown to
+# notice when the file is wrong). The roadmap's own suite names these files and is never proof.
+proof_reason() {
+    local root="$1" file="$2"
+    local -a suites muts
+    suites=( ${root}/tests/unit/*.test.zsh(N) )
+    suites=( ${suites:#*/guide-roadmap.test.zsh} )
+    (( ${#suites} )) && grep -hE -- "${CODE_LINE}" "${suites[@]}" 2>/dev/null | grep -qF -- "$file" \
+        || { print -r -- "${file} is not used by any unit suite, so nothing shows it works"; return; }
+    [[ "${3:-}" == catalogue ]] || return 0
+    muts=( ${root}/tests/mutations/*.mut(N) )
+    (( ${#muts} )) && grep -hv '^#' "${muts[@]}" 2>/dev/null | cut -f2 | grep -qxF -- "$file" \
+        || print -r -- "no mutation catalogue targets ${file}"
+}
+
+# artifact_reason ROOT FILE [catalogue]: prints the reason unless FILE exists under the expected name and is shown to work.
+artifact_reason() {
+    local root="$1" file="$2" pattern
+    local -a found
+    if [[ ! -f "${root}/${file}" ]]; then
+        for pattern in ${(s:|:)LOOKALIKE[$file]}; do
+            found+=( ${root}/${~pattern}(N.) )
+        done
+        (( ${#found} )) && { print -r -- "no ${file}, but a file under another name: ${found[1]#${root}/}"; return; }
+    fi
+    need_file "$root" "$file" || return 0
+    proof_reason "$root" "$file" "${3:-}"
+}
+
+# empty_sections FILE: the number of "## " sections of the skeleton that carry no "Scenario:" line (1 when it has no section
+# or cannot be read).
+empty_sections() {
+    local line
+    local -i open=0 filled=0 empty=0
+    [[ -r "$1" ]] || { print -r -- 1; return; }
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == '## '* ]]; then
+            (( open && ! filled )) && (( ++empty ))
+            open=1; filled=0
+        elif [[ "$line" == 'Scenario:'* ]]; then
+            filled=1
+        fi
+    done < "$1"
+    (( open && ! filled )) && (( ++empty ))
+    (( open )) || empty=1
+    print -r -- "$empty"
+}
+
+# step_reason ROOT N: prints nothing when step N is done, else the reason it is not built yet.
+step_reason() {
+    local root="$1" n="$2" f
+    local -a suites hits
+    case "$n" in
+        1)
+            [[ -f "${root}/tests/lib/wiring-check.zsh" ]] || { print -r -- "no tests/lib/wiring-check.zsh"; return; }
+            suites=( ${root}/tests/unit/*.test.zsh(N) )
+            hits=( ${(f)"$( (( ${#suites} )) && grep -lE '^[[:space:]]*(source|\.)[[:space:]].*wiring-check\.zsh' -- "${suites[@]}" 2>/dev/null)"} )
+            (( ${#hits} >= 8 )) || print -r -- "${#hits} suites use it, 8 needed"
+            ;;
+        2)
+            f="${root}/docs/development/testing.md"
+            [[ -f "$f" ]] && grep -qF '### Suites read as living documentation (binding)' "$f" 2>/dev/null \
+                || { print -r -- "no such subsection in docs/development/testing.md"; return; }
+            for n in "${POLICY_STATEMENTS[@]}"; do
+                grep -qF -- "$n" "$f" 2>/dev/null || { print -r -- "the subsection lacks '${n}'"; return; }
+            done
+            ;;
+        3)
+            for f in MEMORY handoff session_handover; do
+                [[ -f "${root}/.gemini/STATE/${f}.md" ]] && grep -qF '#939' "${root}/.gemini/STATE/${f}.md" && grep -qF '#941' "${root}/.gemini/STATE/${f}.md" \
+                    || { print -r -- ".gemini/STATE/${f}.md does not name #939 and #941"; return; }
+            done
+            ;;
+        4) artifact_reason "$root" "${VOCABULARY_FILE}" catalogue ;;
+        5) artifact_reason "$root" "${FORMATTER_FILE}" catalogue ;;
+        6)
+            suites=( ${root}/tests/unit/*.test.zsh(N) )
+            (( ${#suites} )) || { print -r -- "no unit suites"; return; }
+            hits=( ${(f)"$(grep -lE '^[[:space:]]*print -r -- "Feature:' -- "${suites[@]}" 2>/dev/null)"} )
+            (( ${#hits} == ${#suites} )) || print -r -- "${#hits} of ${#suites} suites converted"
+            ;;
+        7) artifact_reason "$root" "${SKELETON_FILE}" ;;
+        8)
+            [[ -z "$(artifact_reason "$root" "${SKELETON_FILE}")" ]] || { print -r -- "step 7 is not done"; return; }
+            f="$(empty_sections "${root}/${SKELETON_FILE}")"
+            [[ "$f" == 0 ]] || print -r -- "a skeleton section has no scenario yet"
+            ;;
+        9) artifact_reason "$root" "${GENERATOR_FILE}" catalogue ;;
+        10)
+            f="$(artifact_reason "$root" "${UNBACKED_FILE}" catalogue)"
+            [[ -z "$f" ]] || { print -r -- "$f"; return; }
+            # Judging another tree must not run its code: the report is run only in this script's own checkout.
+            [[ "${root:A}" == "${OWN_ROOT}" ]] || { print -r -- "the report is run only in the tool's own checkout"; return; }
+            local report
+            report="$(zsh "${root}/${UNBACKED_FILE}" 2>/dev/null)" || { print -r -- "the unbacked-line report failed"; return; }
+            [[ "$report" == *'unbacked lines: 0'* ]] || print -r -- "the unbacked-line report is not at 0"
+            ;;
+    esac
+}
+
+main() {
+    local root="${OWN_ROOT}" reason n
+    local -i done_count=0
+    while (( $# )); do
+        case "$1" in
+            --root) [[ -n "${2:-}" ]] || { print -u2 -r -- "vde-guide-roadmap: --root needs a directory"; return 2; }; root="$2"; shift 2 ;;
+            *) print -u2 -r -- "vde-guide-roadmap: unknown argument: $1"; return 2 ;;
+        esac
+    done
+    [[ -d "${root}" ]] || { print -u2 -r -- "vde-guide-roadmap: not a directory: ${root}"; return 2; }
+
+    print -r -- "Roadmap: generate the guides from the test suites"
+    for n in {1..10}; do
+        reason="$(step_reason "${root}" "${n}")"
+        if [[ -z "${reason}" ]]; then
+            print -r -- "Step ${n} done: ${TITLES[n]}"
+            (( ++done_count ))
+        else
+            print -r -- "Step ${n} not built yet: ${TITLES[n]} (${reason})"
+        fi
+    done
+    print -r -- "Steps done: ${done_count} of 10"
+    return 0
+}
+
+main "$@"
+exit $?
