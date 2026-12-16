@@ -97,29 +97,30 @@ expect_flag() {
 
 main() {
     local policy rule
+    print -r -- "Feature: Suites read as living documentation"
     [[ -f "${ROOT}/${POLICY}" && -f "${ROOT}/${RULE}" ]] || { test_fail "files" "${POLICY} or ${RULE} is missing"; return 1; }
     policy="$(<"${ROOT}/${POLICY}")"
     rule="$(<"${ROOT}/${RULE}")"
 
-    expect_clean "L1 the Testing Policy states the living-documentation standing order" "$(policy_problems "${policy}")"
-    expect_clean "L2 the agent testing rule points at the subsection" "$(rule_problems "${rule}")"
+    expect_clean "Scenario: the Testing Policy states the standing order that suites read as living documentation" "$(policy_problems "${policy}")"
+    expect_clean "Scenario: the agent testing rule points at that subsection" "$(rule_problems "${rule}")"
 
     # L3: the checkers can fail, and each pin names the right statement.
     local mutated frag
     for frag in "${POLICY_FRAGS[@]}"; do
         mutated="${policy//${frag}/}"
-        [[ "${mutated}" != "${policy}" ]] || { test_fail "L3 no-'${frag}' sample" "the fragment is not in the policy (vacuous control)"; continue; }
-        expect_flag "L3 a policy without '${frag}' is flagged" "$(diag_fragment_missing "${frag}")" "$(policy_problems "${mutated}")"
+        [[ "${mutated}" != "${policy}" ]] || { test_fail "Scenario: the Testing Policy loses '${frag}' (the sample must differ from the real text)" "the fragment is not in the policy (vacuous control)"; continue; }
+        expect_flag "Scenario: the Testing Policy loses the statement '${frag}' and the loss is noticed" "$(diag_fragment_missing "${frag}")" "$(policy_problems "${mutated}")"
     done
     mutated="${policy//${HEADING}/### Something else}"
-    expect_flag "L3 a policy without the subsection is flagged" "$(diag_no_heading)" "$(policy_problems "${mutated}")"
-    expect_flag "L3 an agent rule with the heading and the link on different lines is flagged" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "Suites read as living documentation"$'\n'"see ${RULE_LINK}")"
-    expect_flag "L3 an agent rule whose link lost the anchor is flagged" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "Suites read as living documentation (../../docs/development/testing.md)")"
-    expect_flag "L3 an agent rule that does not point at the subsection is flagged" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "no pointer here")"
+    expect_flag "Scenario: the Testing Policy loses the subsection and the loss is noticed" "$(diag_no_heading)" "$(policy_problems "${mutated}")"
+    expect_flag "Scenario: the agent rule names the subsection in one bullet and links it in another, and that is noticed" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "Suites read as living documentation"$'\n'"see ${RULE_LINK}")"
+    expect_flag "Scenario: the agent rule links the policy without the anchor of the subsection, and that is noticed" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "Suites read as living documentation (../../docs/development/testing.md)")"
+    expect_flag "Scenario: the agent rule has no pointer to the subsection and that is noticed" "$(diag_fragment_missing 'Suites read as living documentation')" "$(rule_problems "no pointer here")"
 
     # L4: the wording of each builder, typed here apart from the builder.
-    [[ "$(diag_fragment_missing x)" == "fragment missing: x" ]] && test_pass "L4 wording of diag_fragment_missing" || test_fail "L4 diag_fragment_missing" "reworded"
-    [[ "$(diag_no_heading)" == "no '### Suites read as living documentation (binding)' subsection" ]] && test_pass "L4 wording of diag_no_heading" || test_fail "L4 diag_no_heading" "reworded"
+    [[ "$(diag_fragment_missing x)" == "fragment missing: x" ]] && test_pass "Scenario: the message for a missing statement reads fragment missing, then the statement" || test_fail "L4 diag_fragment_missing" "reworded"
+    [[ "$(diag_no_heading)" == "no '### Suites read as living documentation (binding)' subsection" ]] && test_pass "Scenario: the message for a missing subsection names the subsection" || test_fail "L4 diag_no_heading" "reworded"
 
     print -r -- ""
     print -r -- "Passed: ${TESTS_PASSED}  Failed: ${TESTS_FAILED}"
