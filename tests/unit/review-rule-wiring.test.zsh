@@ -43,6 +43,9 @@ main() {
     it_finds_nothing "The Proof of Life may be left out before a commit and never for a pull request" \
         lacking "${RULE}" 'never left out of a pull request'
 
+    it_finds_nothing "A local commit that touches Spokes is given the Proof of Life" \
+        lacking "${RULE}" 'A local commit that touches Spokes does need the Proof of Life'
+
     scenario "Review bots stand in while there is one developer"
     it_finds_nothing "The bots on the pull request are the independent review for now" \
         lacking "${RULE}" 'interim' 'human developers' 'does not count'
@@ -56,6 +59,11 @@ main() {
         holding AGENTS.md 'is mandatory before committing or pushing'
     it_finds_nothing "No testing rule still demands a review before every commit" \
         holding .gemini/RULES/testing.md 'before any commit'
+
+    local page
+    for page in .gemini/RULES/constraints.md .gemini/SKILLS/rule-enforcer.md .gemini/SKILLS/supervisor.md; do
+        it_finds_nothing "${page:t} asks for the review before a push, not before a commit" lacking "${page}" 'before a push'
+    done
 
     spec_summary
 }
