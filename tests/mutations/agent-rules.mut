@@ -22,7 +22,7 @@ AR-UNEXERCISABLE-LINE-GETS-A-MUTANT	.gemini/RULES/workflow.md	has no mutant	has 
 AR-RULESET-LESSON-LOST	.gemini/STATE/handoff.md	The branches are bound by three repository rulesets	The branches are bound by one ruleset	tests/unit/agent-rule-conflicts.test.zsh
 AR-ISSUE-ATTACHMENT-LOST	.gemini/STATE/handoff.md	Ask which existing issue	Pick an issue	tests/unit/agent-rule-conflicts.test.zsh
 AR-SILENT-SKIP-ALLOWED	.gemini/STATE/handoff.md	Say so before you skip a step the owner approved	Skip a step the owner approved	tests/unit/agent-rule-conflicts.test.zsh
-AR-STATE-SNAPSHOT-STALE	.gemini/STATE/MEMORY.md	State snapshot: 2026-12-15	State snapshot: 2026-12-14	tests/unit/agent-state-files.test.zsh
+AR-STATE-SNAPSHOT-STALE	.gemini/STATE/MEMORY.md	State snapshot: 2026-12-16	State snapshot: 2026-12-14	tests/unit/agent-state-files.test.zsh
 AR-STATE-LOSES-THE-NEWEST-MERGE	.gemini/STATE/handoff.md	#930 (agent rules that contradicted	#93 (agent rules that contradicted	tests/unit/agent-state-files.test.zsh
 AR-OPEN-CONFIGURATION-GAP-WRITTEN-PUBLICLY	.gemini/STATE/handoff.md	None has a bypass, so even a one-line refresh goes through a pull request.	None has a bypass, so even a one-line refresh goes through a pull request. `stable` is not covered.	tests/unit/agent-rule-conflicts.test.zsh
 AR-REFACTOR-RULING-LOST	.gemini/RULES/workflow.md	Owner's ruling, 2026-12-15	is the owner's open decision	tests/unit/agent-rule-conflicts.test.zsh
@@ -56,3 +56,5 @@ AR-REFACTOR-PREAMBLE-LOST	.gemini/RULES/testing-preamble.md	A behaviour-preservi
 AR-REFACTOR-TESTING-MD-LOST	docs/development/testing.md	has no failing run to show	has a failing run to show	tests/unit/agent-rule-conflicts.test.zsh
 AR-ACTIVE-USE-REPORTS-NEED-DEPLOYMENT	.gemini/STATE/handoff.md	counts toward the two only after the baseline is deployed	counts toward the two	tests/unit/agent-rule-conflicts.test.zsh
 AR-STABLE-ALIAS-EXCEPTION-LOST	docs/governance/vde-spec.md	The one exception is the stable alias	There is no exception	tests/unit/agent-rule-conflicts.test.zsh
+AR-INTRO-DATE-NOT-CHECKED	tests/unit/agent-state-files.test.zsh	[[ -n "$date" && "$intro" == *"$date"* ]] ||	[[ -n "$date" ]] ||	tests/unit/agent-state-files.test.zsh
+AR-HANDOFF-INTRO-LOSES-LATEST-DATE	.gemini/STATE/handoff.md	2026-12-15 and 2026-12-16 at the end of long working sessions	2026-12-15 at the end of long working sessions	tests/unit/agent-state-files.test.zsh
