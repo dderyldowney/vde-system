@@ -324,11 +324,11 @@ test_init_env_rewrite_preserves_special_chars() {
     # Extracted resolver persists base to ${root}/.env; run in a subshell so its
     # exported VDE_PROJECTS_DIR does not leak into the harness.
     ( typeset QUIET=1
-      typeset PROJECTS_DIR_FLAG="${base}"
-      typeset VDE_ROOT_DIR="${root}"
-      unset VDE_PROJECTS_DIR
-      typeset VDE_PROJECTS_BASE=""
-      vde_init_resolve_projects_dir >/dev/null 2>&1 )
+        typeset PROJECTS_DIR_FLAG="${base}"
+        typeset VDE_ROOT_DIR="${root}"
+        unset VDE_PROJECTS_DIR
+        typeset VDE_PROJECTS_BASE=""
+        vde_init_resolve_projects_dir >/dev/null 2>&1 )
     assert_eq ".env stores the exact special-char base" "${base:A}" "$(_env_val "${root}")"
 }
 

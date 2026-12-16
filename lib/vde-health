@@ -280,8 +280,8 @@ vde_wait_for_container_healthy() {
         health_status=$(docker inspect --format '{{.State.Health.Status}}' "${container_name}" 2>/dev/null)
         
         if [[ "${health_status}" = "healthy" ]] ; then
-             echo "✓ ${container_name} is healthy (via Docker)"
-             return ${VDE_SUCCESS}
+            echo "✓ ${container_name} is healthy (via Docker)"
+            return ${VDE_SUCCESS}
         elif [[ -z "${health_status}" ]] || [[ "${health_status}" == "<nil>" ]] ; then
             # No healthcheck defined in compose, fall back to running check + SSH for lang VMs
             if vde_check_container_running "${vm_name}" >/dev/null 2>&1; then

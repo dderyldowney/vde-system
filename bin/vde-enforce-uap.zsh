@@ -171,8 +171,8 @@ audit_file_content() {
 
         # Bash-ism: Single Brackets [CRITICAL FORBIDDEN PATTERNS]
         if grep -q " \[ " "$file" && ! grep -q " \[\[ " "$file"; then
-             echo -e "${YELLOW}[UAP-WARN]${NC} Potential Bash-style '[' in ${file#${VDE_ROOT_DIR}/}. Use ZSH '[[ ]]'"
-             warnings=$((warnings + 1))
+            echo -e "${YELLOW}[UAP-WARN]${NC} Potential Bash-style '[' in ${file#${VDE_ROOT_DIR}/}. Use ZSH '[[ ]]'"
+            warnings=$((warnings + 1))
         fi
 
         # Mandate 1: 0-indexed Arrays (Shibboleth) - ZSH ONLY

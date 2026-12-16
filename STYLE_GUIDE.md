@@ -49,6 +49,7 @@ main "$@"
 
 ### Indentation and Formatting
 - **Indentation**: 4 spaces for shell (no tabs); YAML and JSON use 2 spaces (see their sections)
+- **Indentation check**: `bin/vde-indent-check.zsh` judges every indented shell line and has no list of exceptions
 - **Line length**: Maximum 120 characters (soft limit)
 - **Trailing whitespace**: Never include trailing whitespace
 - **Final newline**: Every file must end with a newline

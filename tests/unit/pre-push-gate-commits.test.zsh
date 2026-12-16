@@ -1298,7 +1298,7 @@ print -r -- "$*" >> "@STATE@/docker.log"
 typeset rc=0
 case "$1" in
     build) [[ -f "@STATE@/build.sleep" ]] && { zmodload zsh/zselect; zselect -t 600; }
-           [[ -f "@STATE@/build.rc" ]] && rc="$(<"@STATE@/build.rc")" ;;
+            [[ -f "@STATE@/build.rc" ]] && rc="$(<"@STATE@/build.rc")" ;;
     run)   [[ -f "@STATE@/run.rc" ]] && rc="$(<"@STATE@/run.rc")" ;;
     rmi)   rc=0 ;;
     *)     rc=1 ;;

@@ -267,8 +267,8 @@ check_node() {
 const f="'"${node_dir}"'/.smoke-node.'"${RUN_TAG}"'";
 fs.writeFileSync(f,"ok");const r=fs.readFileSync(f,"utf8");fs.unlinkSync(f);
 const s=http.createServer((q,res)=>res.end("hello-from-node")).listen(0,()=>{
- http.get("http://127.0.0.1:"+s.address().port,x=>{let d="";x.on("data",c=>d+=c);
- x.on("end",()=>{console.log("fs-"+r+" http-"+d);s.close()})})})'
+    http.get("http://127.0.0.1:"+s.address().port,x=>{let d="";x.on("data",c=>d+=c);
+    x.on("end",()=>{console.log("fs-"+r+" http-"+d);s.close()})})})'
     node_file="/tmp/vde-smoke-node.${RUN_TAG}.js"
     out="$(print -r -- "${node_js}" | "${TIMEOUT_CMD}" 45 ssh "${SSH_OPTS[@]}" -p "$(ssh_port_of js)" devuser@127.0.0.1 "cat > ${node_file} && node ${node_file}; r=\$?; rm -f ${node_file} ${node_dir}/.smoke-node.${RUN_TAG}; exit \$r" 2>&1)"; rc=$?
     check "js: Node fs round trip and HTTP server answer themselves" ${rc} "${out}" '^fs-ok http-hello-from-node$'

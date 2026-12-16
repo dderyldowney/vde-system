@@ -365,7 +365,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner, test-budget, gate-full-tier-budget, test-size, gate-pol-cache, pol-cache-report, pr-template, workflow-rules, touched-suites, dependabot-titles, base-inputs, lint-yaml, pr-evidence-bot-edits, determinism-enforcers, reaper-real-home, agent-rules, wiring-check, living-documentation, guide-roadmap]
+        catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner, test-budget, gate-full-tier-budget, test-size, gate-pol-cache, pol-cache-report, pr-template, workflow-rules, touched-suites, dependabot-titles, base-inputs, lint-yaml, pr-evidence-bot-edits, determinism-enforcers, reaper-real-home, agent-rules, wiring-check, living-documentation, guide-roadmap, indent-check, conflict-markers]
     permissions:
       contents: read
       checks: read
