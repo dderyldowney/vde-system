@@ -1,7 +1,7 @@
 # Agent Handoff
 <!-- @shared-law (Forge Component) -->
 
-Written 2026-11-21 and refreshed 2026-12-09 (Signet #887; prior refreshes Signet #870, #866, #862 and #860) and again on 2026-12-11, 2026-12-12, 2026-12-14 and 2026-12-15 at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
+Written 2026-11-21 and refreshed 2026-12-09 (Signet #887; prior refreshes Signet #870, #866, #862 and #860) and again on 2026-12-11, 2026-12-12, 2026-12-14, 2026-12-15 and 2026-12-16 at the end of long working sessions, for ANY AI agent (not only Claude) taking over VDE-SYSTEM. It says what was done, what is going on, what comes next, and the rules and traps that cost time. It is a snapshot: **verify every fact below with the commands given before you act on it.**
 
 State snapshot: 2026-12-16
 

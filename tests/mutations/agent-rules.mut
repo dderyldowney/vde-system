@@ -56,3 +56,5 @@ AR-REFACTOR-PREAMBLE-LOST	.gemini/RULES/testing-preamble.md	A behaviour-preservi
 AR-REFACTOR-TESTING-MD-LOST	docs/development/testing.md	has no failing run to show	has a failing run to show	tests/unit/agent-rule-conflicts.test.zsh
 AR-ACTIVE-USE-REPORTS-NEED-DEPLOYMENT	.gemini/STATE/handoff.md	counts toward the two only after the baseline is deployed	counts toward the two	tests/unit/agent-rule-conflicts.test.zsh
 AR-STABLE-ALIAS-EXCEPTION-LOST	docs/governance/vde-spec.md	The one exception is the stable alias	There is no exception	tests/unit/agent-rule-conflicts.test.zsh
+AR-INTRO-DATE-NOT-CHECKED	tests/unit/agent-state-files.test.zsh	[[ -n "$date" && "$intro" == *"$date"* ]] ||	[[ -n "$date" ]] ||	tests/unit/agent-state-files.test.zsh
+AR-HANDOFF-INTRO-LOSES-LATEST-DATE	.gemini/STATE/handoff.md	2026-12-15 and 2026-12-16 at the end of long working sessions	2026-12-15 at the end of long working sessions	tests/unit/agent-state-files.test.zsh

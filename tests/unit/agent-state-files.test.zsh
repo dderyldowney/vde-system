@@ -34,6 +34,7 @@ diag_shape_present() { print -r -- "private shape present: ${1}"; }
 diag_number_missing() { print -r -- "${1} is missing"; }
 diag_file_problem() { print -r -- "${1}: ${2}"; }
 diag_snapshot_dates_differ() { print -r -- "the state files carry different snapshot dates"; }
+diag_intro_lacks_date() { print -r -- "the handoff introduction does not name the snapshot date ${1}"; }
 # KIND is "private marker" (DETAIL is the 1-based list position, never the word) or any other kind (DETAIL is the marker).
 diag_marker_present() {
     if [[ "$1" == "private marker" ]]; then print -r -- "${1} present (list entry ${2})"; else print -r -- "${1} present: ${2}"; fi
@@ -90,6 +91,13 @@ check_frags() {
 # touched only some of the files is caught. (No offline test can know what is true today; the rule that the files are read
 # and refreshed every session, and the reviewer, cover that.)
 # Prints the snapshot date of TEXT, or a PROBLEM line when there is not exactly one well-formed line.
+# intro_problems TEXT: one PROBLEM line when the first lines of the handoff (its introduction) do not name the snapshot date.
+intro_problems() {
+    local text="$1" date intro
+    date="$(snapshot_of "$text")"
+    intro="$(print -r -- "$text" | head -5)"
+    [[ -n "$date" && "$intro" == *"$date"* ]] || print -r -- "PROBLEM: $(diag_intro_lacks_date "$date")"
+}
 snapshot_of() {
     local text="$1" line
     local -a found=()
@@ -497,6 +505,17 @@ main() {
         test_pass "C7: all four state files carry the same snapshot date"
     else
         test_fail "C7" "${snap_out//$'\n'/ | }"
+    fi
+
+    test_start "C7b: the handoff introduction names the snapshot date it was last refreshed on"
+    if read_doc .gemini/STATE/handoff.md C7b; then
+        typeset _intro_out
+        _intro_out="$(intro_problems "$REPLY")"
+        [[ -z "$_intro_out" ]] && test_pass "C7b: the handoff introduction names the snapshot date" || test_fail "C7b" "${_intro_out//$'\n'/ | }"
+        expect_flag "a handoff whose introduction stops at an earlier date is flagged" "$(diag_intro_lacks_date 2026-12-16)" \
+            "$(intro_problems $'Written 2026-11-21 and refreshed 2026-12-15 at the end.\n\n\n\n\nState snapshot: 2026-12-16\n')"
+        [[ "$(diag_intro_lacks_date X)" == "the handoff introduction does not name the snapshot date X" ]] \
+            && test_pass "C7b: wording of diag_intro_lacks_date" || test_fail "C7b: diag_intro_lacks_date" "reworded"
     fi
 
     for order_rel in .gemini/STATE/handoff.md .gemini/STATE/session_handover.md plans/session_handover_remediation.md; do
