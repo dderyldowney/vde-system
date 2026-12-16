@@ -3,7 +3,7 @@
 """Steps for tests/features/governance/guide-roadmap.feature (#940).
 
 The check is the real tool, bin/vde-guide-roadmap.zsh: a step is judged from the live repository, never from a stored status.
-A step the tool reports as "not built yet" skips its scenario with the tool's reason; it never fails the run.
+A step the tool reports as "in progress" or "not built yet" skips its scenario with the tool's reason; it never fails the run.
 """
 import re
 import subprocess
@@ -20,10 +20,10 @@ def step_roadmap_looked(context):
     context.roadmap_report = result.stdout
 
 
-@then("step {n:d} of the roadmap is done or reported as not built yet")
+@then("step {n:d} of the roadmap is done or reported as unfinished")
 def step_roadmap_step(context, n):
-    pattern = re.compile(rf"^Step {n} (done|not built yet): (.*)$", re.MULTILINE)
+    pattern = re.compile(rf"^Step {n} (done|in progress|not built yet): (.*)$", re.MULTILINE)
     match = pattern.search(context.roadmap_report)
     assert match, f"the roadmap report has no line for step {n}:\n{context.roadmap_report}"
-    if match.group(1) == "not built yet":
-        context.scenario.skip(f"not built yet: {match.group(2)}")
+    if match.group(1) != "done":
+        context.scenario.skip(f"{match.group(1)}: {match.group(2)}")

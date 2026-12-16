@@ -30,6 +30,8 @@ typeset -ga TITLES=(
 )
 typeset -gr VOCABULARY_FILE='tests/lib/suite-vocabulary.zsh'
 typeset -gr FORMATTER_FILE='bin/vde-suite-markdown.zsh'
+typeset -gr TRIVIAL_FILE='bin/vde-suite-trivial.zsh'
+typeset -gr MYTHOS_FILE='bin/vde-suite-mythos.zsh'
 typeset -gr SKELETON_FILE='docs/guides/skeleton.md'
 typeset -gr GENERATOR_FILE='bin/vde-generate-guides.zsh'
 typeset -gr UNBACKED_FILE='bin/vde-unbacked-lines.zsh'
@@ -108,6 +110,28 @@ empty_sections() {
 }
 
 # step_reason ROOT N: prints nothing when step N is done, else the reason it is not built yet.
+# A reason that starts with PARTIAL says that part of the step's work exists: the step is in progress, not done.
+typeset -gr PARTIAL='partial: '
+
+# file_reason ROOT FILE: artifact_reason for a file that must be proven, marked partial when the file is already there.
+file_reason() {
+    local reason
+    reason="$(artifact_reason "$1" "$2" catalogue)"
+    [[ -n "$reason" ]] || return 0
+    need_file "$1" "$2" >/dev/null && reason="${PARTIAL}${reason}"
+    print -r -- "$reason"
+}
+
+# converted_suites ROOT: the unit suites that load the vocabulary and open a feature with it, one per line.
+converted_suites() {
+    local -a suites hits
+    suites=( $1/tests/unit/*.test.zsh(N) )
+    (( ${#suites} )) || return 0
+    hits=( ${(f)"$(grep -lE '^[[:space:]]*source [^#]*tests/lib/suite-vocabulary\.zsh' -- "${suites[@]}" 2>/dev/null)"} )
+    (( ${#hits} )) && grep -lE '^[[:space:]]*feature ["'\'']' -- "${hits[@]}" 2>/dev/null
+    return 0
+}
+
 step_reason() {
     local root="$1" n="$2" f
     local -a suites hits
@@ -116,54 +140,97 @@ step_reason() {
             [[ -f "${root}/tests/lib/wiring-check.zsh" ]] || { print -r -- "no tests/lib/wiring-check.zsh"; return; }
             suites=( ${root}/tests/unit/*.test.zsh(N) )
             hits=( ${(f)"$( (( ${#suites} )) && grep -lE '^[[:space:]]*(source|\.)[[:space:]].*wiring-check\.zsh' -- "${suites[@]}" 2>/dev/null)"} )
-            (( ${#hits} >= 8 )) || print -r -- "${#hits} suites use it, 8 needed"
+            (( ${#hits} >= 8 )) && return
+            f="${#hits} suites use it, 8 needed"
+            { (( ${#hits} )) || need_file "$root" tests/lib/wiring-check.zsh >/dev/null; } && f="${PARTIAL}${f}"
+            print -r -- "$f"
             ;;
         2)
             f="${root}/docs/development/testing.md"
             [[ -f "$f" ]] && grep -qF '### Suites read as living documentation (binding)' "$f" 2>/dev/null \
                 || { print -r -- "no such subsection in docs/development/testing.md"; return; }
+            local -i stated=0
+            local lacking=""
             for n in "${POLICY_STATEMENTS[@]}"; do
-                grep -qF -- "$n" "$f" 2>/dev/null || { print -r -- "the subsection lacks '${n}'"; return; }
+                if grep -qF -- "$n" "$f" 2>/dev/null; then (( ++stated )); else lacking="${lacking:-the subsection lacks '${n}'}"; fi
             done
+            [[ -z "$lacking" ]] || { (( stated )) && lacking="${PARTIAL}${lacking}"; print -r -- "$lacking"; }
             ;;
         3)
+            local -i named=0
+            local missed=""
             for f in MEMORY handoff session_handover; do
-                [[ -f "${root}/.gemini/STATE/${f}.md" ]] && grep -qF '#939' "${root}/.gemini/STATE/${f}.md" && grep -qF '#941' "${root}/.gemini/STATE/${f}.md" \
-                    || { print -r -- ".gemini/STATE/${f}.md does not name #939 and #941"; return; }
+                if [[ -f "${root}/.gemini/STATE/${f}.md" ]] && grep -qF '#939' "${root}/.gemini/STATE/${f}.md" \
+                    && grep -qF '#941' "${root}/.gemini/STATE/${f}.md"; then
+                    (( ++named ))
+                else
+                    missed="${missed:-.gemini/STATE/${f}.md does not name #939 and #941}"
+                fi
             done
+            [[ -z "$missed" ]] || { (( named )) && missed="${PARTIAL}${missed}"; print -r -- "$missed"; }
             ;;
-        4) artifact_reason "$root" "${VOCABULARY_FILE}" catalogue ;;
-        5) artifact_reason "$root" "${FORMATTER_FILE}" catalogue ;;
+        4)
+            f="$(file_reason "$root" "${VOCABULARY_FILE}")"
+            [[ -z "$f" ]] || { print -r -- "$f"; return; }
+            # The words are only delivered when a suite other than the vocabulary's own reads in them.
+            hits=( ${(f)"$(converted_suites "$root")"} )
+            hits=( ${hits:#*/suite-vocabulary.test.zsh} )
+            (( ${#hits} )) || print -r -- "${PARTIAL}no suite besides the vocabulary's own reads this way yet"
+            ;;
+        5)
+            local -i built=0
+            local missed=""
+            for f in "${FORMATTER_FILE}" "${TRIVIAL_FILE}" "${MYTHOS_FILE}"; do
+                need_file "$root" "$f" >/dev/null && (( ++built ))
+                missed="${missed:-$(artifact_reason "$root" "$f" catalogue)}"
+            done
+            [[ -z "$missed" ]] || { (( built )) && missed="${PARTIAL}${missed}"; print -r -- "$missed"; }
+            ;;
         6)
             suites=( ${root}/tests/unit/*.test.zsh(N) )
             (( ${#suites} )) || { print -r -- "no unit suites"; return; }
-            # Converted: the suite loads the vocabulary and opens a feature with it. A printed label is not enough.
-            hits=( ${(f)"$(grep -lE '^[[:space:]]*source [^#]*tests/lib/suite-vocabulary\.zsh' -- "${suites[@]}" 2>/dev/null)"} )
-            (( ${#hits} )) && hits=( ${(f)"$(grep -lE '^[[:space:]]*feature ["'\'']' -- "${hits[@]}" 2>/dev/null)"} )
-            (( ${#hits} == ${#suites} )) || print -r -- "${#hits} of ${#suites} suites converted"
+            hits=( ${(f)"$(converted_suites "$root")"} )
+            (( ${#hits} == ${#suites} )) && return
+            f="${#hits} of ${#suites} suites converted"
+            (( ${#hits} )) && f="${PARTIAL}${f}"
+            print -r -- "$f"
             ;;
-        7) artifact_reason "$root" "${SKELETON_FILE}" ;;
+        7)
+            f="$(artifact_reason "$root" "${SKELETON_FILE}")"
+            [[ -z "$f" ]] && return
+            need_file "$root" "${SKELETON_FILE}" >/dev/null && f="${PARTIAL}${f}"
+            print -r -- "$f"
+            ;;
         8)
             [[ -z "$(artifact_reason "$root" "${SKELETON_FILE}")" ]] || { print -r -- "step 7 is not done"; return; }
             f="$(empty_sections "${root}/${SKELETON_FILE}")"
-            [[ "$f" == 0 ]] || print -r -- "a skeleton section has no scenario yet"
+            [[ "$f" == 0 ]] && return
+            f="a skeleton section has no scenario yet"
+            grep -q '^Scenario:' "${root}/${SKELETON_FILE}" 2>/dev/null && f="${PARTIAL}${f}"
+            print -r -- "$f"
             ;;
-        9) artifact_reason "$root" "${GENERATOR_FILE}" catalogue ;;
+        9)
+            f="$(file_reason "$root" "${GENERATOR_FILE}")"
+            [[ -z "$f" ]] || { print -r -- "$f"; return; }
+            suites=( ${root}/tests/unit/*.test.zsh(N) )
+            grep -hE -- "${CODE_LINE}" "${suites[@]}" 2>/dev/null | grep -qF -- "${GENERATOR_FILE:t} --check" \
+                || print -r -- "${PARTIAL}no unit suite runs its check that a committed guide differs"
+            ;;
         10)
-            f="$(artifact_reason "$root" "${UNBACKED_FILE}" catalogue)"
+            f="$(file_reason "$root" "${UNBACKED_FILE}")"
             [[ -z "$f" ]] || { print -r -- "$f"; return; }
             # Judging another tree must not run its code: the report is run only in this script's own checkout.
-            [[ "${root:A}" == "${OWN_ROOT}" ]] || { print -r -- "the report is run only in the tool's own checkout"; return; }
+            [[ "${root:A}" == "${OWN_ROOT}" ]] || { print -r -- "${PARTIAL}the report is run only in the tool's own checkout"; return; }
             local report
-            report="$(zsh "${root}/${UNBACKED_FILE}" 2>/dev/null)" || { print -r -- "the unbacked-line report failed"; return; }
-            [[ "$report" == *'unbacked lines: 0'* ]] || print -r -- "the unbacked-line report is not at 0"
+            report="$(zsh "${root}/${UNBACKED_FILE}" 2>/dev/null)" || { print -r -- "${PARTIAL}the unbacked-line report failed"; return; }
+            [[ "$report" == *'unbacked lines: 0'* ]] || print -r -- "${PARTIAL}the unbacked-line report is not at 0"
             ;;
     esac
 }
 
 main() {
     local root="${OWN_ROOT}" reason n
-    local -i done_count=0
+    local -i done_count=0 started=0
     while (( $# )); do
         case "$1" in
             --root) [[ -n "${2:-}" ]] || { print -u2 -r -- "vde-guide-roadmap: --root needs a directory"; return 2; }; root="$2"; shift 2 ;;
@@ -178,11 +245,14 @@ main() {
         if [[ -z "${reason}" ]]; then
             print -r -- "Step ${n} done: ${TITLES[n]}"
             (( ++done_count ))
+        elif [[ "${reason}" == "${PARTIAL}"* ]]; then
+            print -r -- "Step ${n} in progress: ${TITLES[n]} (${reason#"${PARTIAL}"})"
+            (( ++started ))
         else
             print -r -- "Step ${n} not built yet: ${TITLES[n]} (${reason})"
         fi
     done
-    print -r -- "Steps done: ${done_count} of 10"
+    print -r -- "Steps done: ${done_count} of 10; in progress: ${started}"
     return 0
 }
 
