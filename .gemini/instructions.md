@@ -150,7 +150,7 @@ Failure of any ritual constitutes a **Protocol Blockade**.
 
 ## CRITICAL MANDATES
 
-**THE CODE-REVIEW MANDATE**: A formal code-review is MANDATORY after all code changes are completed, before any commit. Both the reviewer and the user must approve.
+**THE CODE-REVIEW MANDATE**: A formal code-review is MANDATORY after code changes are completed, before any push. Both the reviewer and the user must approve. When it happens and what counts is stated in `.gemini/RULES/review.md`, section "When the review happens". A local commit needs the user's approval or their standing permission for that named work.
 
 **THE BOT FEEDBACK MANDATE**: Before ANY Pull Request is closed, merged, or considered complete, the agent MUST query and remediate feedback from ALL active CI sentinels. No PR may be finalized while any sentinel has open findings.
 

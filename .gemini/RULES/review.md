@@ -28,6 +28,14 @@ When performing a review in this project, adhere to the following standards:
 1. **Code-reviewer approval** — the reviewing agent explicitly states approval.
 2. **User approval** — the user explicitly approves.
 
-Both approvals are independently required. Code-reviewer approval alone does NOT permit proceeding to commit. Work is blocked until the user also approves.
+Both approvals are independently required. Code-reviewer approval alone does NOT permit a push. Work is blocked until the user also approves.
+
+## 6. When the review happens (owner's ruling, 2026-12-16)
+
+- Every batch of local commits is reviewed at least once before it is pushed, and that review covers its commits. A local commit does not wait for a review of its own, and neither a local commit nor a review of it needs the Proof of Life. The Proof of Life is never left out of a pull request: the head that is pushed for it is certified with it, and nothing that is pushed is ever exempt. A local commit that touches Spokes does need the Proof of Life.
+- A review counts only if it is actually carried out, it covers every commit in the batch, and its findings are applied: each is fixed (or shown wrong and decided by the User) and the result reviewed again until approved. Commits added afterwards are reviewed before the push.
+- The User may grant standing permission to commit locally for named work. It never covers a push, pull request, issue change or merge.
+- The review before a push is the reviewer procedure run by the agent over the batch. The bots cannot do it: they see only what has been pushed.
+- The independent review, before the merge, is the review bots on the pull request (Sourcery reads the code, CodeQL scans it). This is interim, because the project has one developer: when human developers join, their reviews count instead. A bot that did not review the head commit does not count, and the User is told so. Dependabot reviews no code.
 
 **No-push policy:** DO NOT `git push` without explicit user instruction, even after both approvals.

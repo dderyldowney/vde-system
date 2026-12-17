@@ -74,7 +74,7 @@ main() {
     d="$(fixture s1)"; : > "$d/tests/lib/wiring-check.zsh"
     for n in 1 2 3 4 5 6 7; do print -r -- 'source tests/lib/wiring-check.zsh' > "$d/tests/unit/a$n.test.zsh"; done
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-    expect_step "Scenario: the library with only seven suites using it leaves step 1 not built yet" "${out}" 1 "not built yet"
+    expect_step "Scenario: the library with only seven suites using it leaves step 1 in progress" "${out}" 1 "in progress"
     print -r -- 'source tests/lib/wiring-check.zsh' > "$d/tests/unit/a8.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: the library used by eight suites makes step 1 done" "${out}" 1 "done"
@@ -86,35 +86,107 @@ main() {
     expect_step "Scenario: state files that name #939 and #941 make step 3 done" "${out}" 3 "done"
     print -r -- 'merged #939 only' > "$d/.gemini/STATE/handoff.md"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-    expect_step "Scenario: one state file that misses #941 leaves step 3 not built yet" "${out}" 3 "not built yet"
+    expect_step "Scenario: one state file that misses #941 leaves step 3 in progress" "${out}" 3 "in progress"
 
     # steps 4, 5, 7, 9: the file each step is expected to produce
     local -a pairs=( "4:tests/lib/suite-vocabulary.zsh" "5:bin/vde-suite-markdown.zsh" "7:docs/guides/skeleton.md" "9:bin/vde-generate-guides.zsh" )
-    local pair
+    local pair f
     for pair in "${pairs[@]}"; do
         n="${pair%%:*}"; d="$(fixture "s${n}")"; mkdir -p -- "$d/${pair#*:}:h"; print -r -- 'content' > "$d/${pair#*:}"
         out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-        expect_step "Scenario: the file ${pair#*:} with no suite that uses it leaves step ${n} not built yet" "${out}" "${n}" "not built yet"
+        expect_step "Scenario: the file ${pair#*:} with no suite that uses it leaves step ${n} in progress" "${out}" "${n}" "in progress"
         print -r -- "# zsh ${pair#*:}" > "$d/tests/unit/proof.test.zsh"
         print -r -- "zsh ${pair#*:}" > "$d/tests/unit/guide-roadmap.test.zsh"
         out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-        expect_step "Scenario: a comment, or the roadmap's own suite, is no proof for step ${n}" "${out}" "${n}" "not built yet"
+        expect_step "Scenario: a comment, or the roadmap's own suite, is no proof for step ${n}" "${out}" "${n}" "in progress"
         print -r -- "zsh ${pair#*:}" > "$d/tests/unit/proof.test.zsh"
         out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-        [[ "${n}" == 7 ]] || expect_step "Scenario: a suite without a mutant of ${pair#*:} leaves step ${n} not built yet" "${out}" "${n}" "not built yet"
+        [[ "${n}" == 7 ]] || expect_step "Scenario: a suite without a mutant of ${pair#*:} leaves step ${n} in progress" "${out}" "${n}" "in progress"
+        if [[ "${n}" != 7 ]]; then
+            test_start "Scenario: step ${n} says which mutant is missing"
+            [[ "$(line_of "${out}" "${n}")" == *"no mutation catalogue targets ${pair#*:}"* ]] \
+                && test_pass "Scenario: step ${n} says which mutant is missing" || test_fail "reason ${n}" "got [$(line_of "${out}" "${n}")]"
+        fi
         prove "$d" "${pair#*:}"
         out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-        expect_step "Scenario: the file ${pair#*:} makes step ${n} done" "${out}" "${n}" "done"
+        # Steps 4, 5 and 9 name more than one thing: the proven file alone does not finish them.
+        if [[ "${n}" == 7 ]]; then
+            expect_step "Scenario: the file ${pair#*:} makes step ${n} done" "${out}" "${n}" "done"
+        else
+            expect_step "Scenario: the file ${pair#*:} alone leaves step ${n} in progress" "${out}" "${n}" "in progress"
+        fi
+        case "${n}" in
+            4)
+                local words=$'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nscenario "b"\nit "c" true\nspec_summary'
+                print -r -- "${words}" > "$d/tests/unit/other.test.zsh"
+                out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+                expect_step "Scenario: one converted suite among unconverted ones leaves step 4 in progress" "${out}" 4 "in progress"
+                for f in "$d"/tests/unit/*.test.zsh; do print -r -- "${words}" >> "$f"; done ;;
+            5) for f in bin/vde-suite-trivial.zsh bin/vde-suite-mythos.zsh; do print -r -- 'content' > "$d/$f"; prove "$d" "$f"; done ;;
+            9) print -r -- 'zsh bin/vde-generate-guides.zsh --check' >> "$d/tests/unit/proof.test.zsh" ;;
+        esac
+        out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        expect_step "Scenario: everything step ${n} names makes it done" "${out}" "${n}" "done"
     done
 
-    # step 6: every unit suite prints a Feature line
+    # step 6: every unit suite loads the vocabulary and opens a feature with it
     d="$(fixture s6)"
-    print -r -- 'print -r -- "Feature: a"' > "$d/tests/unit/x.test.zsh"; print -r -- 'echo none' > "$d/tests/unit/y.test.zsh"
+    local converted=$'source "${ROOT}/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nscenario "b"\nit "c" true\nspec_summary'
+    print -r -- "${converted}" > "$d/tests/unit/x.test.zsh"; print -r -- 'echo none' > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-    expect_step "Scenario: one converted suite of two leaves step 6 not built yet" "${out}" 6 "not built yet"
-    print -r -- 'print -r -- "Feature: b"' > "$d/tests/unit/y.test.zsh"
+    expect_step "Scenario: one converted suite of two leaves step 6 in progress" "${out}" 6 "in progress"
+    print -r -- "${converted}" > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: every suite converted makes step 6 done" "${out}" 6 "done"
+    print -r -- 'print -r -- "Feature: b"' > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a printed Feature label is not a converted suite" "${out}" 6 "in progress"
+    print -r -- $'source "${ROOT}/tests/lib/suite-vocabulary.zsh"\nspec_summary' > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: loading the vocabulary without a feature is not a converted suite" "${out}" 6 "in progress"
+    print -r -- $'feature "b"\nspec_summary' > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a feature without the vocabulary is not a converted suite" "${out}" 6 "in progress"
+
+    print -r -- "${converted%$'\n'spec_summary}" > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a suite that never ends with the summary is not converted" "${out}" 6 "in progress"
+    print -r -- "${converted}"$'\n''test_pass() { :; }' > "$d/tests/unit/y.test.zsh"
+    out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a suite that keeps its own pass line is not converted" "${out}" 6 "in progress"
+
+    local head=$'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nscenario "b"'
+    local label body
+    local src=$'source "x/tests/lib/suite-vocabulary.zsh"'
+    for label body in "a suite that never loads the vocabulary is not converted" $'feature "a"\nscenario "b"\nit "c" true\nspec_summary' \
+        "a suite with no feature is not converted" "${src}"$'\nscenario "b"\nit "c" true\nspec_summary' \
+        "a suite with no scenario is not converted" "${src}"$'\nfeature "a"\nit "c" true\nspec_summary' \
+        "a suite with no summary is not converted" "${head}"$'\nit "c" true'; do
+        print -r -- "${body}" > "$d/tests/unit/y.test.zsh"; out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        expect_step "Scenario: ${label}" "${out}" 6 "in progress"
+    done
+    for label body in "a check after the summary is not converted" "${head}"$'\nit "c" true\nspec_summary\nit "d" false' \
+        "a suite that prints its own verdict is not converted" "${head}"$'\nit "c" true\nprint -r -- "[PASS] d"\nspec_summary' \
+        "a suite with no sentence is not converted" "${head}"$'\ntest_pass d\nspec_summary'; do
+        print -r -- "${body}" > "$d/tests/unit/y.test.zsh"; out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        expect_step "Scenario: ${label}" "${out}" 6 "in progress"
+    done
+    print -r -- "${converted/#source/.}" > "$d/tests/unit/y.test.zsh"; out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a suite that dot-sources the vocabulary is converted" "${out}" 6 "done"
+    local own; own="$(fixture s4own)"; mkdir -p -- "$own/tests/lib"; print -r -- 'content' > "$own/tests/lib/suite-vocabulary.zsh"
+    prove "$own" tests/lib/suite-vocabulary.zsh; rm -f -- "$own/tests/unit/proof.test.zsh"
+    # Its load line already names the library on a code line, so it is the library's proof as well.
+    print -r -- "${converted}" > "$own/tests/unit/suite-vocabulary.test.zsh"
+    out="$(zsh "${TOOL}" --root "$own" 2>&1)"
+    expect_step "Scenario: the vocabulary's own suite alone does not finish step 4" "${out}" 4 "in progress"
+
+    local g; g="$(fixture s9q)"; mkdir -p -- "$g/bin"; print -r -- 'content' > "$g/bin/vde-generate-guides.zsh"; prove "$g" bin/vde-generate-guides.zsh
+    print -r -- 'print "zsh bin/vde-generate-guides.zsh --check"' >> "$g/tests/unit/proof.test.zsh"; out="$(zsh "${TOOL}" --root "$g" 2>&1)"
+    expect_step "Scenario: the check command inside a string is not a run of it" "${out}" 9 "in progress"
+
+    local k; k="$(fixture s8o)"; mkdir -p -- "$k/docs/guides"; print -r -- $'Scenario: stray\n## A' > "$k/docs/guides/skeleton.md"; prove "$k" docs/guides/skeleton.md
+    out="$(zsh "${TOOL}" --root "$k" 2>&1)"
+    expect_step "Scenario: a scenario outside every section fills nothing" "${out}" 8 "not built yet"
 
     # step 8: the skeleton has no section still marked without a scenario
     d="$(fixture s8)"; mkdir -p -- "$d/docs/guides"; print -r -- $'## Install\nScenario: install' > "$d/docs/guides/skeleton.md"; prove "$d" docs/guides/skeleton.md
@@ -122,7 +194,21 @@ main() {
     expect_step "Scenario: a skeleton with no empty section makes step 8 done" "${out}" 8 "done"
     print -r -- '## Use' >> "$d/docs/guides/skeleton.md"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-    expect_step "Scenario: a skeleton with an empty section leaves step 8 not built yet" "${out}" 8 "not built yet"
+    expect_step "Scenario: a skeleton with an empty section leaves step 8 in progress" "${out}" 8 "in progress"
+
+    local e
+    e="$(fixture s5e)"; : > "$e/bin/vde-suite-markdown.zsh"; mkdir -p -- "$e/docs/development" "$e/docs/guides"
+    print -r -- '### Suites read as living documentation (binding)' > "$e/docs/development/testing.md"
+    print -r -- $'## A\n\n## B' > "$e/docs/guides/skeleton.md"; prove "$e" docs/guides/skeleton.md
+    local seen; seen="$(zsh "${TOOL}" --root "$e" 2>&1)"
+    expect_step "Scenario: an empty formatter file leaves step 5 not built yet" "${seen}" 5 "not built yet"
+    expect_step "Scenario: a skeleton with no section filled leaves step 8 not built yet" "${seen}" 8 "not built yet"
+    for n in 1 2 3 4 5 6 7; do print -r -- 'source tests/lib/wiring-check.zsh' > "$e/tests/unit/w$n.test.zsh"; done
+    : > "$e/tests/lib/wiring-check.zsh"; seen="$(zsh "${TOOL}" --root "$e" 2>&1)"
+    expect_step "Scenario: suites already using an empty library leave step 1 in progress" "${seen}" 1 "in progress"
+
+    test_start "Scenario: the summary counts the steps in progress"
+    [[ "${out}" == *'; in progress: '[1-9]* ]] && test_pass "Scenario: the summary counts the steps in progress" || test_fail "summary" "got [${out//$'\n'/ | }]"
 
     # step 10: the unbacked-line report is run only in the tool's own checkout (a copy of the tool in the fixture)
     d="$(fixture s10)"; cp -- "${TOOL}" "$d/bin/vde-guide-roadmap.zsh"
@@ -131,15 +217,15 @@ main() {
     expect_step "Scenario: an unbacked-line report that says 0 makes step 10 done" "${out}" 10 "done"
     print -r -- 'print -r -- "unbacked lines: 3"' > "$d/bin/vde-unbacked-lines.zsh"
     out="$(zsh "$d/bin/vde-guide-roadmap.zsh" 2>&1)"
-    expect_step "Scenario: an unbacked-line report that says 3 leaves step 10 not built yet" "${out}" 10 "not built yet"
+    expect_step "Scenario: an unbacked-line report that says 3 leaves step 10 in progress" "${out}" 10 "in progress"
     print -r -- 'print -r -- "unbacked lines: 0"; exit 1' > "$d/bin/vde-unbacked-lines.zsh"
     out="$(zsh "$d/bin/vde-guide-roadmap.zsh" 2>&1)"
-    expect_step "Scenario: a report that says 0 but fails leaves step 10 not built yet" "${out}" 10 "not built yet"
+    expect_step "Scenario: a report that says 0 but fails leaves step 10 in progress" "${out}" 10 "in progress"
 
     d="$(fixture other)"; print -r -- ": > '$d/ran'; print -r -- 'unbacked lines: 0'" > "$d/bin/vde-unbacked-lines.zsh"
     prove "$d" bin/vde-unbacked-lines.zsh
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
-    expect_step "Scenario: another tree's report is not trusted for step 10" "${out}" 10 "not built yet"
+    expect_step "Scenario: another tree's report is not trusted for step 10" "${out}" 10 "in progress"
     test_start "Scenario: looking at another tree runs none of its code"
     [[ ! -e "$d/ran" ]] && test_pass "Scenario: looking at another tree runs none of its code" || test_fail "executed" "the tree's script ran"
 

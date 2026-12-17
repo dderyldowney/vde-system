@@ -1,0 +1,12 @@
+# Mutants for tests/unit/review-rule-wiring.test.zsh (#937, #879).
+# @forge (Governance Sentinel)
+RR-REVIEW-BEFORE-PUSH-DROPPED	.gemini/RULES/review.md	reviewed at least once before it is pushed	reviewed	tests/unit/review-rule-wiring.test.zsh
+RR-FINDINGS-NEED-NOT-APPLY	.gemini/RULES/review.md	findings are applied	findings are noted	tests/unit/review-rule-wiring.test.zsh
+RR-PERMISSION-COVERS-PUSH	.gemini/RULES/review.md	It never covers a push,	It may cover a push,	tests/unit/review-rule-wiring.test.zsh
+RR-BOTS-PERMANENT	.gemini/RULES/review.md	This is interim,	This is permanent,	tests/unit/review-rule-wiring.test.zsh
+RR-POINTER-DROPPED	.gemini/instructions.md	`.gemini/RULES/review.md`, section	elsewhere, section	tests/unit/review-rule-wiring.test.zsh
+RR-POL-BEFORE-COMMIT-RETURNS	AGENTS.md	is mandatory before pushing, and so is	is mandatory before committing or pushing, and so is	tests/unit/review-rule-wiring.test.zsh
+RR-PR-MAY-SKIP-POL	.gemini/RULES/review.md	never left out of a pull request	usually part of a pull request	tests/unit/review-rule-wiring.test.zsh
+RR-CONSTRAINTS-OLD-RULE	.gemini/RULES/constraints.md	reviewed before a push	reviewed before commit	tests/unit/review-rule-wiring.test.zsh
+RR-SPOKE-COMMIT-EXEMPT	.gemini/RULES/review.md	touches Spokes does need	touches Spokes does not need	tests/unit/review-rule-wiring.test.zsh
+RR-POLICY-OLD-RULE	docs/development/testing.md	review must pass before a push	review must pass before a commit	tests/unit/review-rule-wiring.test.zsh
