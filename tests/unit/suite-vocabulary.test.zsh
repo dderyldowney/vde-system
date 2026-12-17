@@ -20,7 +20,7 @@ run() {
 # The words under test also report this suite's results, so a broken `it` could hide itself. Prove it first, in plain zsh.
 run 'it "p" true; it "x" false; spec_summary'
 if (( RC != 1 )) || [[ "$OUT" != *'[FAIL] x'* || "$OUT" != *'Passed: 1  Failed: 1'* ]]; then
-    print -r -- "[FAIL] the vocabulary cannot report a failing check: status ${RC}: ${OUT}"
+    print -r -- "the vocabulary cannot report a failing check: status ${RC}: ${OUT}"
     exit 1
 fi
 source "${ROOT}/tests/lib/suite-vocabulary.zsh" || exit 1
@@ -60,6 +60,8 @@ main() {
         says 'it_finds_nothing T true; spec_summary' 0 "[PASS] T"
     it "A check that prints a finding fails, even with status 0" \
         says 'it_finds_nothing T print PROBLEM; spec_summary' 1 "[FAIL] T" "PROBLEM"
+    it "A check that prints only blank lines is not finding nothing" \
+        says 'it_finds_nothing T print; spec_summary' 1 "[FAIL] T"
     it "A check that finds nothing but ends badly fails" \
         says 'it_finds_nothing T false; spec_summary' 1 "[FAIL] T"
 

@@ -133,19 +133,38 @@ file_reason() {
     print -r -- "$reason"
 }
 
-# converted_suites ROOT: the unit suites that are converted, one per line. A converted suite loads the vocabulary, opens
-# a
-# feature with it, ends with spec_summary and keeps no pass or fail line of its own.
+# summary_is_last FILE: true when nothing but the end of main and its call follows the last spec_summary.
+summary_is_last() {
+    local line
+    local -i after=1    # until a spec_summary is seen
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" =~ '^[[:space:]]*spec_summary([[:space:]]|$)' ]]; then
+            after=0
+        elif [[ "$line" =~ '^[[:space:]]*($|#|\}[[:space:]]*$|main "\$@"|exit (\$\?|\$rc)[[:space:]]*$)' ]]; then
+            continue
+        else
+            after=1
+        fi
+    done < "$1"
+    (( ! after ))
+}
+
+# converted_suites ROOT: the unit suites that are converted, one per line. A converted suite loads the vocabulary, has a
+# feature, a scenario and a sentence, ends with spec_summary, and prints no verdict of its own.
 converted_suites() {
     local -a hits
-    local pattern
+    local pattern f
     hits=( $1/tests/unit/*.test.zsh(N) )
-    for pattern in '^[[:space:]]*source [^#]*tests/lib/suite-vocabulary\.zsh' '^[[:space:]]*feature ["'\'']' \
-        '^[[:space:]]*spec_summary'; do
+    for pattern in '^[[:space:]]*(source|\.)[[:space:]][^#]*tests/lib/suite-vocabulary\.zsh' '^[[:space:]]*feature ["'\'']' \
+        '^[[:space:]]*scenario ["'\'']' '^[[:space:]]*it(_finds_nothing)? ["'\'']'; do
         (( ${#hits} )) || return 0
         hits=( ${(f)"$(grep -lE -- "$pattern" "${hits[@]}" 2>/dev/null)"} )
     done
-    (( ${#hits} )) && grep -LE '^[[:space:]]*test_(pass|fail)[[:space:]]*\(\)' -- "${hits[@]}" 2>/dev/null
+    (( ${#hits} )) || return 0
+    hits=( ${(f)"$(grep -LE '^[[:space:]]*(test_(pass|fail)[[:space:]]*\(\)|(print|echo|printf)[^#]*\[(PASS|FAIL)\])' -- "${hits[@]}" 2>/dev/null)"} )
+    for f in "${hits[@]}"; do
+        summary_is_last "$f" && print -r -- "$f"
+    done
     return 0
 }
 
@@ -193,7 +212,9 @@ step_reason() {
             # That state blocks nothing: other steps are built beside it, and the words are changed whenever needed.
             suites=( ${root}/tests/unit/*.test.zsh(N) )
             hits=( ${(f)"$(converted_suites "$root")"} )
-            (( ${#hits} == ${#suites} )) || print -r -- "${PARTIAL}${#hits} of ${#suites} suites read this way"
+            # The vocabulary's own suite is no adoption by itself.
+            (( ${#hits} == ${#suites} && ${#${hits:#*/suite-vocabulary.test.zsh}} )) \
+                || print -r -- "${PARTIAL}${#hits} of ${#suites} suites read this way"
             ;;
         5)
             local -i built=0
@@ -224,14 +245,16 @@ step_reason() {
             f="$(empty_sections "${root}/${SKELETON_FILE}")"
             [[ "$f" == 0 ]] && return
             f="a skeleton section has no scenario yet"
-            grep -q '^Scenario:' "${root}/${SKELETON_FILE}" 2>/dev/null && f="${PARTIAL}${f}"
+            # Started only when some section is filled: fewer empty sections than sections.
+            (( $(empty_sections "${root}/${SKELETON_FILE}") < $(grep -c '^## ' "${root}/${SKELETON_FILE}") )) && f="${PARTIAL}${f}"
             print -r -- "$f"
             ;;
         9)
             f="$(file_reason "$root" "${GENERATOR_FILE}")"
             [[ -z "$f" ]] || { print -r -- "$f"; return; }
             suites=( ${root}/tests/unit/*.test.zsh(N) )
-            grep -hE -- "${CODE_LINE}" "${suites[@]}" 2>/dev/null | grep -qF -- "${GENERATOR_FILE:t} --check" \
+            # A run of it, not its name inside a string: the line starts with the command, or with a sentence and then it.
+            grep -qE -- '^[[:space:]]*(it(_finds_nothing)? "[^"]*"[[:space:]]+)?(zsh[[:space:]]+)?"?([^"'\'' ]*/)?'"${GENERATOR_FILE:t}"'"?[[:space:]]+--check' "${suites[@]}" 2>/dev/null \
                 || print -r -- "${PARTIAL}no unit suite runs its check that a committed guide differs"
             ;;
         10)

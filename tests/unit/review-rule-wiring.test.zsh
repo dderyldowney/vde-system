@@ -41,10 +41,18 @@ main() {
         lacking "${RULE}" 'never covers a push, pull request, issue change or merge'
 
     it_finds_nothing "The Proof of Life may be left out before a commit and never for a pull request" \
-        lacking "${RULE}" 'never left out of a pull request'
+        lacking "${RULE}" 'needs the Proof of Life' 'never left out of a pull request'
 
     it_finds_nothing "A local commit that touches Spokes is given the Proof of Life" \
         lacking "${RULE}" 'A local commit that touches Spokes does need the Proof of Life'
+
+    it_finds_nothing "The review before a push does not wait for the pull request's bots" \
+        lacking "${RULE}" 'The review before a push is the reviewer procedure'
+    it_finds_nothing "Standing permission satisfies the commit gate" lacking .gemini/instructions.md 'standing permission'
+    it_finds_nothing "The commit command does not wait for a review" lacking .gemini/COMMANDS/vde-commit.md 'before the push'
+    it_finds_nothing "The handoff sends an agent to the rule" holding .gemini/STATE/handoff.md 'reviewer before every commit'
+    it_finds_nothing "The handoff's editing rule names the batch review too" \
+        holding .gemini/STATE/handoff.md 'reviewer checks before every commit'
 
     scenario "Review bots stand in while there is one developer"
     it_finds_nothing "The bots on the pull request are the independent review for now" \

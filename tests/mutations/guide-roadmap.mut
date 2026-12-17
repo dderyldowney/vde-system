@@ -16,12 +16,15 @@ GR-NO-SUITE-NEEDED	bin/vde-guide-roadmap.zsh	|| { print -r -- "${file} is not us
 GR-NO-CATALOGUE-NEEDED	bin/vde-guide-roadmap.zsh	[[ "${3:-}" == catalogue ]] || return 0	return 0	tests/unit/guide-roadmap.test.zsh
 GR-OWN-SUITE-IS-PROOF	bin/vde-guide-roadmap.zsh	suites=( ${suites:#*/guide-roadmap.test.zsh} )	: ${suites}	tests/unit/guide-roadmap.test.zsh
 GR-WRONG-NAME-UNNOTICED	bin/vde-guide-roadmap.zsh	(( ${#found} )) && {	(( 0 )) && {	tests/unit/guide-roadmap.test.zsh
-GR-LOADING-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*source [^#]*tests/lib/suite-vocabulary\.zsh'	'.'	tests/unit/guide-roadmap.test.zsh
+GR-LOADING-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*(source|\.)[[:space:]][^#]*tests/lib/suite-vocabulary\.zsh'	'.'	tests/unit/guide-roadmap.test.zsh
 GR-FEATURE-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*feature ["'\'']'	'.'	tests/unit/guide-roadmap.test.zsh
 GR-PARTIAL-READS-AS-DONE	bin/vde-guide-roadmap.zsh	elif [[ "${reason}" == "${PARTIAL}"* ]]; then	elif false; then	tests/unit/guide-roadmap.test.zsh
 GR-VOCABULARY-DONE-WITHOUT-USERS	bin/vde-guide-roadmap.zsh	|| print -r -- "${PARTIAL}${#hits} of ${#suites} suites read this way"	|| :	tests/unit/guide-roadmap.test.zsh
 GR-FORMATTER-ALONE-IS-STEP-5	bin/vde-guide-roadmap.zsh	"${FORMATTER_FILE}" "${TRIVIAL_FILE}" "${MYTHOS_FILE}"; do	"${FORMATTER_FILE}"; do	tests/unit/guide-roadmap.test.zsh
 GR-GENERATOR-NEEDS-NO-CHECK	bin/vde-guide-roadmap.zsh	|| print -r -- "${PARTIAL}no unit suite runs its check	|| : "${PARTIAL}no unit suite runs its check	tests/unit/guide-roadmap.test.zsh
 GR-EMPTY-FILE-IS-STARTED	bin/vde-guide-roadmap.zsh	need_file "$root" "$f" >/dev/null && (( ++built ))	[[ -f "${root}/${f}" ]] && (( ++built ))	tests/unit/guide-roadmap.test.zsh
-GR-SUMMARY-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*spec_summary'	'.'	tests/unit/guide-roadmap.test.zsh
 GR-OWN-PASS-LINE-ALLOWED	bin/vde-guide-roadmap.zsh	grep -LE	grep -lvE	tests/unit/guide-roadmap.test.zsh
+GR-SCENARIO-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*scenario ["'\'']'	'.'	tests/unit/guide-roadmap.test.zsh
+GR-SENTENCE-NOT-NEEDED	bin/vde-guide-roadmap.zsh	'^[[:space:]]*it(_finds_nothing)? ["'\'']'	'.'	tests/unit/guide-roadmap.test.zsh
+GR-OWN-SUITE-IS-ADOPTION	bin/vde-guide-roadmap.zsh	&& ${#${hits:#*/suite-vocabulary.test.zsh}} ))	&& 1 ))	tests/unit/guide-roadmap.test.zsh
+GR-SUMMARY-NOT-NEEDED-LAST	bin/vde-guide-roadmap.zsh	    (( ! after ))	    (( 1 ))	tests/unit/guide-roadmap.test.zsh

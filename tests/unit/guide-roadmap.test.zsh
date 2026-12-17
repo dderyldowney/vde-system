@@ -117,7 +117,7 @@ main() {
         fi
         case "${n}" in
             4)
-                local words=$'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nspec_summary'
+                local words=$'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nscenario "b"\nit "c" true\nspec_summary'
                 print -r -- "${words}" > "$d/tests/unit/other.test.zsh"
                 out="$(zsh "${TOOL}" --root "$d" 2>&1)"
                 expect_step "Scenario: one converted suite among unconverted ones leaves step 4 in progress" "${out}" 4 "in progress"
@@ -131,7 +131,7 @@ main() {
 
     # step 6: every unit suite loads the vocabulary and opens a feature with it
     d="$(fixture s6)"
-    local converted=$'source "${ROOT}/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nspec_summary'
+    local converted=$'source "${ROOT}/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nscenario "b"\nit "c" true\nspec_summary'
     print -r -- "${converted}" > "$d/tests/unit/x.test.zsh"; print -r -- 'echo none' > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: one converted suite of two leaves step 6 in progress" "${out}" 6 "in progress"
@@ -154,6 +154,39 @@ main() {
     print -r -- "${converted}"$'\n''test_pass() { :; }' > "$d/tests/unit/y.test.zsh"
     out="$(zsh "${TOOL}" --root "$d" 2>&1)"
     expect_step "Scenario: a suite that keeps its own pass line is not converted" "${out}" 6 "in progress"
+
+    local head=$'source "x/tests/lib/suite-vocabulary.zsh"\nfeature "a"\nscenario "b"'
+    local label body
+    local src=$'source "x/tests/lib/suite-vocabulary.zsh"'
+    for label body in "a suite that never loads the vocabulary is not converted" $'feature "a"\nscenario "b"\nit "c" true\nspec_summary' \
+        "a suite with no feature is not converted" "${src}"$'\nscenario "b"\nit "c" true\nspec_summary' \
+        "a suite with no scenario is not converted" "${src}"$'\nfeature "a"\nit "c" true\nspec_summary' \
+        "a suite with no summary is not converted" "${head}"$'\nit "c" true'; do
+        print -r -- "${body}" > "$d/tests/unit/y.test.zsh"; out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        expect_step "Scenario: ${label}" "${out}" 6 "in progress"
+    done
+    for label body in "a check after the summary is not converted" "${head}"$'\nit "c" true\nspec_summary\nit "d" false' \
+        "a suite that prints its own verdict is not converted" "${head}"$'\nit "c" true\nprint -r -- "[PASS] d"\nspec_summary' \
+        "a suite with no sentence is not converted" "${head}"$'\ntest_pass d\nspec_summary'; do
+        print -r -- "${body}" > "$d/tests/unit/y.test.zsh"; out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+        expect_step "Scenario: ${label}" "${out}" 6 "in progress"
+    done
+    print -r -- "${converted/#source/.}" > "$d/tests/unit/y.test.zsh"; out="$(zsh "${TOOL}" --root "$d" 2>&1)"
+    expect_step "Scenario: a suite that dot-sources the vocabulary is converted" "${out}" 6 "done"
+    local own; own="$(fixture s4own)"; mkdir -p -- "$own/tests/lib"; print -r -- 'content' > "$own/tests/lib/suite-vocabulary.zsh"
+    prove "$own" tests/lib/suite-vocabulary.zsh; rm -f -- "$own/tests/unit/proof.test.zsh"
+    # Its load line already names the library on a code line, so it is the library's proof as well.
+    print -r -- "${converted}" > "$own/tests/unit/suite-vocabulary.test.zsh"
+    out="$(zsh "${TOOL}" --root "$own" 2>&1)"
+    expect_step "Scenario: the vocabulary's own suite alone does not finish step 4" "${out}" 4 "in progress"
+
+    local g; g="$(fixture s9q)"; mkdir -p -- "$g/bin"; print -r -- 'content' > "$g/bin/vde-generate-guides.zsh"; prove "$g" bin/vde-generate-guides.zsh
+    print -r -- 'print "zsh bin/vde-generate-guides.zsh --check"' >> "$g/tests/unit/proof.test.zsh"; out="$(zsh "${TOOL}" --root "$g" 2>&1)"
+    expect_step "Scenario: the check command inside a string is not a run of it" "${out}" 9 "in progress"
+
+    local k; k="$(fixture s8o)"; mkdir -p -- "$k/docs/guides"; print -r -- $'Scenario: stray\n## A' > "$k/docs/guides/skeleton.md"; prove "$k" docs/guides/skeleton.md
+    out="$(zsh "${TOOL}" --root "$k" 2>&1)"
+    expect_step "Scenario: a scenario outside every section fills nothing" "${out}" 8 "not built yet"
 
     # step 8: the skeleton has no section still marked without a scenario
     d="$(fixture s8)"; mkdir -p -- "$d/docs/guides"; print -r -- $'## Install\nScenario: install' > "$d/docs/guides/skeleton.md"; prove "$d" docs/guides/skeleton.md

@@ -59,7 +59,9 @@ _spec_judge() {
     local -i rc=0
     shift 2
     (( $# )) || { test_fail "$sentence" "no check was given"; return 0; }
-    out="$("$@" 2>&1)" || rc=$?
+    # The trailing "x" keeps blank lines, which command substitution would otherwise drop.
+    out="$("$@" 2>&1; rc=$?; print -rn -- x; exit $rc)" || rc=$?
+    out="${out%x}"
     if (( rc == 0 )) && [[ "$rule" == status || -z "$out" ]]; then
         test_pass "$sentence"
     else

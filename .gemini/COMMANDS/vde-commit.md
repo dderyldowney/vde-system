@@ -15,8 +15,8 @@ Verified Git Finalization following Phase 5 UAP mandates.
 
 ## Pre-Flight Checks (MANDATORY)
 1.  **Supervisor Gate**: `/vde-enforce` returned PASS.
-2.  **Reviewer Gate**: `/vde-review` returned APPROVED.
-3.  **User Gate**: User explicitly approved the review and commit.
+2.  **Reviewer Gate**: not needed for a local commit; `/vde-review` must return APPROVED before the push (`.gemini/RULES/review.md`).
+3.  **User Gate**: User explicitly approved the commit, or granted standing permission for that named work.
 4.  **Test Gate**: Relevant tests pass for the changed scope.
 
 ## Execution Flow
