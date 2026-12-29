@@ -243,8 +243,12 @@ sync_ssh_keys_to_vde() {
     # is skipped because we are already inside a rebuild cycle.
     if [[ -z "${VDE_IN_REBUILD}" ]] && [[ "${VDE_TEST_MODE:-0}" != "1" ]]; then
         log_info "Key synced. Triggering base image rebuild (VDE-CASCADE-01)..."
-        "${VDE_ROOT_DIR}/bin/vde" rebuild base 2>/dev/null || \
-            _warn "Base image rebuild failed after key sync — manual 'vde rebuild base' may be required."
+        # The build output stays visible: a long silent build looks like a hang (#947).
+        local -i rebuild_rc=0
+        "${VDE_ROOT_DIR}/bin/vde" rebuild base || rebuild_rc=$?
+        if (( rebuild_rc != 0 )) ; then
+            _warn "Base image rebuild failed after key sync (exit ${rebuild_rc}) — manual 'vde rebuild base' may be required."
+        fi
     fi
 
     return ${VDE_SUCCESS}

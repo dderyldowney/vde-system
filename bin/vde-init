@@ -331,8 +331,20 @@ vde_init_setup_ssh() {
         cp "${artifact_config}" "${VDE_SSH_CONFIG}"
         chmod 600 "${VDE_SSH_CONFIG}"
 
-        # HARD RULE: Always sync keys to .env during init to ensure harmony
-        "${VDE_ROOT_DIR}/bin/vde" ssh-sync >/dev/null 2>&1
+        # HARD RULE: Always sync keys to .env during init to ensure harmony.
+        # The sync may rebuild the vde-base image (VDE-CASCADE-01) and run for minutes, so say so, show its
+        # output, and report a failure with its reason (#947). Quiet mode hides the progress, never the error.
+        local -i sync_rc=0
+        if [[ "${QUIET}" = "0" ]] ; then
+            echo "  Syncing SSH keys (this can rebuild the vde-base image and take several minutes)..."
+            "${VDE_ROOT_DIR}/bin/vde" ssh-sync || sync_rc=$?
+        else
+            "${VDE_ROOT_DIR}/bin/vde" ssh-sync >/dev/null || sync_rc=$?
+        fi
+        if (( sync_rc != 0 )) ; then
+            vde_error_simple "SSH key sync failed (exit ${sync_rc}); run 'vde ssh-sync' to see the details"
+            return ${VDE_ERR_GENERAL}
+        fi
 
         if [[ "${QUIET}" = "0" ]] ; then
             echo "  ✓ SSH config primed"
