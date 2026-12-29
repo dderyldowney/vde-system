@@ -1,0 +1,8 @@
+# Mutants for tests/unit/refactor-pass-rule-wiring.test.zsh (#948, #879).
+# @forge (Governance Sentinel)
+RP-INSTRUCTIONS-READABLE-DROPPED	.gemini/instructions.md	more readable for a person	more compact	tests/unit/refactor-pass-rule-wiring.test.zsh
+RP-INSTRUCTIONS-WEAKENING-ALLOWED	.gemini/instructions.md	The pass never weakens a test	The pass may weaken a test	tests/unit/refactor-pass-rule-wiring.test.zsh
+RP-TESTING-WEAKENING-ALLOWED	.gemini/RULES/testing.md	The pass never weakens a test	The pass may weaken a test	tests/unit/refactor-pass-rule-wiring.test.zsh
+RP-TESTING-EFFICIENT-DROPPED	.gemini/RULES/testing.md	more efficient at its job	more compact at its job	tests/unit/refactor-pass-rule-wiring.test.zsh
+RP-PREAMBLE-WEAKENING-ALLOWED	.gemini/RULES/testing-preamble.md	The pass never weakens a test	The pass may weaken a test	tests/unit/refactor-pass-rule-wiring.test.zsh
+RP-PREAMBLE-READABLE-DROPPED	.gemini/RULES/testing-preamble.md	more readable for a person	more compact	tests/unit/refactor-pass-rule-wiring.test.zsh
