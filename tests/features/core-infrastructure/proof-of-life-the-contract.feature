@@ -15,6 +15,8 @@ Feature: The Proof of Life - The Contract
   Scenario: Lifecycle Step 1 - The Initialization Ritual (vde init)
     When I execute "bin/vde init"
     Then the output should contain "VDE Initialization"
+    # The student must see that the key sync can rebuild the base image and take minutes (#947).
+    And the output should contain "this can rebuild the vde-base image and take several minutes"
     And the command should succeed
     And the directory ".cache" should exist
     And the directory "projects" should exist

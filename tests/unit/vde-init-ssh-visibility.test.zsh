@@ -77,6 +77,23 @@ check_rebuild_failure_names_its_exit() {
     grep -q "exit 7" "${root}/err.txt" || { print -r -- "warning does not give the exit status; saw: $(<"${root}/err.txt")"; return 1; }
 }
 
+# The Proof of Life, Lifecycle Step 1 (vde init), expects the notice in the output, so a student sees it during install.
+# The text it expects must be text that vde init really prints.
+typeset -g POL_FEATURE="tests/features/core-infrastructure/proof-of-life-the-contract.feature"
+pol_step1_expected_notice() {
+    awk '/Scenario: Lifecycle Step 1/{in1=1; next} /Scenario:/{in1=0} in1' "${VDE_ROOT_REAL}/${POL_FEATURE}" \
+        | sed -n 's/.*the output should contain "\(.*rebuild the vde-base image.*\)".*/\1/p'
+}
+check_pol_expects_the_notice() {
+    local notice; notice="$(pol_step1_expected_notice)"
+    [[ -n "${notice}" ]] || { print -r -- "Lifecycle Step 1 does not expect the long-step notice in the output"; return 1; }
+}
+check_pol_notice_is_what_init_prints() {
+    local notice; notice="$(pol_step1_expected_notice)"
+    [[ -n "${notice}" ]] || { print -r -- "Lifecycle Step 1 expects no notice"; return 1; }
+    grep -qF -- "${notice}" "${VDE_ROOT_REAL}/bin/vde-init" || { print -r -- "bin/vde-init never prints: ${notice}"; return 1; }
+}
+
 check_announces_the_long_step() {
     run_init_ssh 0 0; local root="${RUN_ROOT}"
     grep -qi "rebuild" "${root}/out.txt" || { print -r -- "no mention of a rebuild in: $(<"${root}/out.txt")"; return 1; }
@@ -113,6 +130,9 @@ main() {
     scenario "The base rebuild after a key sync is visible"
     it "The build output of the rebuild is shown" check_rebuild_output_is_shown
     it "A failed rebuild warns with its exit status" check_rebuild_failure_names_its_exit
+    scenario "The Proof of Life shows the student this notice during install"
+    it "Lifecycle Step 1 (vde init) expects the notice in its output" check_pol_expects_the_notice
+    it "The notice the Proof of Life expects is the one vde init prints" check_pol_notice_is_what_init_prints
     spec_summary
     local -i rc=$?
     rm -rf "${HARNESS_TMP}"
