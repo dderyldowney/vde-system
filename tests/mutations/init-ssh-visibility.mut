@@ -1,0 +1,8 @@
+# Mutants for tests/unit/vde-init-ssh-visibility.test.zsh (#947, #879).
+# @forge (Governance Sentinel)
+IV-POL-NOTICE-DROPPED	tests/features/core-infrastructure/proof-of-life-the-contract.feature	    And the output should contain "this can rebuild the vde-base image and take several minutes"	    And the command should succeed	tests/unit/vde-init-ssh-visibility.test.zsh
+IV-INIT-NOTICE-REWORDED	bin/vde-init	(this can rebuild the vde-base image and take several minutes)...	(please wait)...	tests/unit/vde-init-ssh-visibility.test.zsh
+IV-INIT-SYNC-OUTPUT-HIDDEN	bin/vde-init	ssh-sync || sync_rc=$?	ssh-sync >/dev/null 2>&1 || sync_rc=$?	tests/unit/vde-init-ssh-visibility.test.zsh
+IV-INIT-FAILURE-IGNORED	bin/vde-init	if (( sync_rc != 0 )) ; then	if (( sync_rc != 0 && 0 )) ; then	tests/unit/vde-init-ssh-visibility.test.zsh
+IV-SSH-REBUILD-OUTPUT-HIDDEN	lib/vde-ssh	rebuild base || rebuild_rc=$?	rebuild base 2>/dev/null || rebuild_rc=$?	tests/unit/vde-init-ssh-visibility.test.zsh
+IV-SSH-REBUILD-STATUS-DROPPED	lib/vde-ssh	(exit ${rebuild_rc})	(failed)	tests/unit/vde-init-ssh-visibility.test.zsh
