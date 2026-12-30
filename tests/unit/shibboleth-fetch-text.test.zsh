@@ -42,8 +42,10 @@ FAKE_GIT
 # fetch_and_keep_the_text: runs the library's fetch with the failing git and keeps the text it kept.
 fetch_and_keep_the_text() {
     git init -q "${WORK}/repo"
-    ( PATH="${WORK}/bin:${PATH}" _vde_shib_net_fetch "${WORK}/repo" origin +develop:refs/remotes/origin/develop
-      print -r -- "${VDE_SHIB_FETCH_ERROR}" > "${WORK}/kept" )
+    (
+        PATH="${WORK}/bin:${PATH}" _vde_shib_net_fetch "${WORK}/repo" origin +develop:refs/remotes/origin/develop
+        print -r -- "${VDE_SHIB_FETCH_ERROR}" > "${WORK}/kept"
+    )
     KEPT_TEXT="$(<"${WORK}/kept")"
 }
 
