@@ -125,7 +125,7 @@ done
 # (file|phrase) pairs that must be PRESENT:
 typeset -a NEW_REST=(
     "AGENTS.md|Main Agent edits one file per step"
-    "AGENTS.md|Phase-End Re-Audit (Rule B)"
+    "AGENTS.md|Phase-End Re-Audit (Procedure B)"
     "AGENTS.md|Using a local tool is never a violation"
     "AGENTS.md|Git, GitHub (\`gh\`) and Docker commands are run through their own command lines"
     "AGENTS.md|The Main Agent maps dependencies and security posture itself"
