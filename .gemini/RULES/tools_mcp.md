@@ -1,12 +1,11 @@
 # TOOLS & AGENTS REFERENCE
 <!-- @forge (Governance Sentinel) -->
-- Tool choice: Use MCP services (sequential-thinking, github, context7, fetch) where they supply facts or a capability that local tools lack; a local tool used directly is never a violation | Explore Agent: Codebase exploration | Reviewer (`.gemini/SKILLS/reviewer.md`): review, fake test patterns included | code-reviewer: Security and logic audits
+- Tool choice: Use MCP services (sequential-thinking, github, context7, fetch) where they supply facts or a capability that local tools lack; a local tool used directly is never a violation | Explore Agent: Codebase exploration | Reviewer (`.gemini/SKILLS/reviewer.md`): review, fake test patterns included
 ## Sub-Agents (Task Tool)
 | Agent | Purpose | Phase |
 |-------|---------|-------|
 | Explore | Codebase exploration, finding files, understanding architecture | Before Phase 1 |
 | Plan | Designing implementation strategies | Phase 1 |
-| code-reviewer | Review for bugs, security, style | Phase 4 |
 | general-purpose | Multi-step tasks, complex research, cross-file search | Any |
 ## MCP Services (use where they supply facts or a capability that local tools lack)
 | MCP Service | Purpose | When to Use |
