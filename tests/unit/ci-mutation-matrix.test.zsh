@@ -15,13 +15,14 @@ source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
 # line and conflicted with every other. Now a first job lists the files and the mutation job runs one leg per name.
 
 typeset -g ROOT="${VDE_ROOT_DIR:-${_VDE_SELF:A:h:h:h}}"
-typeset -g PLANNER="${ROOT}/.github/scripts/mutation-catalogues.py"
+typeset -g PLANNER="${ROOT}/bin/vde-mutation-catalogues.zsh"
 typeset -g WORKFLOW="${ROOT}/.github/workflows/vde-ci.yml"
 typeset -g WORK=""
 
 # write_catalogue_folder NAME...: a folder with one empty catalogue file per name, and a file that is not a catalogue.
 write_catalogue_folder() {
     local name
+    rm -rf "${WORK}/folder"
     mkdir -p "${WORK}/folder"
     for name in "$@"; do : > "${WORK}/folder/${name}.mut"; done
     : > "${WORK}/folder/notes.txt"
@@ -30,6 +31,16 @@ write_catalogue_folder() {
 # job_text JOB: the lines of one job of the workflow, from its name line to the line before the next job.
 job_text() {
     awk -v job="  $1:" '$0 == job { on = 1; print; next } on && /^  [a-z][a-z0-9-]*:[[:space:]]*$/ { exit } on { print }' "${WORKFLOW}"
+}
+
+# step_text JOB STEP: the lines of one step of a job, from its "- name:" line to the line before the next step.
+step_text() {
+    job_text "$1" | awk -v step="      - name: $2" '$0 == step { on = 1; print; next } on && /^      - name:/ { exit } on { print }'
+}
+
+# line_after JOB HEADING: the line right under HEADING (an exact line of the job), which is the value the heading holds.
+line_after() {
+    job_text "$1" | awk -v heading="$2" '$0 == heading { getline; print; exit }'
 }
 
 # says_exactly EXPECTED COMMAND...: the command prints exactly EXPECTED.
@@ -48,32 +59,70 @@ fails_saying() {
     [[ "${actual}" == *"${fragment}"* ]] || { print -r -- "it printed: ${actual}"; return 1; }
 }
 
+# plan_in_locale LOCALE FOLDER: runs the planner under that locale.
+plan_in_locale() {
+    LC_ALL="$1" zsh "${PLANNER}" "$2"
+}
+
 # the_output_file_gets_the_line EXPECTED: with GITHUB_OUTPUT set, the planner appends the line to that file and prints nothing.
 the_output_file_gets_the_line() {
     local expected="$1" printed
     : > "${WORK}/github-output"
-    printed="$(GITHUB_OUTPUT="${WORK}/github-output" python3 -I "${PLANNER}" "${WORK}/folder")" || return 1
+    printed="$(GITHUB_OUTPUT="${WORK}/github-output" zsh "${PLANNER}" "${WORK}/folder")" || return 1
     [[ -z "${printed}" ]] || { print -r -- "it printed: ${printed}"; return 1; }
     [[ "$(<"${WORK}/github-output")" == "${expected}" ]] || { print -r -- "the file holds: $(<"${WORK}/github-output")"; return 1; }
 }
 
-# the_real_catalogues_are_all_listed: the planner, run on this repository, names every file in tests/mutations/.
+# the_real_catalogues_are_all_listed: the planner, run on this repository, names every file in tests/mutations/. The line is
+# read as JSON (python3 -I), never cut at commas.
 the_real_catalogues_are_all_listed() {
-    local -a files=( "${ROOT}"/tests/mutations/*.mut(N:t:r) ) listed
+    local -a files=( "${ROOT}"/tests/mutations/*.mut(N:t:r) )
     local line
-    line="$(cd "${ROOT}" && python3 -I "${PLANNER}")" || return 1
-    listed=( ${(s:,:)${${${line#catalogues=\[}%\]}//\"/}} )
+    line="$(cd "${ROOT}" && zsh "${PLANNER}")" || return 1
     (( ${#files} > 0 )) || { print -r -- "no catalogue files found"; return 1; }
-    [[ "${(j:,:)${(o)files}}" == "${(j:,:)${(o)listed}}" ]] || { print -r -- "files: ${files}; listed: ${listed}"; return 1; }
+    print -r -- "${line}" | python3 -I -c '
+import json, sys
+line = sys.stdin.read().strip()
+assert line.startswith("catalogues="), line
+listed = json.loads(line[len("catalogues="):])
+files = sys.argv[1:]
+if sorted(files) != listed:
+    sys.exit("files: %r; listed: %r" % (sorted(files), listed))
+' "${files[@]}"
+}
+
+# a_folder_of_this_many_catalogues N: a folder with N catalogue files, for the planner to refuse or accept.
+a_folder_of_this_many_catalogues() {
+    local -i count=$1 i
+    rm -rf "${WORK}/many"
+    mkdir -p "${WORK}/many"
+    for (( i = 1; i <= count; i++ )); do : > "${WORK}/many/c${i}.mut"; done
 }
 
 the_workflow_has_no_hand_written_list() {
     ! grep -q -E '^[[:space:]]*catalogue: \[' "${WORKFLOW}" || { print -r -- "the workflow still names the catalogues by hand"; return 1; }
 }
 
-job_says() {
-    local job="$1" fragment="$2"
-    [[ "$(job_text "${job}")" == *"${fragment}"* ]] || { print -r -- "job ${job} lacks: ${fragment}"; return 1; }
+# the_job_has_this_line LINE JOB: one exact line of the job (its own settings, not a step's).
+the_job_has_this_line() {
+    job_text "$2" | grep -q -x -F "$1" || { print -r -- "job $2 lacks the line: $1"; return 1; }
+}
+
+# succeeds COMMAND...: the command exits with success.
+succeeds() {
+    local printed
+    printed="$("$@" 2>&1)" || { print -r -- "it failed: ${printed}"; return 1; }
+}
+
+# the_step_runs COMMAND_LINE JOB STEP: the step's own run line is COMMAND_LINE.
+the_step_runs() {
+    local expected="$1"
+    step_text "$2" "$3" | grep -q -x -F "        run: ${expected}" || { print -r -- "step $3 of job $2 does not run: ${expected}"; return 1; }
+}
+
+# the_step_has_this_line LINE JOB STEP: one exact line of the step.
+the_step_has_this_line() {
+    step_text "$2" "$3" | grep -q -x -F "$1" || { print -r -- "step $3 of job $2 lacks the line: $1"; return 1; }
 }
 
 main() {
@@ -87,28 +136,40 @@ main() {
 
     scenario "The planner lists the catalogue files"
     write_catalogue_folder gamma alpha beta
-    it "it names each catalogue file, sorted, as a JSON list" says_exactly 'catalogues=["alpha","beta","gamma"]' python3 -I "${PLANNER}" "${WORK}/folder"
+    it "it names each catalogue file, sorted, as a JSON list" says_exactly 'catalogues=["alpha","beta","gamma"]' zsh "${PLANNER}" "${WORK}/folder"
     it "it writes the line to the workflow's output file when there is one" the_output_file_gets_the_line 'catalogues=["alpha","beta","gamma"]'
-    it "a file that is not a catalogue is left out" says_exactly 'catalogues=["alpha","beta","gamma"]' python3 -I "${PLANNER}" "${WORK}/folder"
+    it "a file that is not a catalogue is left out" says_exactly 'catalogues=["alpha","beta","gamma"]' zsh "${PLANNER}" "${WORK}/folder"
     it "run on this repository, it names every catalogue in tests/mutations" the_real_catalogues_are_all_listed
+    write_catalogue_folder alpha Beta a-b
+    it "the order is by byte under the C locale" says_exactly 'catalogues=["Beta","a-b","alpha"]' plan_in_locale C "${WORK}/folder"
+    it "the order is the same under a language locale" says_exactly 'catalogues=["Beta","a-b","alpha"]' plan_in_locale en_US.UTF-8 "${WORK}/folder"
 
-    scenario "The planner refuses to plan nothing"
+    scenario "The planner refuses to plan what cannot run"
     mkdir -p "${WORK}/empty"
-    it "a folder with no catalogue fails and says so" fails_saying "no catalogue" python3 -I "${PLANNER}" "${WORK}/empty"
-    it "a folder that does not exist fails and says so" fails_saying "no catalogue" python3 -I "${PLANNER}" "${WORK}/nowhere"
+    it "a folder with no catalogue fails and says so" fails_saying "no catalogue" zsh "${PLANNER}" "${WORK}/empty"
+    it "a folder that does not exist fails and says so" fails_saying "no catalogue" zsh "${PLANNER}" "${WORK}/nowhere"
+    a_folder_of_this_many_catalogues 256
+    it "256 catalogues are planned" succeeds zsh "${PLANNER}" "${WORK}/many"
+    a_folder_of_this_many_catalogues 257
+    it "257 catalogues are refused: a matrix may have 256 legs" fails_saying "more than the 256 legs" zsh "${PLANNER}" "${WORK}/many"
+    write_catalogue_folder alpha 'bad"name'
+    it "a name with a character outside letters, digits, dot, underscore and hyphen is refused" fails_saying "not allowed" zsh "${PLANNER}" "${WORK}/folder"
+    write_catalogue_folder alpha 'caf\u00e9'
+    it "a name with a non-ASCII letter is refused, under a language locale too" fails_saying "not allowed" plan_in_locale en_US.UTF-8 "${WORK}/folder"
 
     scenario "The workflow runs a leg for each name the planner gives"
     it "the workflow no longer names the catalogues by hand" the_workflow_has_no_hand_written_list
-    it "a job of its own runs the planner" job_says mutation-plan ".github/scripts/mutation-catalogues.py"
-    it "that job hands the list on as an output" job_says mutation-plan "catalogues: \${{ steps.list.outputs.catalogues }}"
-    it "the mutation job waits for the planner" job_says mutation-checks "needs: mutation-plan"
-    it "the mutation job's matrix is the planner's list" job_says mutation-checks "catalogue: \${{ fromJSON(needs.mutation-plan.outputs.catalogues) }}"
-    it "one failed leg does not stop the others" job_says mutation-checks "fail-fast: false"
+    it "the plan job's listing step runs the planner" the_step_runs "zsh bin/vde-mutation-catalogues.zsh" mutation-plan "List the catalogue files"
+    it "that step has the id the job's output reads" the_step_has_this_line "        id: list" mutation-plan "List the catalogue files"
+    it "the plan job's output is the listing step's output" says_exactly '      catalogues: ${{ steps.list.outputs.catalogues }}' line_after mutation-plan "    outputs:"
+    it "the mutation job waits for the planner" the_job_has_this_line "    needs: mutation-plan" mutation-checks
+    it "the mutation job's matrix is the planner's list" says_exactly '        catalogue: ${{ fromJSON(needs.mutation-plan.outputs.catalogues) }}' line_after mutation-checks "      matrix:"
+    it "one failed leg does not stop the others" says_exactly '      fail-fast: false' line_after mutation-checks "    strategy:"
 
     scenario "A planner that fails cannot leave the CI summary green"
-    it "the summary waits for the planner" job_says summary "mutation-plan"
-    it "the summary reads the planner's result" job_says summary "PLAN_RESULT: \${{ needs.mutation-plan.result }}"
-    it "a planner that did not succeed fails the summary" job_says summary '"$PLAN_RESULT" != "success"'
+    it "the summary waits for the planner" the_job_has_this_line "    needs: [lint, sovereign-tests, mutation-plan, mutation-checks, image-build]" summary
+    it "the summary reads the planner's result" the_step_has_this_line '          PLAN_RESULT: ${{ needs.mutation-plan.result }}' summary "Display CI Summary"
+    it "a planner that did not succeed fails the summary" the_step_has_this_line '             [[ "$PLAN_RESULT" != "success" ]] || \' summary "Display CI Summary"
 
     spec_summary
 }

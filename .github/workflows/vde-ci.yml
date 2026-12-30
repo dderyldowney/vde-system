@@ -359,7 +359,7 @@ jobs:
   mutation-plan:
     name: Mutation catalogues (plan)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
@@ -368,13 +368,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # python3 is not a shell (Mandate C): this job only lists files, so zsh is not installed for it.
-      - name: List the catalogue files
-        id: list
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
+      - name: Install dependencies
         shell: python3 {0}
+        timeout-minutes: 10
         run: |
           import subprocess, sys
-          sys.exit(subprocess.run(["python3", ".github/scripts/mutation-catalogues.py"]).returncode)
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh"]).returncode)
+
+      - name: List the catalogue files
+        id: list
+        shell: zsh {0}
+        run: zsh bin/vde-mutation-catalogues.zsh
 
   mutation-checks:
     name: Mutation checks

@@ -1,9 +1,14 @@
 # Mutants for the generated mutation matrix (#983): the planner script and the workflow wiring, judged by tests/unit/ci-mutation-matrix.test.zsh.
 # @forge (Governance Sentinel)
-CMM-PLANNER-READS-THE-WRONG-FILES	.github/scripts/mutation-catalogues.py	.glob("*.mut")	.glob("*.mutt")	tests/unit/ci-mutation-matrix.test.zsh
-CMM-PLANNER-LISTS-IN-REVERSE	.github/scripts/mutation-catalogues.py	return sorted(path.stem for path in Path(folder).glob("*.mut") if path.is_file())	return sorted((path.stem for path in Path(folder).glob("*.mut") if path.is_file()), reverse=True)	tests/unit/ci-mutation-matrix.test.zsh
-CMM-EMPTY-PLAN-ACCEPTED	.github/scripts/mutation-catalogues.py	    if not names:	    if False:	tests/unit/ci-mutation-matrix.test.zsh
-CMM-OUTPUT-FILE-IGNORED	.github/scripts/mutation-catalogues.py	    if output_file:	    if False:	tests/unit/ci-mutation-matrix.test.zsh
+CMM-PLANNER-READS-THE-WRONG-FILES	bin/vde-mutation-catalogues.zsh	"${folder}"/*.mut(N.)	"${folder}"/*.mutt(N.)	tests/unit/ci-mutation-matrix.test.zsh
+CMM-PLANNER-ORDER-FOLLOWS-THE-LOCALE	bin/vde-mutation-catalogues.zsh	    local LC_ALL=C	    local LC_ALL=	tests/unit/ci-mutation-matrix.test.zsh
+CMM-PLANNER-IGNORES-CASE-IN-ORDER	bin/vde-mutation-catalogues.zsh	CATALOGUE_NAMES=( ${(o)files:t:r} )	CATALOGUE_NAMES=( ${(oi)files:t:r} )	tests/unit/ci-mutation-matrix.test.zsh
+CMM-EMPTY-PLAN-ACCEPTED	bin/vde-mutation-catalogues.zsh	    if (( ${#CATALOGUE_NAMES} == 0 )); then	    if false; then	tests/unit/ci-mutation-matrix.test.zsh
+CMM-MORE-THAN-256-ACCEPTED	bin/vde-mutation-catalogues.zsh	    if (( ${#CATALOGUE_NAMES} > MATRIX_LEG_LIMIT )); then	    if false; then	tests/unit/ci-mutation-matrix.test.zsh
+CMM-ODD-NAME-ACCEPTED	bin/vde-mutation-catalogues.zsh	        if [[ "${name}" == *[^A-Za-z0-9._-]* ]]; then	        if false; then	tests/unit/ci-mutation-matrix.test.zsh
+CMM-OUTPUT-FILE-IGNORED	bin/vde-mutation-catalogues.zsh	    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then	    if false; then	tests/unit/ci-mutation-matrix.test.zsh
+CMM-PLANNER-NOT-RUN	.github/workflows/vde-ci.yml	        run: zsh bin/vde-mutation-catalogues.zsh	        run: echo skipped	tests/unit/ci-mutation-matrix.test.zsh
+CMM-PLAN-OUTPUT-DROPPED	.github/workflows/vde-ci.yml	      catalogues: ${{ steps.list.outputs.catalogues }}	      catalogues: []	tests/unit/ci-mutation-matrix.test.zsh
 CMM-MATRIX-NOT-FROM-THE-PLAN	.github/workflows/vde-ci.yml	catalogue: ${{ fromJSON(needs.mutation-plan.outputs.catalogues) }}	catalogue: [pr-reviewers]	tests/unit/ci-mutation-matrix.test.zsh
 CMM-MUTATION-JOB-DOES-NOT-WAIT-FOR-THE-PLAN	.github/workflows/vde-ci.yml	    needs: mutation-plan	    needs: lint	tests/unit/ci-mutation-matrix.test.zsh
 CMM-SUMMARY-IGNORES-THE-PLAN	.github/workflows/vde-ci.yml	[[ "$PLAN_RESULT" != "success" ]] || \	[[ "$PLAN_RESULT" == "never" ]] || \	tests/unit/ci-mutation-matrix.test.zsh
