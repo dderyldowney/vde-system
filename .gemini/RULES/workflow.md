@@ -17,9 +17,9 @@ Entry: Plan approved | Action: Switch to Code Mode. Implement strictly in sequen
 ## Phase 3: Audit
 Entry: Code changes complete (Phase 2) | Action: Run `/vde-enforce` on all changes | Loop: If it fails, fix and re-run until PASS | Constraint: No git actions allowed during this phase | Exit Gate: `/vde-enforce` returns PASS (zero violations) | Violation Protocol: Git actions during audit → STOP immediately
 ## Phase 4: Code Review
-Entry: `/vde-enforce` PASS (Phase 3) | Action: Run `code-reviewer` agent on unstaged changes (use `/vde-review` for full VDE-aware review) | Exit Gate: Requires BOTH `code-reviewer` approval and user approval | Violation Protocol: Proceeding without both approvals → STOP immediately
+Entry: `/vde-enforce` PASS (Phase 3) | Action: Run the reviewer on unstaged changes (`/vde-review` for the full VDE-aware review, or the `/code-review` skill) | Exit Gate: Requires BOTH reviewer approval and user approval | Violation Protocol: Proceeding without both approvals → STOP immediately
 ## Phase 5: Git Hygiene
-Entry: Code-reviewer approval AND user approval (Phase 4) | Action: Verify tests, verify `/vde-enforce` PASS, verify reviewer | Commit: Use `/vde-commit` for a verified commit | **Push: DO NOT push to origin unless User explicitly authorizes** | Exit Gate: Changes committed to repository | Violation Protocol: Skipping verification steps → STOP immediately
+Entry: Reviewer approval AND user approval (Phase 4) | Action: Verify tests, verify `/vde-enforce` PASS, verify reviewer | Commit: Use `/vde-commit` for a verified commit | **Push: DO NOT push to origin unless User explicitly authorizes** | Exit Gate: Changes committed to repository | Violation Protocol: Skipping verification steps → STOP immediately
 Project: the item stays in the owner's private Project through the PR (Waiting on = You at the approval halt, Done at the merge; if an update fails, retry it before any other work); only the main agent records it (`.gemini/RULES/project-isolation.md`).
 
 ## Branch workspace (binding)
