@@ -315,7 +315,7 @@ else
 
     # Shrink-only growth check: baseline entries absent from the base ref are errors.
     shib_base="${VDE_SHIB_BASE_REF:-origin/${VDE_ANVIL_BRANCH:-develop}}"
-    # Best-effort, at most one fetch (never truncates history); a failed fetch is judged below.
+    # Best-effort fetch, retried once (never truncates history); a failed fetch is judged below.
     vde_shib_ensure_base_ref "${VDE_ROOT_DIR}" "${shib_base}" || true
     shib_grow_rc=0
     shib_growth="$(vde_shib_baseline_growth "${VDE_ROOT_DIR}" "${shib_base}")" || shib_grow_rc=$?
@@ -341,7 +341,7 @@ else
             ;;
         *)
             # Fail closed: rc 3 (base ref unresolvable) or anything unexpected.
-            shib_error "Shibboleth baseline growth could not be checked: base ref '${shib_base}' is unavailable (fetch it, or set VDE_SHIB_BASE_REF)."
+            shib_error "Shibboleth baseline growth could not be checked: base ref '${shib_base}' is unavailable (fetch it, or set VDE_SHIB_BASE_REF).${VDE_SHIB_FETCH_ERROR:+ Fetch error: ${VDE_SHIB_FETCH_ERROR//$'\n'/ }}"
             errors=$((errors + 1))
             ;;
     esac

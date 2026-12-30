@@ -158,7 +158,7 @@ vde_shib_has_literal() {
 }
 
 # _vde_shib_net_fetch ROOT FETCH_ARGS... -> `git fetch -q FETCH_ARGS` made non-interactive and bounded, with
-# git's own exit status, silent. The ONE place the library touches the network. GIT_TERMINAL_PROMPT=0 does
+# git's own exit status; git's error text is left in VDE_SHIB_FETCH_ERROR. The ONE place the library touches the network. GIT_TERMINAL_PROMPT=0 does
 # not stop ssh from prompting on the terminal (host key, passphrase) and ssh has no time limit, so unless the
 # user set an ssh command (theirs wins: GIT_SSH_COMMAND, GIT_SSH or core.sshCommand) ssh is made
 # non-interactive with connect and keep-alive limits; the http low-speed options abort a stalled transfer
@@ -170,10 +170,15 @@ _vde_shib_net_fetch() {
     if [[ -z "${GIT_SSH_COMMAND:-}" && -z "${GIT_SSH:-}" && -z "$(git -C "${root}" config --get core.sshCommand 2>/dev/null)" ]]; then
         envv+=("GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3")
     fi
-    env "${envv[@]}" git -C "${root}" "${opts[@]}" fetch -q "$@" 2>/dev/null
+    local out rc=0
+    out="$(env "${envv[@]}" git -C "${root}" "${opts[@]}" fetch -q "$@" 2>&1)" || rc=$?
+    # The last failure's text, for the caller to report; a success clears it.
+    VDE_SHIB_FETCH_ERROR=''
+    [[ ${rc} -ne 0 ]] && VDE_SHIB_FETCH_ERROR="${out}"
+    return ${rc}
 }
 
-# _vde_shib_fetch_base ROOT REF -> one best-effort fetch of REF (origin/<branch>) into refs/remotes/REF.
+# _vde_shib_fetch_base ROOT REF -> a best-effort fetch of REF (origin/<branch>) into refs/remotes/REF, retried once.
 # A shallow clone is fetched with --depth=1 so it stays shallow; a FULL clone is fetched without --depth,
 # because a depth fetch would truncate its history. Failure is silent: the caller judges whether REF
 # resolves afterwards. The leading + lets a refresh move the ref even when the branch was rewritten.
@@ -183,7 +188,12 @@ _vde_shib_fetch_base() {
     br="${ref#origin/}"
     shallow="$(git -C "${root}" rev-parse --is-shallow-repository 2>/dev/null)"
     [[ "${shallow}" == true ]] && depth=(--depth=1)
-    _vde_shib_net_fetch "${root}" "${depth[@]}" origin "+${br}:refs/remotes/${ref}" || true
+    # One retry after a short pause: a dropped connection on a CI runner is transient, and a single failure
+    # failed the whole audit. The error text of the last attempt stays in VDE_SHIB_FETCH_ERROR.
+    if ! _vde_shib_net_fetch "${root}" "${depth[@]}" origin "+${br}:refs/remotes/${ref}"; then
+        zmodload zsh/zselect 2>/dev/null && zselect -t 100
+        _vde_shib_net_fetch "${root}" "${depth[@]}" origin "+${br}:refs/remotes/${ref}" || true
+    fi
     return 0
 }
 
@@ -211,8 +221,8 @@ _vde_shib_deepen() {
 }
 
 # vde_shib_ensure_base_ref ROOT REF
-# Makes REF (e.g. origin/develop) resolvable to a commit, with at most one best-effort fetch of
-# origin. rc 0 when REF resolves (already, or after the fetch), 3 when it still does not.
+# Makes REF (e.g. origin/develop) resolvable to a commit, with a best-effort fetch of
+# origin (retried once). rc 0 when REF resolves (already, or after the fetch), 3 when it still does not.
 # A REF that already resolves may be STALE (develop moved on since the last fetch), and a stale base
 # hides growth the real base would report. Refreshing costs a network round trip, so only the push
 # gate pays it: set VDE_SHIB_REFRESH_BASE=1 (githooks/proof-of-life-hook.zsh does) and an already

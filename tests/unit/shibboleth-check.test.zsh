@@ -1831,6 +1831,61 @@ test_case72_the_real_tree_sweep_is_clean() {
     expect_eq "case72 sweep output" "${SWEEP_OUT}" ""
 }
 
+mk_origin_clone() {  # mk_origin_clone NAME -> prints a depth-1 clone of a fresh origin whose origin/develop ref was removed (what CI checks out)
+    local o="${TMP_ROOT}/$1-origin.git" w c="${TMP_ROOT}/$1-clone"
+    w="$(new_repo "$1-work")"
+    git init -q --bare "${o}"
+    git --git-dir="${o}" symbolic-ref HEAD refs/heads/develop
+    print -r -- a > "${w}/README"
+    git -C "${w}" add -A
+    git -C "${w}" -c user.email=t@t -c user.name=t commit -qm one
+    git -C "${w}" branch -M develop
+    git -C "${w}" remote add origin "file://${o}"
+    git -C "${w}" push -q origin develop
+    git clone -q --depth 1 "file://${o}" "${c}"
+    git -C "${c}" update-ref -d refs/remotes/origin/develop
+    print -r -- "${c}"
+}
+
+test_case73_a_transient_fetch_failure_is_retried_once() {
+    test_start "73: a base fetch that fails once and then works still gives the base ref (a transient network failure is not an audit failure)"
+    local c real shim cnt rc tries
+    c="$(mk_origin_clone c73)"
+    real="$(command -v git)"
+    shim="${TMP_ROOT}/shim73"
+    cnt="${TMP_ROOT}/cnt73"
+    mkdir -p "${shim}"
+    : > "${cnt}"
+    # A git whose first FETCH fails the way a dropped connection does; every later call is the real git.
+    printf '#!/usr/bin/env zsh\ntypeset _ZSH_PURE=${(%%):-%%x}\nif [[ " $* " == *" fetch "* ]]; then\n    print -r -- x >> %s\n    if [[ "$(wc -l < %s)" -le 1 ]]; then print -u2 "fatal: unable to access: simulated transient failure"; exit 128; fi\nfi\nexec %s "$@"\n' "${cnt}" "${cnt}" "${real}" > "${shim}/git"
+    chmod +x "${shim}/git"
+    ( PATH="${shim}:${PATH}" vde_shib_ensure_base_ref "${c}" origin/develop ); rc=$?
+    tries="$(wc -l < "${cnt}")"
+    expect_eq "case73 the base ref resolves after one failed fetch" "${rc}" 0
+    expect_eq "case73 the fetch ran twice (one failure, one retry)" "${tries// /}" 2
+    git -C "${c}" rev-parse --verify -q origin/develop >/dev/null \
+        && test_pass "case73 origin/develop exists in the clone" \
+        || test_fail "case73 origin/develop exists in the clone" "the ref is still missing"
+}
+
+test_case74_a_failed_fetch_says_why() {
+    test_start "74: when the base fetch keeps failing, git's own error reaches the audit's output (not a bare 'unavailable')"
+    local c f
+    c="$(mk_origin_clone c74)"
+    git -C "${c}" remote set-url origin file:///nonexistent-c74
+    vde_shib_ensure_base_ref "${c}" origin/develop
+    expect_eq "case74 a fetch that always fails still ends rc 3" "$?" 3
+    [[ "${VDE_SHIB_FETCH_ERROR:-}" == *nonexistent-c74* ]] \
+        && test_pass "case74 the library keeps git's error text" \
+        || test_fail "case74 the library keeps git's error text" "VDE_SHIB_FETCH_ERROR=<${VDE_SHIB_FETCH_ERROR:-}>"
+    f="$(make_forge c74-forge)"
+    git -C "${f}" remote add origin file:///nonexistent-c74-forge
+    run_enforcer_in "${f}" origin/develop
+    [[ "${ENF_OUT}" == *"base ref 'origin/develop' is unavailable"* && "${ENF_OUT}" == *nonexistent-c74-forge* ]] \
+        && test_pass "case74 the real enforcer prints the fetch error beside the unavailable message" \
+        || test_fail "case74 the real enforcer prints the fetch error beside the unavailable message" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
+}
+
 main() {
     test_case1_original_gap
     test_case2_literal_line3
@@ -1902,6 +1957,8 @@ main() {
     test_case70_deepening_never_mixes_a_sha_and_a_branch_in_one_fetch
     test_case71_every_fixture_path_exists_on_disk
     test_case72_the_real_tree_sweep_is_clean
+    test_case73_a_transient_fetch_failure_is_retried_once
+    test_case74_a_failed_fetch_says_why
 
     echo ""
     echo "Results: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
