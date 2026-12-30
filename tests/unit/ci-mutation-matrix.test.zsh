@@ -59,9 +59,23 @@ fails_saying() {
     [[ "${actual}" == *"${fragment}"* ]] || { print -r -- "it printed: ${actual}"; return 1; }
 }
 
-# plan_in_locale LOCALE FOLDER: runs the planner under that locale.
+# plan_in_locale LOCALE FOLDER: runs the planner under that locale. The locale is set three ways (LC_ALL, LC_COLLATE, LANG), so a
+# planner that clears LC_ALL is still sorted by this locale: a runner whose own setting is C.UTF-8 must not hide that mistake.
 plan_in_locale() {
-    LC_ALL="$1" zsh "${PLANNER}" "$2"
+    LC_ALL="$1" LC_COLLATE="$1" LANG="$1" zsh "${PLANNER}" "$2"
+}
+
+# a_language_locale: prints en_US.utf8 when it is installed, else the first installed locale, that does not sort "Beta a-b alpha"
+# (the byte order) the way C does.
+a_language_locale() {
+    local candidate
+    for candidate in en_US.utf8 ${(f)"$(locale -a 2>/dev/null)"}; do
+        [[ "${candidate}" == (C|C.*|POSIX) ]] && continue
+        [[ "$(LC_ALL="${candidate}" zsh -c 'print -r -- ${(j: :)${(o)${(f)"$(print -l alpha Beta a-b)"}}}')" == "Beta a-b alpha" ]] && continue
+        print -r -- "${candidate}"
+        return 0
+    done
+    return 1
 }
 
 # the_output_file_gets_the_line EXPECTED: with GITHUB_OUTPUT set, the planner appends the line to that file and prints nothing.
@@ -142,7 +156,13 @@ main() {
     it "run on this repository, it names every catalogue in tests/mutations" the_real_catalogues_are_all_listed
     write_catalogue_folder alpha Beta a-b
     it "the order is by byte under the C locale" says_exactly 'catalogues=["Beta","a-b","alpha"]' plan_in_locale C "${WORK}/folder"
-    it "the order is the same under a language locale" says_exactly 'catalogues=["Beta","a-b","alpha"]' plan_in_locale en_US.UTF-8 "${WORK}/folder"
+    local language_locale
+    language_locale="$(a_language_locale)"
+    if [[ -n "${language_locale}" ]]; then
+        it "the order is the same under a language locale (${language_locale})" says_exactly 'catalogues=["Beta","a-b","alpha"]' plan_in_locale "${language_locale}" "${WORK}/folder"
+    else
+        print -r -- "[SKIP] the order under a language locale: no installed locale sorts differently from C (UNVERIFIED here)"
+    fi
 
     scenario "The planner refuses to plan what cannot run"
     mkdir -p "${WORK}/empty"
