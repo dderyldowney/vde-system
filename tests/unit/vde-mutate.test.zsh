@@ -415,17 +415,11 @@ main() {
           && "${SUM_NEEDS}" == *"${JOB_ID}"* && "${SUM_TEXT}" == *'"$MUTATION_RESULT" == "cancelled"'* ]]; then test_pass "T19b"
     else test_fail "T19b" "job '${JOB_ID:-<none>}' (must not be sovereign-tests), 30 minute limit present: $([[ "${JOB_TEXT}" == *$'\n    timeout-minutes: 30\n'* ]] && print yes || print no); summary needs: '${SUM_NEEDS}'; summary fails on a cancelled mutation job: $([[ "${SUM_TEXT}" == *'"$MUTATION_RESULT" == "cancelled"'* ]] && print yes || print no)"; fi
 
-    # The catalogues run as a matrix, one job each (the gate catalogues alone take about 20 minutes serially). A catalogue file
-    # the matrix does not name would never run, so the matrix must name every file in tests/mutations/.
-    test_start "T19c the mutation job's matrix names every catalogue in tests/mutations, and lets the others finish when one fails"
-    typeset MATRIX_LINE="$(print -r -- "${JOB_TEXT}" | grep -E '^        catalogue: \[')" CAT_FILE CAT_NAME MISSING=""
-    typeset -a MATRIX_NAMES=( ${(s:, :)${${MATRIX_LINE#*\[}%\]*}} )
-    for CAT_FILE in "${ALL_CATS[@]}"; do
-        CAT_NAME="${${CAT_FILE:t}%.mut}"
-        (( ${MATRIX_NAMES[(Ie)${CAT_NAME}]} )) || MISSING+=" ${CAT_NAME}"
-    done
-    if [[ -n "${MATRIX_LINE}" && -z "${MISSING}" && "${JOB_TEXT}" == *$'\n      fail-fast: false\n'* ]]; then test_pass "T19c"
-    else test_fail "T19c" "matrix line: '${MATRIX_LINE:-<none>}'; catalogues the matrix does not name:${MISSING:- none}; fail-fast false: $([[ "${JOB_TEXT}" == *$'\n      fail-fast: false\n'* ]] && print yes || print no)"; fi
+    # The catalogues run as a matrix, one job each (the gate catalogues alone take about 20 minutes serially). The list is not
+    # written by hand: the mutation-plan job reads tests/mutations/*.mut, so every file runs (issue #983; tests/unit/ci-mutation-matrix.test.zsh).
+    test_start "T19c the mutation job's matrix is the plan job's list, and lets the others finish when one fails"
+    if [[ "${JOB_TEXT}" == *'catalogue: ${{ fromJSON(needs.mutation-plan.outputs.catalogues) }}'* && "${JOB_TEXT}" == *$'\n      fail-fast: false\n'* ]]; then test_pass "T19c"
+    else test_fail "T19c" "the matrix does not read the plan job's list (needs.mutation-plan.outputs.catalogues), or fail-fast false is missing"; fi
 
     # Documentation (offline, always runs): the rule, the catalogue format and how to read a result must exist where an agent
     # looks: the Testing Policy (single source of truth), the rules file every agent reads, and the scripts reference.

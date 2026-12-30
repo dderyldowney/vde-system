@@ -1,0 +1,9 @@
+# Mutants for the generated mutation matrix (#983): the planner script and the workflow wiring, judged by tests/unit/ci-mutation-matrix.test.zsh.
+# @forge (Governance Sentinel)
+CMM-PLANNER-READS-THE-WRONG-FILES	.github/scripts/mutation-catalogues.py	.glob("*.mut")	.glob("*.mutt")	tests/unit/ci-mutation-matrix.test.zsh
+CMM-PLANNER-LISTS-IN-REVERSE	.github/scripts/mutation-catalogues.py	return sorted(path.stem for path in Path(folder).glob("*.mut") if path.is_file())	return sorted((path.stem for path in Path(folder).glob("*.mut") if path.is_file()), reverse=True)	tests/unit/ci-mutation-matrix.test.zsh
+CMM-EMPTY-PLAN-ACCEPTED	.github/scripts/mutation-catalogues.py	    if not names:	    if False:	tests/unit/ci-mutation-matrix.test.zsh
+CMM-OUTPUT-FILE-IGNORED	.github/scripts/mutation-catalogues.py	    if output_file:	    if False:	tests/unit/ci-mutation-matrix.test.zsh
+CMM-MATRIX-NOT-FROM-THE-PLAN	.github/workflows/vde-ci.yml	catalogue: ${{ fromJSON(needs.mutation-plan.outputs.catalogues) }}	catalogue: [pr-reviewers]	tests/unit/ci-mutation-matrix.test.zsh
+CMM-MUTATION-JOB-DOES-NOT-WAIT-FOR-THE-PLAN	.github/workflows/vde-ci.yml	    needs: mutation-plan	    needs: lint	tests/unit/ci-mutation-matrix.test.zsh
+CMM-SUMMARY-IGNORES-THE-PLAN	.github/workflows/vde-ci.yml	[[ "$PLAN_RESULT" != "success" ]] || \	[[ "$PLAN_RESULT" == "never" ]] || \	tests/unit/ci-mutation-matrix.test.zsh
