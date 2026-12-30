@@ -102,7 +102,7 @@ beyond-sampling reasoning.**
 system that evaluates its own reasoning *while* reasoning, not just at output. The agent must be
 able to detect when its own reasoning is failing.
 
-**VDE implements:** Rule 14 (The Trial of the Gauntlet), THE CODE-REVIEW MANDATE, and the Proof
+**VDE implements:** The Trial of the Gauntlet (TDD), THE CODE-REVIEW MANDATE, and the Proof
 of Life ritual. The agent is required to run verification procedures against its own work before
 committing. The Sovereign Audit (`vde-enforce-uap.zsh`), Spine Check, and Proof of Life together
 constitute a structured metacognitive loop — the agent audits itself before any output is
