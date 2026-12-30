@@ -1,0 +1,8 @@
+# Mutants for tests/unit/vde-repeat-suite.test.zsh (#967).
+# @forge (Governance Sentinel)
+RS-FAILED-RUN-NOT-COUNTED	bin/vde-repeat-suite.zsh	failed_runs+=1	failed_runs+=0	tests/unit/vde-repeat-suite.test.zsh
+RS-EXIT-STATUS-ALWAYS-ZERO	bin/vde-repeat-suite.zsh	(( failed_runs == 0 ))	true	tests/unit/vde-repeat-suite.test.zsh
+RS-DEADLINE-IGNORED	bin/vde-repeat-suite.zsh	timeout -k 10 "${DEADLINE_SECONDS}" zsh	zsh	tests/unit/vde-repeat-suite.test.zsh
+RS-SCRATCH-LEFT-BEHIND	bin/vde-repeat-suite.zsh	trap 'rm -rf -- "${SCRATCH_DIR}"' EXIT	:	tests/unit/vde-repeat-suite.test.zsh
+RS-ZERO-RUNS-ACCEPTED	bin/vde-repeat-suite.zsh	'^[1-9][0-9]*$'	'^[0-9]+$'	tests/unit/vde-repeat-suite.test.zsh
+RS-OUTPUT-END-DROPPED	bin/vde-repeat-suite.zsh	grep -a -v '^$' | tail -n 2	grep -a -v '^$' | tail -n 0	tests/unit/vde-repeat-suite.test.zsh
