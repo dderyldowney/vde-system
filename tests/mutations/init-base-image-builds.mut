@@ -1,0 +1,9 @@
+# Mutants for tests/unit/vde-init-base-image-builds.test.zsh (#973, #974).
+# @forge (Governance Sentinel)
+IBB-EXISTING-IMAGE-REBUILT	bin/vde-init	if docker image inspect vde-base:latest >/dev/null 2>&1; then	if false; then	tests/unit/vde-init-base-image-builds.test.zsh
+IBB-BUILD-NOT-ANNOUNCED	bin/vde-init	echo "  The image does not exist yet; building it can take several minutes..."	echo "  The image does not exist yet..."	tests/unit/vde-init-base-image-builds.test.zsh
+IBB-KEY-SYNC-REBUILDS	lib/vde-ssh	touch "${VDE_SSH_KEYS_DIR}/.keep"	touch "${VDE_SSH_KEYS_DIR}/.keep"; "${VDE_ROOT_DIR}/bin/vde" rebuild base	tests/unit/vde-init-base-image-builds.test.zsh
+IBB-KEY-NOT-WRITTEN-TO-ENV	lib/vde-ssh	echo "VDE_AUTHORIZED_KEY=\"${pub_key}\"" >> "${env_file}"	: key not written	tests/unit/vde-init-base-image-builds.test.zsh
+IBB-OLD-KEY-KEPT-IN-ENV	lib/vde-ssh	sed -i '/^VDE_AUTHORIZED_KEY=/d' "${env_file}"	: old key kept	tests/unit/vde-init-base-image-builds.test.zsh
+IBB-KEY-NOT-COPIED-TO-CONTEXT	lib/vde-ssh	cp "${VDE_SSH_IDENTITY_PUB}" "${dest_path}"	: not copied	tests/unit/vde-init-base-image-builds.test.zsh
+IBB-OLD-KEY-NOT-REMOVED-ON-REGENERATE	lib/vde-ssh	rm -f "${VDE_SSH_IDENTITY}" "${VDE_SSH_IDENTITY_PUB}"	: old key kept	tests/unit/vde-init-base-image-builds.test.zsh

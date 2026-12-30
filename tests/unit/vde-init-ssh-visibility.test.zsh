@@ -57,46 +57,46 @@ run_key_sync() {
     print -r -- "ssh-ed25519 AAAA test" > "${root}/key.pub"
     {
         print -r -- '#!/usr/bin/env zsh'
-        print -r -- 'print -r -- "STUB-BUILD-STEP" >&2'
-        print -r -- "exit $1"
+        print -r -- "print -r -- \"\$*\" >> \"${root}/vde-calls\""
     } > "${root}/bin/vde"
     chmod +x "${root}/bin/vde"
     local VDE_ROOT_DIR="${root}" VDE_SSH_KEYS_DIR="${root}/keys" VDE_SSH_IDENTITY_PUB="${root}/key.pub"
-    local VDE_IN_REBUILD="" VDE_TEST_MODE=""
+    local VDE_TEST_MODE=""
     sync_ssh_keys_to_vde >"${root}/out.txt" 2>"${root}/err.txt"
     print -r -- $? >"${root}/rc.txt"
     RUN_ROOT="${root}"
 }
 
-check_rebuild_output_is_shown() {
-    run_key_sync 0; local root="${RUN_ROOT}"
-    grep -q "STUB-BUILD-STEP" "${root}/err.txt" "${root}/out.txt" || { print -r -- "build output was discarded; err: $(<"${root}/err.txt")"; return 1; }
+check_key_sync_copies_the_key() {
+    run_key_sync; local root="${RUN_ROOT}"
+    [[ "$(<"${root}/keys/vde_student.pub")" == "$(<"${root}/key.pub")" ]] || { print -r -- "the public key was not copied into the build context"; return 1; }
 }
-check_rebuild_failure_names_its_exit() {
-    run_key_sync 7; local root="${RUN_ROOT}"
-    grep -q "exit 7" "${root}/err.txt" || { print -r -- "warning does not give the exit status; saw: $(<"${root}/err.txt")"; return 1; }
+# The key is not in the image: each spoke writes it from VDE_AUTHORIZED_KEY when it starts. So a key sync never calls vde.
+check_key_sync_does_not_rebuild_the_image() {
+    run_key_sync; local root="${RUN_ROOT}"
+    [[ ! -e "${root}/vde-calls" ]] || { print -r -- "the key sync ran: vde $(<"${root}/vde-calls")"; return 1; }
 }
 
-# The Proof of Life, Lifecycle Step 1 (vde init), expects the notice in the output, so a student sees it during install.
+# The Proof of Life, Lifecycle Step 1 (vde init), expects the image step in the output, so a student sees it during install (#974).
 # The text it expects must be text that vde init really prints.
 typeset -g POL_FEATURE="tests/features/core-infrastructure/proof-of-life-the-contract.feature"
-pol_step1_expected_notice() {
+pol_step1_expected_image_step() {
     awk '/Scenario: Lifecycle Step 1/{in1=1; next} /Scenario:/{in1=0} in1' "${VDE_ROOT_REAL}/${POL_FEATURE}" \
-        | sed -n 's/.*the output should contain "\(.*rebuild the vde-base image.*\)".*/\1/p'
+        | sed -n 's/.*the output should contain "\(Building foundational vde-base image\)".*/\1/p'
 }
-check_pol_expects_the_notice() {
-    local notice; notice="$(pol_step1_expected_notice)"
-    [[ -n "${notice}" ]] || { print -r -- "Lifecycle Step 1 does not expect the long-step notice in the output"; return 1; }
+check_pol_expects_the_image_step() {
+    local step; step="$(pol_step1_expected_image_step)"
+    [[ -n "${step}" ]] || { print -r -- "Lifecycle Step 1 does not expect the image step in the output"; return 1; }
 }
-check_pol_notice_is_what_init_prints() {
-    local notice; notice="$(pol_step1_expected_notice)"
-    [[ -n "${notice}" ]] || { print -r -- "Lifecycle Step 1 expects no notice"; return 1; }
-    grep -qF -- "${notice}" "${VDE_ROOT_REAL}/bin/vde-init" || { print -r -- "bin/vde-init never prints: ${notice}"; return 1; }
+check_pol_image_step_is_what_init_prints() {
+    local step; step="$(pol_step1_expected_image_step)"
+    [[ -n "${step}" ]] || { print -r -- "Lifecycle Step 1 expects no image step"; return 1; }
+    grep -qF -- "${step}" "${VDE_ROOT_REAL}/bin/vde-init" || { print -r -- "bin/vde-init never prints: ${step}"; return 1; }
 }
 
-check_announces_the_long_step() {
+check_announces_the_sync() {
     run_init_ssh 0 0; local root="${RUN_ROOT}"
-    grep -qi "rebuild" "${root}/out.txt" || { print -r -- "no mention of a rebuild in: $(<"${root}/out.txt")"; return 1; }
+    grep -q "Syncing SSH keys" "${root}/out.txt" || { print -r -- "the step does not say it is syncing keys: $(<"${root}/out.txt")"; return 1; }
 }
 check_shows_the_sync_output() {
     run_init_ssh 0 0; local root="${RUN_ROOT}"
@@ -119,20 +119,20 @@ check_quiet_success_prints_nothing() {
 
 main() {
     feature "vde init tells you what it is doing while it primes SSH"
-    scenario "The key sync can rebuild the base image, so it is never silent"
-    it "The step says the sync may rebuild the base image" check_announces_the_long_step
+    scenario "The key sync is never silent"
+    it "The step says it is syncing the SSH keys" check_announces_the_sync
     it "The output of the sync is shown" check_shows_the_sync_output
     scenario "A failed sync is an error with a reason"
     it "A failed sync stops init with an error that names the sync" check_failure_is_an_error
     it "Quiet mode still reports a failed sync" check_quiet_failure_still_reported
     scenario "Quiet mode stays quiet when all is well"
     it "A successful sync prints nothing in quiet mode" check_quiet_success_prints_nothing
-    scenario "The base rebuild after a key sync is visible"
-    it "The build output of the rebuild is shown" check_rebuild_output_is_shown
-    it "A failed rebuild warns with its exit status" check_rebuild_failure_names_its_exit
-    scenario "The Proof of Life shows the student this notice during install"
-    it "Lifecycle Step 1 (vde init) expects the notice in its output" check_pol_expects_the_notice
-    it "The notice the Proof of Life expects is the one vde init prints" check_pol_notice_is_what_init_prints
+    scenario "A key sync hands the key over and leaves the image alone"
+    it "The public key is copied into the build context" check_key_sync_copies_the_key
+    it "The sync does not rebuild the image" check_key_sync_does_not_rebuild_the_image
+    scenario "The Proof of Life shows the student the image step during install"
+    it "Lifecycle Step 1 (vde init) expects the image step in its output" check_pol_expects_the_image_step
+    it "The image step the Proof of Life expects is the one vde init prints" check_pol_image_step_is_what_init_prints
     spec_summary
     local -i rc=$?
     rm -rf "${HARNESS_TMP}"
