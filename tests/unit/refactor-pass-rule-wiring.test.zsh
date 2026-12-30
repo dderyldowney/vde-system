@@ -10,12 +10,14 @@ source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
 
 # The owner ordered (2026-12-29, #948) that every agent adds a refactoring pass to the code it generates: cleaner, easier for a
-# person to read, and more efficient at its job, with no test weakened. The rule must be in each file an agent loads: the
+# person to read, and more efficient at its job, with no test weakened. The owner added (2026-12-30) that cleaner is not the whole
+# aim: the code is elegant and immensely readable: an intermediate programmer reads it like a book, functions are black boxes
+# whose names say what they do, and names make the code read as plain sentences. The rule must be in each file an agent loads: the
 # instructions every agent reads, the testing rules, and the preamble that starts every code sub-agent prompt.
 # Read-only: it reads the listed files and never writes.
 
 typeset -g ROOT="${VDE_ROOT_DIR:-${_VDE_SELF:A:h:h:h}}"
-typeset -ga RULE_FRAGMENTS=( 'refactoring pass' 'readable' 'efficient' 'never weakens a test' )
+typeset -ga RULE_FRAGMENTS=( 'refactoring pass' 'more readable for a person' 'efficient' 'never weakens a test' 'elegant' 'intermediate programmer' 'black box' 'tell the story' )
 
 # lacks_rule FILE: print each fragment the file does not hold; nothing when the file carries the whole rule.
 lacks_rule() {
