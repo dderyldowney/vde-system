@@ -163,6 +163,16 @@ The project follows standard team practice even as a small team. When it chooses
 
 The reviewer skill blocks a change whose commit message or pull request lacks the RED run or the GREEN run. No tool checks commit contents yet, so today this is enforced by review only.
 
+### Trace the reported problem first (binding)
+
+Every agent, the main agent and every sub-agent, traces a reported problem on a real run before it chooses a fix. A report names a symptom; the trace shows where that symptom sits in what the command really does. Fixing at the first place that looks related has cost rework: the `vde init` pause was first answered with a notice at one step (#949), and a traced run then showed three base image builds with a notice before only the last (#973, #974).
+
+1. **Run the real command.** Run the command the reporter ran, from its real entry point and not one function of it, in the sandbox (`bin/vde-sandbox`) with stand-ins: a `docker` shim on the PATH that logs every call, and a scratch home.
+2. **Read the output in order.** Read it from the first step to the last, and find where the symptom sits in that order.
+3. **Record the trace.** Put it in the issue or the pull request as literal output: what ran, in which order, and where the symptom appears.
+4. **Choose the fix, then test it against the same trace.** The run that showed the problem now shows it gone. A fix chosen from reading the code alone is not yet a remedy.
+5. **Make the output a trace.** The output of a command is the trace for a student learning the system and for a maintainer diagnosing it. A step that takes long, or that a reader could take for a hang, announces itself before it starts, and what a command prints is exactly what happened, in the order it happened.
+
 ### Sandbox for probes and scripts under test (binding)
 
 Anything an agent executes under test, whether a script under test or a probe of a tool that installs, deletes or changes things, runs through `bin/vde-sandbox`. A rule written in a prompt is not a mechanism: on 2026-12-03 a probe of a cleanup step ran against a real system path, and only the fact that the directory was owned by root stopped it.

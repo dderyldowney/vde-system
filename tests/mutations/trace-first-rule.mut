@@ -1,0 +1,11 @@
+# Mutants for tests/unit/trace-first-rule-wiring.test.zsh (#976).
+# @forge (Governance Sentinel)
+TF-POLICY-HEADING-DROPPED	docs/development/testing.md	### Trace the reported problem first (binding)	### Look at the report first (binding)	tests/unit/trace-first-rule-wiring.test.zsh
+TF-POLICY-REAL-COMMAND-DROPPED	docs/development/testing.md	**Run the real command.** Run the command the reporter ran	**Run a command.** Run the command the reporter ran	tests/unit/trace-first-rule-wiring.test.zsh
+TF-POLICY-ANNOUNCE-DROPPED	docs/development/testing.md	announces itself before it starts	may start quietly	tests/unit/trace-first-rule-wiring.test.zsh
+TF-RULES-OBLIGATION-DROPPED	.gemini/RULES/testing.md	- **Trace the reported problem on a real run first.**	- **Look at the report first.**	tests/unit/trace-first-rule-wiring.test.zsh
+TF-TESTING-PREAMBLE-TRACE-DROPPED	.gemini/RULES/testing-preamble.md	Trace the reported problem first:	Choose the fix first:	tests/unit/trace-first-rule-wiring.test.zsh
+TF-TESTING-PREAMBLE-ANNOUNCE-DROPPED	.gemini/RULES/testing-preamble.md	announces itself before it starts	may start quietly	tests/unit/trace-first-rule-wiring.test.zsh
+TF-SECURITY-PREAMBLE-TRACE-DROPPED	.gemini/RULES/security-preamble.md	Trace the reported problem first:	Choose the fix first:	tests/unit/trace-first-rule-wiring.test.zsh
+TF-SECURITY-PREAMBLE-ANNOUNCE-DROPPED	.gemini/RULES/security-preamble.md	announces itself before it starts	may start quietly	tests/unit/trace-first-rule-wiring.test.zsh
+TF-INSTRUCTIONS-POINTER-DROPPED	.gemini/instructions.md	 Prove it by tracing the reported problem on a real run before choosing the fix (`docs/development/testing.md`, "Trace the reported problem first (binding)").		tests/unit/trace-first-rule-wiring.test.zsh
