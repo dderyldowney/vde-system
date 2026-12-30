@@ -79,6 +79,9 @@ job_says() {
 main() {
     WORK="$(mktemp -d "${TMPDIR:-/tmp}/vde-ci-matrix-test-XXXXXX")" || exit 1
     trap 'rm -rf -- "${WORK}"' EXIT
+    # GitHub Actions sets GITHUB_OUTPUT in every step; the planner then writes to that file and prints nothing. A suite that
+    # reads what the planner prints must start without it, so it runs the same on a runner as on a developer's machine.
+    unset GITHUB_OUTPUT
 
     feature "The mutation job runs one leg for every catalogue file, without anyone listing them by hand"
 
