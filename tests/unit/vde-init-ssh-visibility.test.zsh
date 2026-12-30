@@ -60,9 +60,14 @@ run_key_sync() {
         print -r -- "print -r -- \"\$*\" >> \"${root}/vde-calls\""
     } > "${root}/bin/vde"
     chmod +x "${root}/bin/vde"
+    {
+        print -r -- '#!/usr/bin/env zsh'
+        print -r -- "print -r -- \"\$*\" >> \"${root}/docker-calls\""
+    } > "${root}/bin/docker"
+    chmod +x "${root}/bin/docker"
     local VDE_ROOT_DIR="${root}" VDE_SSH_KEYS_DIR="${root}/keys" VDE_SSH_IDENTITY_PUB="${root}/key.pub"
     local VDE_TEST_MODE=""
-    sync_ssh_keys_to_vde >"${root}/out.txt" 2>"${root}/err.txt"
+    PATH="${root}/bin:${PATH}" sync_ssh_keys_to_vde >"${root}/out.txt" 2>"${root}/err.txt"
     print -r -- $? >"${root}/rc.txt"
     RUN_ROOT="${root}"
 }
@@ -75,6 +80,12 @@ check_key_sync_copies_the_key() {
 check_key_sync_does_not_rebuild_the_image() {
     run_key_sync; local root="${RUN_ROOT}"
     [[ ! -e "${root}/vde-calls" ]] || { print -r -- "the key sync ran: vde $(<"${root}/vde-calls")"; return 1; }
+}
+
+# Nor does it call docker itself: a stand-in docker on the path records every call, and there must be none.
+check_key_sync_never_calls_docker() {
+    run_key_sync; local root="${RUN_ROOT}"
+    [[ ! -e "${root}/docker-calls" ]] || { print -r -- "the key sync ran: docker $(<"${root}/docker-calls")"; return 1; }
 }
 
 # The Proof of Life, Lifecycle Step 1 (vde init), expects the image step in the output, so a student sees it during install (#974).
@@ -130,6 +141,7 @@ main() {
     scenario "A key sync hands the key over and leaves the image alone"
     it "The public key is copied into the build context" check_key_sync_copies_the_key
     it "The sync does not rebuild the image" check_key_sync_does_not_rebuild_the_image
+    it "The sync does not call docker" check_key_sync_never_calls_docker
     scenario "The Proof of Life shows the student the image step during install"
     it "Lifecycle Step 1 (vde init) expects the image step in its output" check_pol_expects_the_image_step
     it "The image step the Proof of Life expects is the one vde init prints" check_pol_image_step_is_what_init_prints

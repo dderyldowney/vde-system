@@ -67,8 +67,19 @@ the_init_finishes() {
     (( INIT_STATUS == 0 )) || { print -r -- "vde init exited ${INIT_STATUS}"; return 1; }
 }
 
+# The base image is built by "docker build -t vde-base:latest ..." (bin/vde-rebuild); a build of any other image is not counted here.
 number_of_builds_in() {
-    grep -c "docker called: build" "$1"
+    grep -c "docker called: build .*-t vde-base:latest" "$1"
+}
+
+number_of_builds_of_other_images_in() {
+    grep "docker called: build" "$1" | grep -v -c -e "-t vde-base:latest"
+}
+
+the_init_built_no_other_image() {
+    local actual
+    actual="$(number_of_builds_of_other_images_in "${OUTPUT_FILE}")"
+    (( actual == 0 )) || { print -r -- "expected no build of another image, saw ${actual}"; return 1; }
 }
 
 the_init_started_this_many_builds() {
@@ -141,6 +152,7 @@ main() {
     remember_the_key
     it "the init finishes" the_init_finishes
     it "the image is built once" the_init_started_this_many_builds 1
+    it "no other image is built" the_init_built_no_other_image
     it "the build is announced before it starts" every_build_is_announced_before_it_starts
     it "a key is created" the_key_exists
     it "the key reaches .env, for the spokes to read when they start" the_key_is_in_the_env_file
@@ -150,6 +162,7 @@ main() {
     run_init_with second-init "bin/vde init"
     it "the init finishes" the_init_finishes
     it "no image is built" the_init_started_this_many_builds 0
+    it "no other image is built" the_init_built_no_other_image
     it "the key is kept" the_key_is_unchanged
 
     scenario "An init with the same key after the image was removed"
@@ -157,6 +170,7 @@ main() {
     run_init_with removed-image-init "bin/vde init"
     it "the init finishes" the_init_finishes
     it "the image is built once" the_init_started_this_many_builds 1
+    it "no other image is built" the_init_built_no_other_image
     it "the build is announced before it starts" every_build_is_announced_before_it_starts
 
     scenario "An init that has to create a new key, once the image exists"
@@ -165,6 +179,7 @@ main() {
     run_init_with new-key-init "bin/vde init"
     it "the init finishes" the_init_finishes
     it "no image is built: the key is not in the image" the_init_started_this_many_builds 0
+    it "no other image is built" the_init_built_no_other_image
     it "the key was replaced" the_key_was_replaced
     it "the new key reaches .env" the_key_is_in_the_env_file
     it "the new key reaches the build context" the_key_is_in_the_build_context
@@ -176,6 +191,7 @@ main() {
     run_init_with forced-init "bin/vde-init" --force
     it "the init finishes" the_init_finishes
     it "no image is built: the key is not in the image" the_init_started_this_many_builds 0
+    it "no other image is built" the_init_built_no_other_image
     it "the key was replaced" the_key_was_replaced
     it "the new key reaches .env" the_key_is_in_the_env_file
     it "the new key reaches the build context" the_key_is_in_the_build_context

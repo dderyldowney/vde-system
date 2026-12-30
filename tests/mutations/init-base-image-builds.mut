@@ -7,3 +7,5 @@ IBB-KEY-NOT-WRITTEN-TO-ENV	lib/vde-ssh	echo "VDE_AUTHORIZED_KEY=\"${pub_key}\"" 
 IBB-OLD-KEY-KEPT-IN-ENV	lib/vde-ssh	sed -i '/^VDE_AUTHORIZED_KEY=/d' "${env_file}"	: old key kept	tests/unit/vde-init-base-image-builds.test.zsh
 IBB-KEY-NOT-COPIED-TO-CONTEXT	lib/vde-ssh	cp "${VDE_SSH_IDENTITY_PUB}" "${dest_path}"	: not copied	tests/unit/vde-init-base-image-builds.test.zsh
 IBB-OLD-KEY-NOT-REMOVED-ON-REGENERATE	lib/vde-ssh	rm -f "${VDE_SSH_IDENTITY}" "${VDE_SSH_IDENTITY_PUB}"	: old key kept	tests/unit/vde-init-base-image-builds.test.zsh
+IBB-BASE-BUILD-TAGGED-AS-ANOTHER-IMAGE	bin/vde-rebuild	build_cmd+=(-t vde-base:latest -f	build_cmd+=(-t vde-other:latest -f	tests/unit/vde-init-base-image-builds.test.zsh
+IBB-KEY-SYNC-BUILDS-ANOTHER-IMAGE	lib/vde-ssh	touch "${VDE_SSH_KEYS_DIR}/.keep"	touch "${VDE_SSH_KEYS_DIR}/.keep"; docker build -t vde-extra:latest "${VDE_ROOT_DIR}"	tests/unit/vde-init-base-image-builds.test.zsh

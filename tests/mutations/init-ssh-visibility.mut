@@ -6,3 +6,4 @@ IV-INIT-SYNC-OUTPUT-HIDDEN	bin/vde-init	ssh-sync || sync_rc=$?	ssh-sync >/dev/nu
 IV-INIT-FAILURE-IGNORED	bin/vde-init	if (( sync_rc != 0 )) ; then	if (( sync_rc != 0 && 0 )) ; then	tests/unit/vde-init-ssh-visibility.test.zsh
 IV-SSH-SYNC-REBUILDS-THE-IMAGE	lib/vde-ssh	touch "${VDE_SSH_KEYS_DIR}/.keep"	touch "${VDE_SSH_KEYS_DIR}/.keep"; "${VDE_ROOT_DIR}/bin/vde" rebuild base	tests/unit/vde-init-ssh-visibility.test.zsh
 IV-SSH-KEY-NOT-COPIED	lib/vde-ssh	cp "${VDE_SSH_IDENTITY_PUB}" "${dest_path}"	: key not copied	tests/unit/vde-init-ssh-visibility.test.zsh
+IV-SSH-SYNC-CALLS-DOCKER-DIRECTLY	lib/vde-ssh	touch "${VDE_SSH_KEYS_DIR}/.keep"	touch "${VDE_SSH_KEYS_DIR}/.keep"; docker build -t vde-base:latest "${VDE_ROOT_DIR}"	tests/unit/vde-init-ssh-visibility.test.zsh
