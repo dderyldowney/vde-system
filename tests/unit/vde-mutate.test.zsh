@@ -37,6 +37,8 @@ print -r -- '[[ -n "${VDE_FIX_CALLER_HOME-}" && "${HOME}" != "${VDE_FIX_CALLER_H
 print -r -- 'zsh calc.zsh 2 3 >/dev/null; exit 0' > "${FIX}/tests/weak.test.zsh"
 # a suite that already fails unmutated
 print -r -- 'exit 1' > "${FIX}/tests/broken.test.zsh"
+print -r -- 'print "[FAIL] the lock was never taken"; exit 1' > "${FIX}/tests/failing-check.test.zsh"
+print -r -- 'print "setup line"; print "the processes never all stood at the lock: 1 tickets"; exit 1' > "${FIX}/tests/crashing.test.zsh"
 # a suite that passes unmutated and, once mutated, ignores TERM and spins (only a forced kill ends it)
 print -r -- '[[ "$(zsh calc.zsh 2 3)" == 5 ]] && exit 0; trap "" TERM; while :; do :; done' > "${FIX}/tests/stubborn.test.zsh"
 # a suite that passes only while calc.zsh still ends with its newline byte (the copy must be restored byte for byte)
@@ -189,6 +191,11 @@ main() {
     EXTRA_ENV=()
     mkcat broken.mut "M6${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/broken.test.zsh"
     expect "T13 a suite that fails unmutated gives no verdict (exit 4), never a false kill" 4 "tests/broken.test.zsh" "unmutated" -- --root "${FIX}" "${FIX}/broken.mut"
+    # a baseline that fails names the failing check, so a failure that is seen once on a CI runner can be read from its log
+    mkcat failing-check.mut "M6a${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/failing-check.test.zsh"
+    expect "T13b a suite that fails unmutated names its first failing check" 4 "first failure: [FAIL] the lock was never taken" -- --root "${FIX}" "${FIX}/failing-check.mut"
+    mkcat crashing.mut "M6b${TAB}calc.zsh${TAB}+${TAB}-${TAB}tests/crashing.test.zsh"
+    expect "T13c a suite that fails unmutated without a FAIL line shows the end of its output" 4 "the processes never all stood at the lock: 1 tickets" -- --root "${FIX}" "${FIX}/crashing.mut"
     expect "T14 --check reports a stale mutant without running any suite" 1 "STALE M3" -- --check --root "${FIX}" "${FIX}/stale.mut"
     expect "T15 --check on a sound catalogue exits 0 without running a suite" 0 "M1" -- --check --root "${FIX}" "${FIX}/killed.mut"
     # the scratch copy is restored after every mutant: an EQUIVALENT mutant (it changes the text, not the answer) after a killed
