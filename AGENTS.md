@@ -49,9 +49,9 @@ The main agent MUST complete these 11 steps sequentially before doing *anything 
     - `bin/vde-spine-check.zsh` (Spine Check)
     - `python3 -m behave tests/features/core-infrastructure/proof-of-life-the-contract.feature` (Proof of Life)
 
-9.  **Query `memory` MCP**: Retrieve cross-session context and semantically relevant conversation history.
-10. **Refresh Library Documentation**: Use `context7` to fetch up-to-date documentation for any relevant libraries or frameworks.
-11. **Perform Housekeeping**: Strip dead logs, remove unused code, and meticulously verify `bin/` script compliance (ZSH shebangs only).
+9.  **Query `memory` MCP** (only when one is connected and the task needs earlier context): Retrieve cross-session context and semantically relevant conversation history.
+10. **Refresh Library Documentation** (once the task names a library or framework): Use `context7` to fetch up-to-date documentation for it.
+11. **Verify `bin/` script compliance** (ZSH shebangs only). Report dead logs or unused code you notice; change them only inside a Strike that covers them.
 
 ---
 
@@ -63,8 +63,8 @@ Violating any of these mandates is a failure of the agent's primary directive.
 2.  **THE ANVIL IS DEFAULT**: All active work MUST occur on the `develop` branch (The Anvil). `main` (Production) is reserved for STABLE RELEASES ONLY. Direct work on `main` is strictly prohibited.
 3.  **Main Agent edits one file per step**: The Main Agent plans, orchestrates, verifies and makes its own edits, one file per step (name the file, edit it, then the next), and never batches several files into one step. It hands multi-file work to a swarm only when each file's job is large enough to be worth the helper's measured cost, and it reports that cost to the User in the same turn. Every action stays strictly supervised by the Enforcer, whoever makes the edit.
 4.  **Enforcer Supervision (Rule A)**: Every single action (shell commands, dispatches, verification steps, and cleanup) MUST be run under the supervision of the Enforcer (`bin/vde-enforce-uap.zsh`).
-5.  **Phase-End Re-Audit (Rule B)**: Every development phase MUST automatically conclude with a supervised re-audit. The re-audit MUST assume errors exist, search for regressions or weak spots, rerun all relevant Behave scenarios, and provide a summary of findings. The Main Agent runs it itself unless a helper swarm is worth its measured cost. Skipping or shortening this re-audit is a total mandate failure.
-6.  **Explicit Commit Gate (Rule C)**: Following a successful re-audit, the agent MUST ask for explicit 'commit now' approval from the user, unless the user has granted standing permission for that named local work (`.gemini/RULES/review.md`). No commits are allowed without one of the two.
+5.  **Phase-End Re-Audit (Procedure B)**: Every development phase MUST automatically conclude with a supervised re-audit. The re-audit MUST assume errors exist, search for regressions or weak spots, rerun all relevant Behave scenarios, and provide a summary of findings. The Main Agent runs it itself unless a helper swarm is worth its measured cost. Skipping or shortening this re-audit is a total mandate failure.
+6.  **Explicit Commit Gate (Procedure C)**: Following a successful re-audit, the agent MUST ask for explicit 'commit now' approval from the user, unless the user has granted standing permission for that named local work (`.gemini/RULES/review.md`). No commits are allowed without one of the two.
 7.  **DRY is Sovereign**: No duplicate code or near-identical functions. Parameterize or consolidate.
 8.  **TDD is Non-Negotiable**: Failing test (RED) first, then minimal implementation (GREEN), then refactor. Run the tests on the current code first and keep the literal RED output; rework the implementation until they pass, never by weakening a test; tests are committed with the implementation they judge, so every pushed commit passes and the tip is green; the RED and GREEN runs are recorded in the commit message and the pull request (Testing Policy, Test-first evidence).
 9.  **No Fake Tests**: `assert True`, `pass`, and placeholder context flags are strictly forbidden.
@@ -92,7 +92,7 @@ Violating any of these mandates is a failure of the agent's primary directive.
 - **NO BASH/SH SYNTAX:** This is a ZSH-only project. Use ZSH-specific features (e.g., `${(f)var}`, `**/*`, `ZSH arrays index at 1`).
   - **Requirement:** Prefer ZSH-native parameter expansion (e.g., ${(f)...}, ${var:t}) and zparseopts over external cut, sed, or getopt calls. Using 0-indexed arrays is a mandate failure.
 - **NO SLEEP CALLS:** Any delay or monitoring MUST use `bin/vde-poll`. Reintroducing `sleep()` is considered a system-wide failure.
-- **NO FLATTERY:** Do not explain why you are following these rules. Just execute.
+- **NO FLATTERY:** No praise, sugary wording or deferential phrasing, and do not explain why you are following these rules. State what you did and what it showed.
 
 ---
 
