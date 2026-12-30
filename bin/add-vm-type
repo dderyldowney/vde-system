@@ -188,22 +188,20 @@ else
     fi
 fi
 
-# An alias must be unique across the Vault. Nothing validated this before, and
-# a duplicate makes the two resolvers disagree for the same input:
-# VM_ALIAS_MAP is built last-write-wins over file order, while resolve_vm_name
-# checks the vde- prefix ahead of the alias table.
-typeset _claimed
-for _claimed in ${(s:,:)ALIASES}; do
-    if awk -F'|' -v want="${_claimed}" '
+# An alias must be unique across the Vault. A duplicate makes the two resolvers disagree for the same input:
+# VM_ALIAS_MAP is built last-write-wins over file order, while resolve_vm_name checks the vde- prefix ahead of the
+# alias table. The check runs INSIDE the registry lock (below): outside it, two concurrent adds both pass and both write.
+#
+# _vde_first_alias_claim ALIASES: print "<alias> <owner>" for the first wanted alias the registry already holds
+# (one pass over the file); print nothing when every alias is free.
+_vde_first_alias_claim() {
+    awk -F'|' -v wanted="${1}" '
+        BEGIN { n = split(wanted, w, ",") }
         /^(lang|service)\|/ {
-            n = split($3, a, ",")
-            for (i = 1; i <= n; i++) if (a[i] == want) { print $2; exit }
-        }' "${VM_TYPES_CONF}" | grep -q .; then
-        log_error "Alias '${_claimed}' is already claimed by $(awk -F'|' -v want="${_claimed}" '/^(lang|service)\|/ { n = split($3, a, ","); for (i = 1; i <= n; i++) if (a[i] == want) { print $2; exit } }' "${VM_TYPES_CONF}")"
-        log_error "Aliases must be unique, or resolution becomes ambiguous."
-        exit ${VDE_ERR_EXISTS}
-    fi
-done
+            m = split($3, a, ",")
+            for (i = 1; i <= m; i++) for (j = 1; j <= n; j++) if (a[i] == w[j]) { print w[j] " " $2; exit }
+        }' "${VM_TYPES_CONF}"
+}
 
 [[ -n "${PKGS}" ]] || PKGS="-"
 [[ -n "${SVC_PORT}" ]] || SVC_PORT="-"
@@ -272,7 +270,6 @@ fi
 # Atomic Registry Update
 # -----------------------
 typeset backup_file="${VM_TYPES_CONF}.bak"
-cp "${VM_TYPES_CONF}" "${backup_file}"
 
 log_info "Updating Pure Beskar registry..."
 typeset global_lock="${VDE_LOCKS_DIR}/global-config.lock"
@@ -281,6 +278,17 @@ typeset global_lock="${VDE_LOCKS_DIR}/global-config.lock"
 claim_lock "${global_lock}" || vde_handle_error "lock-acquisition" "${global_lock}"
 
 {
+    # SNAPSHOT AND ALIAS GATE (Inside Lock): both must see what the previous lock holder wrote, so neither is taken
+    # before the lock. The gate comes first, so a refused alias never costs a port allocation.
+    cp "${VM_TYPES_CONF}" "${backup_file}"
+    typeset _claim
+    _claim="$(_vde_first_alias_claim "${ALIASES}")"
+    if [[ -n "${_claim}" ]]; then
+        log_error "Alias '${_claim%% *}' is already claimed by ${_claim#* }"
+        log_error "Aliases must be unique, or resolution becomes ambiguous."
+        exit ${VDE_ERR_EXISTS}
+    fi
+
     # AUTO-ALLOCATE PORT (Inside Lock)
     if [[ -z "${SSH_PORT}" ]]; then
         log_info "No SSH port specified, auto-allocating inside lock..."
