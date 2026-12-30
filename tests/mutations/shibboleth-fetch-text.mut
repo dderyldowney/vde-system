@@ -1,0 +1,6 @@
+# Mutants for tests/unit/shibboleth-fetch-text.test.zsh, (item 27, #972).
+# @forge (Governance Sentinel)
+SH-CLEANER-DISABLED	lib/vde-shibboleth	VDE_SHIB_FETCH_ERROR="$(_vde_shib_clean_error_text "${out}")"	VDE_SHIB_FETCH_ERROR="${out}"	tests/unit/shibboleth-fetch-text.test.zsh
+SH-CLEANER-STEP-1-DROPPED	lib/vde-shibboleth	-e 's#\(://\)[^/[:space:]]*@#\1***@#g'	-e 's#x#x#g'	tests/unit/shibboleth-fetch-text.test.zsh
+SH-CLEANER-STEP-2-DROPPED	lib/vde-shibboleth	grep -E '^[[:space:]]*(fatal|error):'	grep -E '.'	tests/unit/shibboleth-fetch-text.test.zsh
+SH-CLEANER-STEP-3-DROPPED	lib/vde-shibboleth	tr -d '\000-\010\013-\037\177'	cat	tests/unit/shibboleth-fetch-text.test.zsh

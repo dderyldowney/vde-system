@@ -174,8 +174,22 @@ _vde_shib_net_fetch() {
     out="$(env "${envv[@]}" git -C "${root}" "${opts[@]}" fetch -q "$@" 2>&1)" || rc=$?
     # The last failure's text, for the caller to report; a success clears it.
     VDE_SHIB_FETCH_ERROR=''
-    [[ ${rc} -ne 0 ]] && VDE_SHIB_FETCH_ERROR="${out}"
+    [[ ${rc} -ne 0 ]] && VDE_SHIB_FETCH_ERROR="$(_vde_shib_clean_error_text "${out}")"
     return ${rc}
+}
+
+# _vde_shib_clean_error_text TEXT -> the normalized form of git's error text, so every fetch failure reads the same way:
+# at most three of its fatal: and error: lines on one line, printable characters only, cut to 300 characters.
+# Trace and progress lines are dropped.
+_vde_shib_clean_error_text() {
+    local cleaned
+    cleaned="$(print -r -- "$1" \
+        | sed -e $'s/\e\\[[0-9;:]*m//g' -e 's#\(://\)[^/[:space:]]*@#\1***@#g' \
+        | grep -E '^[[:space:]]*(fatal|error):' \
+        | tr -d '\000-\010\013-\037\177' \
+        | head -n 3 || true)"
+    cleaned="${cleaned//$'\n'/ / }"
+    print -r -- "${cleaned[1,300]}"
 }
 
 # _vde_shib_fetch_base ROOT REF -> a best-effort fetch of REF (origin/<branch>) into refs/remotes/REF, retried once.
