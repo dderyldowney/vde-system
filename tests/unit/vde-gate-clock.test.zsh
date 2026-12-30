@@ -17,7 +17,7 @@ source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
 
 typeset -g ROOT="${VDE_ROOT_DIR:-${_VDE_SELF:A:h:h:h}}"
 typeset -g TOOL="${ROOT}/bin/vde-gate-clock.zsh"
-typeset -g WORK="" HISTORY="" LAST_GATE="" RUNNING_GATE=""
+typeset -g WORK="" HISTORY="" LAST_GATE="" RUNNING_GATE="" UNUSABLE=""
 
 # The fixture is loaded where this file is read, not inside main: typeset in a function would hide GC_IMAGE_INPUTS.
 [[ -f "${TOOL}" ]] || { print -r -- "the clock is missing: ${TOOL}"; exit 1; }
@@ -36,6 +36,28 @@ write_history_with_warm_and_cold_runs() {
     done
     print -r -- '{"tier":"fast","run":"f1","step":"Proof of Life","seconds":9999,"result":"pass","tree":"t"}' >> "${HISTORY}"
     print -r -- '{"tier":"full","run":"x1","step":"Proof of Life","seconds":1,"result":"fail","tree":"t"}' >> "${HISTORY}"
+}
+
+# A history in which some rows hold seconds that are not usable numbers (text, true, NaN, Infinity). Only the numbered rows may count:
+# two Sovereign suite rows (181 and 182), three Proof of Life rows with Step 2 rows (warm, 301 to 303), and a base image build row.
+write_history_with_unusable_seconds() {
+    local i
+    UNUSABLE="${WORK}/unusable.jsonl"
+    for i in 1 2; do
+        print -r -- "{\"tier\":\"full\",\"run\":\"s$i\",\"step\":\"Sovereign suite\",\"seconds\":18$i,\"result\":\"pass\",\"tree\":\"t\"}" >> "${UNUSABLE}"
+    done
+    for i in 1 2 3; do
+        print -r -- "{\"tier\":\"full\",\"run\":\"w$i\",\"step\":\"pol: Lifecycle Step 2 - x\",\"seconds\":1$i,\"result\":\"pass\",\"tree\":\"t\"}" >> "${UNUSABLE}"
+        print -r -- "{\"tier\":\"full\",\"run\":\"w$i\",\"step\":\"Proof of Life\",\"seconds\":30$i,\"result\":\"pass\",\"tree\":\"t\"}" >> "${UNUSABLE}"
+    done
+    print -r -- '{"tier":"full","run":"20261213T110000Z-2-2","step":"vde-base build","seconds":250,"result":"pass","tree":"t"}' >> "${UNUSABLE}"
+    local bad
+    for bad in '"not a number"' 'true' 'NaN' 'Infinity' 'null'; do
+        print -r -- "{\"tier\":\"full\",\"run\":\"b\",\"step\":\"Sovereign suite\",\"seconds\":${bad},\"result\":\"pass\",\"tree\":\"t\"}" >> "${UNUSABLE}"
+        print -r -- "{\"tier\":\"full\",\"run\":\"bw\",\"step\":\"Proof of Life\",\"seconds\":${bad},\"result\":\"pass\",\"tree\":\"t\"}" >> "${UNUSABLE}"
+        print -r -- "{\"tier\":\"full\",\"run\":\"bw\",\"step\":\"pol: Lifecycle Step 2 - x\",\"seconds\":${bad},\"result\":\"pass\",\"tree\":\"t\"}" >> "${UNUSABLE}"
+        print -r -- "{\"tier\":\"full\",\"run\":\"20261213T110000Z-2-2\",\"step\":\"vde-base build\",\"seconds\":${bad},\"result\":\"pass\",\"tree\":\"t\"}" >> "${UNUSABLE}"
+    done
 }
 
 # A repository holding the files a python image is built from, with three branches: one the same as the last gate's tree, one
@@ -173,6 +195,7 @@ main() {
     trap 'rm -rf -- "${WORK}"' EXIT
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
     write_history_with_warm_and_cold_runs
+    write_history_with_unusable_seconds
     write_repository_with_three_branches
     write_stand_in_docker
     write_stand_in_ps
@@ -203,6 +226,17 @@ main() {
     scenario "The gate that is running is not mistaken for the last one"
     it "its own rows are skipped and the gate before it gives the tree" says_exactly OLDTREE gc_last_gate_tree "${RUNNING_GATE}" 1797159605
     it "without a start time the newest row is used" says_exactly RUNNINGTREE gc_last_gate_tree "${RUNNING_GATE}"
+
+    scenario "A row with seconds that are not a usable number is left out, never used"
+    it "the step average ignores such rows" says_the_number 181.5 gc_gate_mean "${UNUSABLE}" "Sovereign suite"
+    it "the warm Proof of Life time ignores such rows" says_the_number 302 gc_pol_regime_median "${UNUSABLE}" warm
+    it "the base image build time of this gate ignores such rows" says_the_number 250 gc_base_in_this_run "${UNUSABLE}" 1797159605
+    it "a plain number is kept as it is" says_exactly 3.5 gc_number_or_zero 3.5
+    it "a whole number is kept as it is" says_exactly 42 gc_number_or_zero 42
+    it "text becomes 0" says_exactly 0 gc_number_or_zero "not a number"
+    it "an array subscript becomes 0" says_exactly 0 gc_number_or_zero 'a[1]'
+    it "NaN becomes 0" says_exactly 0 gc_number_or_zero NaN
+    it "nothing at all becomes 0" says_exactly 0 gc_number_or_zero ""
 
     scenario "The clock finds the push gate that is running"
     it "no gate in the process list: none is found" with_processes " 10 1 500 zsh some-other-program" -- says_exactly "0 -" gc_find_gate

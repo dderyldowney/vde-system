@@ -19,15 +19,16 @@ typeset -g _VDE_GC_SELF="${0:A}"
 gc_gate_mean() {
     [[ -r "$1" ]] || { print 0; return 0; }
     python3 -I - "$1" "$2" <<'PY'
-import sys, json, os, statistics
+import sys, json, os, math, statistics
+def usable(x): return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 v = []
 for l in open(sys.argv[1]):
     try: d = json.loads(l)
     except ValueError: continue
-    if d.get("tier") == "full" and d.get("step") == sys.argv[2] and d.get("result") == "pass":
+    if d.get("tier") == "full" and d.get("step") == sys.argv[2] and d.get("result") == "pass" and usable(d.get("seconds")):
         v.append(d["seconds"])
 v = v[-int(os.environ.get('GC_WINDOW', '10') or 10):]
-print(statistics.median(v) if v else 0)
+print("%f" % statistics.median(v) if v else 0)
 PY
 }
 # The Proof of Life runs in two regimes (measured 2026-12-13, 120 runs): WARM when the python image's layers are cached
@@ -39,7 +40,8 @@ PY
 gc_pol_regime_median() {
     [[ -r "$1" ]] || { print 0; return 0; }
     python3 -I - "$1" "$2" <<'PY'
-import sys, json, os, statistics, collections
+import sys, json, os, math, statistics, collections
+def usable(x): return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 cold_over = float(os.environ.get("GC_COLD_SECONDS", "100") or 100)
 runs = collections.OrderedDict()
 for l in open(sys.argv[1]):
@@ -47,11 +49,12 @@ for l in open(sys.argv[1]):
     except ValueError: continue
     if d.get("tier") != "full" or d.get("result") != "pass": continue
     r = runs.setdefault(d["run"], {})
+    if not usable(d.get("seconds")): continue
     if d.get("step") == "Proof of Life": r["pol"] = d["seconds"]
     elif str(d.get("step", "")).startswith("pol: Lifecycle Step 2"): r["s2"] = d["seconds"]
 v = [r["pol"] for r in runs.values() if "pol" in r and "s2" in r and ((r["s2"] > cold_over) == (sys.argv[2] == "cold"))]
 v = v[-int(os.environ.get("GC_WINDOW", "10") or 10):]
-print(statistics.median(v) if v else 0)
+print("%f" % statistics.median(v) if v else 0)
 PY
 }
 # What the python image copies, from configs/docker/vde-lang.Dockerfile (COPY lib/, the setup script) and the Dockerfile
@@ -183,16 +186,17 @@ gc_segment() {
 gc_base_in_this_run() {
     [[ -r "$1" ]] || { print 0; return 0; }
     python3 -I - "$1" "$2" <<'PY2'
-import sys, json, calendar, time
+import sys, json, math, calendar, time
+def usable(x): return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 start = int(sys.argv[2]); best = 0
 for l in open(sys.argv[1]):
     try: d = json.loads(l)
     except ValueError: continue
-    if d.get("tier") == "full" and d.get("step") == "vde-base build" and d.get("result") == "pass":
+    if d.get("tier") == "full" and d.get("step") == "vde-base build" and d.get("result") == "pass" and usable(d.get("seconds")):
         try: t = calendar.timegm(time.strptime(d["run"][:16], "%Y%m%dT%H%M%SZ"))
         except (ValueError, KeyError): continue
         if abs(t - start) < 600: best = d["seconds"]
-print(best)
+print("%f" % best)
 PY2
 }
 # gc_create_python_seconds: how long `bin/vde create python` (Proof of Life, Lifecycle Step 2) has been running, or 0. It takes about
@@ -205,6 +209,16 @@ gc_create_python_seconds() {
 # gc_base_build_running: succeeds while the gate is building vde-base (bin/vde-rebuild --vm base is in the process list).
 gc_base_build_running() {
     ps -ww -eo args 2>/dev/null | grep -E 'bin/vde-rebuild( --[a-z-]+)* --vm base' | grep -v -E 'grep|gate-clock' | grep -q .
+}
+
+# gc_number_or_zero <text>: prints the text when it is a plain number (digits, optionally with a decimal part), else 0. Numbers read from
+# the history pass through it before they are assigned to a numeric variable, so only a number is ever evaluated.
+gc_number_or_zero() {
+    if [[ "$1" == <->(|.<->) ]]; then
+        print -r -- "$1"
+    else
+        print 0
+    fi
 }
 
 # gc_default_repo: the repository to watch when none is given: the one the current directory is in, else the one this script
@@ -222,14 +236,14 @@ gc_main() {
     [[ "${GH}" == /* ]] || GH="${REPO}/${GH}"
     typeset -F m
     for step in "Sovereign Audit:AUDIT" "Sovereign suite:SUITE" "Proof of Life:POL" "Gospel Audit:DOCS"; do
-        m="$(gc_gate_mean "${GH}" "${step%%:*}")"
+        m="$(gc_number_or_zero "$(gc_gate_mean "${GH}" "${step%%:*}")")"
         (( m > 0 )) && { typeset -F ${step##*:}=${m}; SRC_NOTE="measured: median of last ${GC_WINDOW:-10} runs"; }
     done
     # The Proof of Life in its two regimes (see gc_pol_regime_median). With both medians known the clock names the regime it
     # expects for each gate and says why; without them it keeps the single median above.
     typeset -F POL_WARM POL_COLD BASE=300 BASE_SEEN=0
-    m="$(gc_gate_mean "${GH}" "vde-base build")"; (( m > 0 )) && BASE=${m}
-    POL_WARM="$(gc_pol_regime_median "${GH}" warm)"; POL_COLD="$(gc_pol_regime_median "${GH}" cold)"
+    m="$(gc_number_or_zero "$(gc_gate_mean "${GH}" "vde-base build")")"; (( m > 0 )) && BASE=${m}
+    POL_WARM="$(gc_number_or_zero "$(gc_pol_regime_median "${GH}" warm)")"; POL_COLD="$(gc_number_or_zero "$(gc_pol_regime_median "${GH}" cold)")"
     typeset -i HAVE_REGIMES=0
     (( POL_WARM > 0 && POL_COLD > 0 )) && HAVE_REGIMES=1
     if (( HAVE_REGIMES )); then
@@ -270,7 +284,7 @@ gc_main() {
             typeset -F bs=0 bdone
             (( base_seen )) || { gc_base_build_running && base_seen=1; }
             # A build that already finished is in the history (this gate's run): its own seconds, whenever the clock was started.
-            bdone="$(gc_base_in_this_run "${GH}" ${gate_start})"
+            bdone="$(gc_number_or_zero "$(gc_base_in_this_run "${GH}" ${gate_start})")"
             if (( bdone > 0 )); then bs=${bdone}; base_seen=1
             elif (( base_seen )); then bs=${BASE}; fi
             typeset -a seg=(${=$(gc_segment ${secs} ${AUDIT} ${SUITE} ${bs} ${POL} ${DOCS})})
