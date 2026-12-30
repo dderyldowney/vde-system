@@ -28,7 +28,6 @@ export VDE_ROOT_DIR
 
 source "${VDE_ROOT_DIR}/lib/vm-common"
 source "${VDE_ROOT_DIR}/lib/vde-build-cache"
-export VDE_IN_REBUILD=1
 
 # Function trace support (activates only when VDE_TRACE_MODE is set)
 [[ -f "${VDE_ROOT_DIR}/lib/vde-trace-bootstrap" ]] && source "${VDE_ROOT_DIR}/lib/vde-trace-bootstrap"
