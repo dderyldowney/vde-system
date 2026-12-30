@@ -210,7 +210,7 @@ main() {
     it "a history file that does not exist gives 0" says_the_number 0 gc_pol_regime_median "${WORK}/none.jsonl" warm
 
     scenario "The clock says whether the gate will be warm or cold, and gives the reason"
-    it "the cache is there and no image input changed: warm" with_cache_size 4.032GB says_starting_with "warm " gc_expect_regime "${WORK}/repo" "${LAST_GATE}" same
+    it "the cache is there and no image input changed: warm, with the reason" with_cache_size 4.032GB says_exactly "warm the build cache holds 4.032GB and no image input changed" gc_expect_regime "${WORK}/repo" "${LAST_GATE}" same
     it "the cache is empty: cold" with_cache_size 0B says_exactly "cold the Docker build cache is empty" gc_expect_regime "${WORK}/repo" "${LAST_GATE}" same
     it "a file the image is built from changed: cold, and it names the file" with_cache_size 4.032GB says_starting_with "cold lib changed since the last gate" gc_expect_regime "${WORK}/repo" "${LAST_GATE}" libchange
     it "a change outside the image inputs: warm" with_cache_size 4.032GB says_starting_with "warm " gc_expect_regime "${WORK}/repo" "${LAST_GATE}" docsonly
@@ -220,7 +220,7 @@ main() {
     scenario "The clock names the step the gate is in"
     it "without a base image build, 100 seconds in is inside the suites" says_starting_with "suites 88." gc_segment 100 8 180 0 320 1
     it "with a 300 second base image build, 300 seconds in is inside it" says_starting_with "vde-base-build 188." gc_segment 300 8 180 300 320 1
-    it "the time left counts the base image build" has_a_third_word_between 508 510 gc_segment 300 8 180 300 320 1
+    it "the time left counts the base image build" says_exactly "vde-base-build 188. 509." gc_segment 300 8 180 300 320 1
     it "after the base image build the Proof of Life starts" says_starting_with "proof-of-life " gc_segment 600 8 180 300 320 1
 
     scenario "The gate that is running is not mistaken for the last one"
@@ -245,7 +245,8 @@ main() {
     it "of two gates under a push, the newest one is found" with_processes " 10 1 500 git push origin fix/one" " 11 10 400 zsh /repo/githooks/gate-tree.zsh full" " 30 1 90 git push origin fix/two" " 31 30 80 zsh /repo/githooks/gate-tree.zsh full" -- says_exactly "80 fix/two" gc_find_gate
 
     scenario "The clock reads how long the python image has been building"
-    it "it is a whole number of seconds (0 when nothing builds)" says_a_whole_number gc_create_python_seconds
+    it "a build that has run 500 seconds is reported as 500" with_processes " 500 /bin/zsh bin/vde create python" -- says_exactly 500 gc_create_python_seconds
+    it "no build running: 0" with_processes " 20 zsh some-other-program" -- says_exactly 0 gc_create_python_seconds
 
     scenario "The clock watches the repository it is run from"
     it "run inside a repository, it watches that repository" the_clock_would_watch_the_repository_in "${WORK}/repo" "${WORK}/repo"

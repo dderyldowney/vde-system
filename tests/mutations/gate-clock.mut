@@ -1,0 +1,9 @@
+# Mutants for bin/vde-gate-clock.zsh (#985), judged by tests/unit/vde-gate-clock.test.zsh.
+# @forge (Governance Sentinel)
+GC-WARM-REASON-DROPPED	bin/vde-gate-clock.zsh	print -r -- "warm the build cache holds ${size} and no image input changed"	print -r -- "warm "	tests/unit/vde-gate-clock.test.zsh
+GC-CHANGED-FILE-NOT-NAMED	bin/vde-gate-clock.zsh	print -r -- "cold ${what} changed since the last gate (cache ${size})"	print -r -- "cold changed since the last gate (cache ${size})"	tests/unit/vde-gate-clock.test.zsh
+GC-BASE-BUILD-LEFT-OUT-OF-TIME-LEFT	bin/vde-gate-clock.zsh	local -F total=$(( a + s + b + p + d ))	local -F total=$(( a + s + p + d ))	tests/unit/vde-gate-clock.test.zsh
+GC-TEXT-TAKEN-FOR-A-NUMBER	bin/vde-gate-clock.zsh	if [[ "$1" == <->(|.<->) ]]; then	if true; then	tests/unit/vde-gate-clock.test.zsh
+GC-PYTHON-BUILD-SECONDS-ALWAYS-ZERO	bin/vde-gate-clock.zsh	[[ -n "${line}" ]] && print -r -- "${${=line}[1]}" || print 0	print 0	tests/unit/vde-gate-clock.test.zsh
+GC-UNUSABLE-STEP-SECONDS-USED	bin/vde-gate-clock.zsh	sys.argv[2] and d.get("result") == "pass" and usable(d.get("seconds"))	sys.argv[2] and d.get("result") == "pass"	tests/unit/vde-gate-clock.test.zsh
+GC-OLDEST-GATE-TAKEN-FOR-NEWEST	bin/vde-gate-clock.zsh	(newest_seconds is None or et < newest_seconds)	(newest_seconds is None or et > newest_seconds)	tests/unit/vde-gate-clock.test.zsh

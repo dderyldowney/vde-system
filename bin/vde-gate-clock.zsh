@@ -227,8 +227,8 @@ gc_default_repo() {
     git rev-parse --show-toplevel 2>/dev/null || print -r -- "${_VDE_GC_SELF:A:h:h}"
 }
 
-# gc_main [repo]: shows the clock for the running push gate until Ctrl-C.
-gc_main() {
+# main [repo]: shows the clock for the running push gate until Ctrl-C.
+main() {
     local REPO="${1:-$(gc_default_repo)}"
     local -F AUDIT=8 SUITE=160 POL=935 DOCS=30
     local SRC_NOTE='baseline'
@@ -306,4 +306,4 @@ gc_main() {
 }
 
 # GC_SELFTEST=1 loads the functions only (tests/unit/vde-gate-clock.test.zsh).
-[[ "${GC_SELFTEST:-}" == 1 ]] || gc_main "$@"
+[[ "${GC_SELFTEST:-}" == 1 ]] || main "$@"
