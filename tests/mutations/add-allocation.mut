@@ -1,0 +1,13 @@
+# Mutants for tests/unit/vde-add-allocation.test.zsh (#671, #879).
+# @armor (Engine Core)
+AA-ALIAS-GATE-DISABLED	bin/add-vm-type	    if [[ -n "${_claim}" ]]; then	    if [[ -n "${_claim}" && 0 -eq 1 ]]; then	tests/unit/vde-add-allocation.test.zsh
+AA-BACKUP-DROPPED	bin/add-vm-type	    cp "${VM_TYPES_CONF}" "${backup_file}"	    :	tests/unit/vde-add-allocation.test.zsh
+AA-PROBE-FAILURE-KEEPS-LOCK	lib/vde-docker	rm -rf "${lock_dir}" 2>/dev/null || true	:	tests/unit/vde-add-allocation.test.zsh
+AA-REGISTRY-NOT-READ-FIRST	lib/vde-docker	if grep -q "|${port}$" "${VM_TYPES_CONF}" 2>/dev/null; then	if false; then	tests/unit/vde-add-allocation.test.zsh
+AA-OWNER-NOT-RECORDED	lib/vde-docker	echo "$$" > "${lock_dir}/pid" 2>/dev/null || true	:	tests/unit/vde-add-allocation.test.zsh
+AA-REAPER-IGNORES-GRACE	lib/vde-docker	port-*.lock(N/ms+${grace})	port-*.lock(N/)	tests/unit/vde-add-allocation.test.zsh
+AA-REAPER-IGNORES-LIVE-OWNER	lib/vde-docker	kill -0 "${owner}" 2>/dev/null && continue	false && continue	tests/unit/vde-add-allocation.test.zsh
+AA-REAPER-IGNORES-VM-NAME	lib/vde-docker	[[ -e "${lock}/vm_name" ]] && continue	false && continue	tests/unit/vde-add-allocation.test.zsh
+AA-REAPER-IGNORES-PORT-RECORD	lib/vde-docker	(( ${#records} )) && grep -qsx -- "${port}" "${records[@]}" && continue	false && continue	tests/unit/vde-add-allocation.test.zsh
+AA-REAPER-NEVER-RECLAIMS	lib/vde-docker	rm -rf "${lock}"	:	tests/unit/vde-add-allocation.test.zsh
+AA-OLDER-ALLOCATOR-FORKED	lib/vm-common	find_available_ssh_port "${1:-2200}" "${2:-2299}" "${skip_probe}"	echo "${1:-2200}"	tests/unit/vde-add-allocation.test.zsh

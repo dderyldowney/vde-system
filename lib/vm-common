@@ -1192,62 +1192,16 @@ find_next_available_port() {
     return ${VDE_ERR_GENERAL}
 }
 
-# Find available port in range (Atomic Reservation Strategy VDE v2.0.6 Hardened)
-# Args: [min_port] [max_port] [exclude_ports_str]
+# Find available port in range. This used to be a second copy of the allocator in lib/vde-docker, with the same
+# defects (a failed probe kept its lock for good, the owner was never recorded, the registry was read last). One
+# implementation now: find_available_ssh_port, so lock handling and reclaiming stale locks are fixed in one place (#671).
+# Args: [min_port] [max_port] [exclude_ports_str: unused, as before]
 # Returns: Outputs port number
 find_available_port() {
-    local min_port=$1
-    local max_port=$2
-    local registry_dir="${VDE_CACHE_DIR}/port-registry"
-    
-    mkdir -p "${registry_dir}"
-    
-    local port=${min_port}
-    while [[ ${port} -le ${max_port} ]]; do
-        # Atomic Reservation: mkdir is atomic across processes
-        if mkdir "${registry_dir}/port-${port}.lock" 2>/dev/null; then
-            
-            # THE SEEKER'S RECON (Section 10.3): Hardened Physical Handshake
-            # 1. Dynamic Identity: Prevent name collisions on Darwin
-            local probe_name="vde-recon-probe-${port}-${RANDOM}"
-            
-            # 2. Resource Jitter (Section 11.2): Allow Docker-on-macOS socket to breathe
-            local jitter_val=$(( (RANDOM % 20) + 10 ))
-            zmodload zsh/zselect 2>/dev/null && zselect -t ${jitter_val}
-            
-            # 3. Sovereign Timeout (3s Strike): Prevent hangs on port conflict
-            if [[ "${VDE_CI_MODE:-0}" == "1" ]]; then
-                # In CI mode, we assume the port is clear if we got the lock
-                # (We can't reliably run containers in many CI environments)
-                echo "${port}"
-                return 0
-            fi
-
-            ( docker run --rm --name "${probe_name}" --entrypoint /bin/true -p "${port}:22" vde-base >/dev/null 2>&1 ) & local _probe_pid=$!
-            ( zmodload zsh/zselect 2>/dev/null && zselect -t 300 2>/dev/null; kill -9 $_probe_pid 2>/dev/null ) & local _timer_pid=$!
-            
-            wait $_probe_pid
-            local _probe_rc=$?
-            kill -9 $_timer_pid 2>/dev/null
-            
-            # 4. Sentinel Audit (Section 12): Purge ephemeral spirit
-            docker rm -f "${probe_name}" >/dev/null 2>&1
-            
-            if [[ $_probe_rc -ne 0 ]]; then
-                # Port is a Ghost or occupied by Scavengers
-                touch "${registry_dir}/port-${port}.lock/STALE_HOST"
-                # Keep the lock to prevent others from retrying this failed port immediately
-                port=$((port + 1))
-                continue
-            fi
-            
-            # Port is verified clear.
-            echo "${port}"
-            return 0
-        fi
-        port=$((port + 1))
-    done
-    return 1
+    local skip_probe=false
+    # In CI mode a Docker probe is not possible, so the lock is trusted (the older behaviour, kept).
+    [[ "${VDE_CI_MODE:-0}" == "1" ]] && skip_probe=true
+    find_available_ssh_port "${1:-2200}" "${2:-2299}" "${skip_probe}"
 }
 
 # Allocate port for VM

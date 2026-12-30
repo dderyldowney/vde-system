@@ -195,6 +195,43 @@ vde_port_release() {
     return ${VDE_SUCCESS}
 }
 
+# Reclaim port locks nobody owns.
+# An allocation that was interrupted leaves a lock directory with no owner, and nothing else removes it. A lock is
+# stale only when ALL of these hold: no live process in <lock>/pid, no <lock>/vm_name, no <name>.port record that
+# names the port, and it is older than VDE_PORT_LOCK_GRACE seconds (default 120), so a lock being made right now is
+# never taken. Runs under a reaper lock, so two allocators do not reap together; a reaper lock left by a dead reaper
+# is dropped after five minutes.
+vde_port_reap_stale_locks() {
+    local registry_dir="${VDE_CACHE_DIR}/port-registry"
+    local grace="${VDE_PORT_LOCK_GRACE:-120}"
+    local reaper_lock="${registry_dir}/reaper.lock"
+    [[ -d "${registry_dir}" ]] || return 0
+
+    local -a dead_reaper=( ${reaper_lock}(N/ms+300) )
+    (( ${#dead_reaper} )) && rm -rf "${reaper_lock}"
+    mkdir "${reaper_lock}" 2>/dev/null || return 0   # another allocator is reaping
+
+    {
+        local -a records=( "${registry_dir}"/*.port(N) )
+        local -a old_locks=( "${registry_dir}"/port-*.lock(N/ms+${grace}) )
+        local lock port owner
+        for lock in "${old_locks[@]}"; do
+            port="${${lock:t}#port-}"
+            port="${port%.lock}"
+            [[ -e "${lock}/vm_name" ]] && continue
+            owner=""
+            [[ -r "${lock}/pid" ]] && owner="$(<"${lock}/pid")"
+            [[ "${owner}" == <-> ]] && kill -0 "${owner}" 2>/dev/null && continue
+            (( ${#records} )) && grep -qsx -- "${port}" "${records[@]}" && continue
+            vde_log_info "Reclaiming the stale lock of port ${port}" "port"
+            rm -rf "${lock}"
+        done
+    } always {
+        rmdir "${reaper_lock}" 2>/dev/null
+    }
+    return 0
+}
+
 # Find available SSH port in range
 # Args: [min_port] [max_port] [skip_probe]
 # Returns: Outputs port number to stdout
@@ -209,12 +246,24 @@ find_available_ssh_port() {
 
     vde_log_debug "Searching for SSH port in range ${min_port}-${max_port} (skip_probe=${skip_probe})" "port"
 
+    # Locks nobody owns would otherwise block their ports for good.
+    vde_port_reap_stale_locks
+
     local port=${min_port}
     while [[ ${port} -le ${max_port} ]]; do
         local lock_dir="${registry_dir}/port-${port}.lock"
 
-        # 1. KERNEL REFEREE: Attempt to claim this specific port lock
+        # 1. HUB REGISTRY CHECK FIRST: a port the registry already holds needs no lock and no Docker round-trip.
+        if grep -q "|${port}$" "${VM_TYPES_CONF}" 2>/dev/null; then
+            vde_log_debug "Port ${port} is pre-defined in Beskar. Skipping." "port"
+            port=$((port + 1))
+            continue
+        fi
+
+        # 2. KERNEL REFEREE: Attempt to claim this specific port lock
         if mkdir "${lock_dir}" 2>/dev/null; then
+            # Record the owner at once: a lock with no owner is what the reaper reclaims.
+            echo "$$" > "${lock_dir}/pid" 2>/dev/null || true
             vde_log_info "Probing port ${port}..." "port"
 
             # Skip physical handshake if requested (trust registry + lock)
@@ -227,36 +276,24 @@ find_available_ssh_port() {
                 docker rm -f "vde-port-probe-${port}" >/dev/null 2>&1
 
                 if ! docker run --rm --name "vde-port-probe-${port}" -p "${port}:${VDE_CONTAINER_SSH_PORT:-22}" vde-base true >/dev/null 2>&1; then
-                    # Port is a Ghost or occupied by Scavengers
+                    # Port is a Ghost or occupied by Scavengers: give the lock back, so it leaks nothing.
                     vde_log_warn "Port ${port} is occupied (Ghost or Scavenger). Skipping." "port"
-                    touch "${lock_dir}/STALE_HOST"
-                    # Keep the lock to prevent others from retrying this failed port immediately
+                    rm -rf "${lock_dir}" 2>/dev/null || true
                     port=$((port + 1))
                     continue
                 fi
             fi
 
-            # 2. HUB REGISTRY CHECK: Ensure it's not pre-defined in Beskar
-
-            if grep -q "|${port}$" "${VM_TYPES_CONF}" 2>/dev/null; then
-                vde_log_warn "Port ${port} is pre-defined in Beskar. Skipping." "port"
-                rm -rf "${lock_dir}" 2>/dev/null || true
-                port=$((port + 1))
-                continue
-            fi
-
             # Port is verified clear across all authorities.
             vde_log_success "Port ${port} verified clear." "port"
             echo "${port}"
-            # Record owner
-            echo "$$" > "${lock_dir}/pid" 2>/dev/null || true
             return ${VDE_SUCCESS}
         else
             vde_log_debug "Port ${port} is already locked by another process. Skipping." "port"
         fi
-        
+
         port=$((port + 1))
-        
+
         # Tiny stagger to avoid perfect loop synchronization (Rule 23)
         local stagger_ms=$(( (RANDOM % 20) + 1 ))
         local stagger_sec=$(( stagger_ms / 1000.0 ))
