@@ -1,0 +1,56 @@
+# VDE ARCHITECTURAL RECORD
+# @forge (Governance Sentinel)
+name: Repeat a unit suite
+
+# Started by hand from the Actions tab. It runs one unit suite again and again on a CI runner and prints, for every failed
+# run, the first check that failed (bin/vde-repeat-suite.zsh). Use it to catch a failure that shows once in many CI runs
+# (#962) and to read what failed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'The unit suite to repeat (tests/unit/NAME.test.zsh)'
+        required: true
+        default: 'tests/unit/vde-add-allocation.test.zsh'
+        type: string
+      runs:
+        description: 'How many times to run it'
+        required: true
+        default: '30'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: Repeat the suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script
+      - name: Install dependencies
+        shell: python3 {0}
+        timeout-minutes: 10
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
+
+      - name: Sovereign Audit (Rule A)
+        shell: zsh {0}
+        run: bin/vde-enforce-uap.zsh
+
+      # The inputs reach the shell as environment variables, never pasted into the command text.
+      - name: Repeat the suite
+        shell: zsh {0}
+        env:
+          SUITE: ${{ inputs.suite }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          [[ "${SUITE}" == tests/unit/*.test.zsh && "${SUITE}" != *..* ]] || { print -r -- "the suite must be a file named tests/unit/NAME.test.zsh"; exit 2; }
+          bin/vde-repeat-suite.zsh --runs "${RUNS}" "${SUITE}"
