@@ -332,11 +332,12 @@ vde_init_setup_ssh() {
         chmod 600 "${VDE_SSH_CONFIG}"
 
         # HARD RULE: Always sync keys to .env during init to ensure harmony.
-        # The sync may rebuild the vde-base image (VDE-CASCADE-01) and run for minutes, so say so, show its
-        # output, and report a failure with its reason (#947). Quiet mode hides the progress, never the error.
+        # The sync copies the key to .env and the build context and does not rebuild the image: the image holds no key,
+        # each spoke writes it from .env when it starts (#974). Show the sync's output and report a failure with its
+        # reason (#947). Quiet mode hides the progress, never the error.
         local -i sync_rc=0
         if [[ "${QUIET}" = "0" ]] ; then
-            echo "  Syncing SSH keys (this can rebuild the vde-base image and take several minutes)..."
+            echo "  Syncing SSH keys to the build context..."
             "${VDE_ROOT_DIR}/bin/vde" ssh-sync || sync_rc=$?
         else
             "${VDE_ROOT_DIR}/bin/vde" ssh-sync >/dev/null || sync_rc=$?
@@ -363,12 +364,17 @@ vde_init_build_base_image() {
         echo "Building foundational vde-base image..."
     fi
 
-    # Check if image already exists to avoid redundant build during init
+    # The image is built when it does not exist (an initial install). The SSH key is not in the image: each spoke writes it
+    # from .env when it starts, so a new key never needs a rebuild (#974). A changed base is rebuilt with `vde rebuild base`.
     if docker image inspect vde-base:latest >/dev/null 2>&1; then
         if [[ "${QUIET}" = "0" ]] ; then
             echo "  ✓ vde-base image already exists"
         fi
         return 0
+    fi
+
+    if [[ "${QUIET}" = "0" ]] ; then
+        echo "  The image does not exist yet; building it can take several minutes..."
     fi
 
     # Using the canonical vde-rebuild tool per mandate
