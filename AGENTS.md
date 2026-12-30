@@ -71,7 +71,7 @@ Violating any of these mandates is a failure of the agent's primary directive.
 10. **Canonical Entrypoint**: `bin/vde` is the single canonical entrypoint. All VDE operations must go through `bin/vde` subcommands; calling VDE's underlying scripts directly is out of mandate, except in tests whose explicit purpose is to unit‑test that script in isolation (not as a side effect of a normal bin/vde call). Git, GitHub (`gh`) and Docker commands are run through their own command lines; this rule does not route them through `bin/vde`.
 11. **MCP Where It Helps**: Use MCP services (`context7`, etc.) when they supply facts or a capability the local tools lack, such as current library documentation. When MCP adds nothing, use the local CLI or internal tool directly. Using a local tool is never a violation.
 12. **User-Centric Perspective**: All interactions and tests must use the canonical `vde` CLI (e.g., `vde ssh`). Never call internal `bin/` scripts directly.
-13. **Dual Approval Gate**: A push requires BOTH code-reviewer (agent) and user approval (`.gemini/RULES/review.md`).
+13. **Dual Approval Gate**: A push requires BOTH the reviewer (`/vde-review` or the `/code-review` skill) and user approval (`.gemini/RULES/review.md`).
 14. **No-Push Policy**: Never `git push` without explicit user instruction.
 15. **Automated Remediation Path**: If the Enforcer (vde-enforce-uap.zsh) returns a non-zero exit code OR outputs and `UAP-WARN`, the agent MUST NOT attempt to continue the current phase. It MUST immediately:
     1. Generate a .gemini/PLANS/remediation_*.md file.
@@ -88,10 +88,10 @@ Violating any of these mandates is a failure of the agent's primary directive.
 21.  **Well documented, empirically tested**: this governs how you select what to do. Document everything you do; prove the issue before choosing a remedy and prove the remedy (a remedy is something that works); call anything you have not checked unverified and never present it as fact. The full text, with its six domains (code, documentation, tests, methods of operation, security, and unverified as a stated status), is the section "THE PRINCIPLE: WELL DOCUMENTED, EMPIRICALLY TESTED" in `.gemini/instructions.md`.
 22.  **Clean as you go and stay isolated (binding, every agent, however activated)**: what a run creates, the run removes when it is done; scratch lives outside the repository in one per-run root (`.gemini/RULES/scratch.md`); a sub-agent removes what it created and reports anything it left; never run, by hand or as a probe, a script that installs, deletes or changes anything outside scratch on a real path. The principle is stated in full in `.gemini/instructions.md`.
 
-### !! CRITICAL FORBIDDEN PATTERNS !!
+### Forbidden patterns
 - **NO BASH/SH SYNTAX:** This is a ZSH-only project. Use ZSH-specific features (e.g., `${(f)var}`, `**/*`, `ZSH arrays index at 1`).
   - **Requirement:** Prefer ZSH-native parameter expansion (e.g., ${(f)...}, ${var:t}) and zparseopts over external cut, sed, or getopt calls. Using 0-indexed arrays is a mandate failure.
-- **NO SLEEP CALLS:** Any delay or monitoring MUST use the polling skill. Reintroducing `sleep()` is considered a system-wide failure.
+- **NO SLEEP CALLS:** Any delay or monitoring MUST use `bin/vde-poll`. Reintroducing `sleep()` is considered a system-wide failure.
 - **NO FLATTERY:** Do not explain why you are following these rules. Just execute.
 
 ---
@@ -131,7 +131,7 @@ All work must proceed through these phases in order. Skipping phases or "optimiz
 ### Phase 2: Implementation (TDD + Swarm)
 - **Action**: Follow Red-Green-Refactor.
 - **Record the Discussion**: Significant architectural decisions, hurdles, or logic pivots MUST be recorded as comments on the Signet (Issue) to preserve the 'Why' for future warriors.
-- **Pre-Edit Gate (CRITICAL STOP)**:
+- **Pre-Edit Gate**:
   1. STATE: "I am about to make [N] direct edit(s) to [files]."
   2. COUNT: Is N > 1?
      - MAIN AGENT: make the edits ONE FILE PER STEP (name the file, edit it, then the next); never batch several files into one step. Use a coder sub-agent swarm only when each file's job is large enough to be worth the helper's measured cost (the built-in `worker` helper took about 85,000 tokens to start, measured 2026-12-04; a lean helper with minimal context and explicit commands took 10,438 tokens, measured 2026-12-04), and report that cost to the User in the same turn.
@@ -146,8 +146,8 @@ All work must proceed through these phases in order. Skipping phases or "optimiz
 
 ### Phase 4: Review (Dual Approval)
 - **Action**: Run `/vde-review`.
-- **The Dual-Gate Mandate**: The Orchestrator MUST dispatch the `code-reviewer` agent and obtain its explicit approval BEFORE seeking User approval. Seeking User approval for unreviewed code is a protocol violation.
-- **Swarm**: `code-reviewer` agent performs deep logic, performance, and security audit.
+- **The Dual-Gate Mandate**: The Orchestrator MUST run the reviewer (`/vde-review` or the `/code-review` skill) and obtain its explicit approval BEFORE seeking User approval. Seeking User approval for unreviewed code is a protocol violation.
+- **Review scope**: the reviewer performs a deep logic, performance, and security audit.
 - **Exit Gate**: **Reviewer Approval AND THEN User Approval**.
 
 ### Phase 5: Finalization
