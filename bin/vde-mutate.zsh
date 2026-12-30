@@ -249,14 +249,26 @@ main() {
     # word alone is not enough: a passing line such as "[PASS] R5 ... b FAIL with its first FAIL line" would be named as the reason a
     # mutant died (shown on the touched-suites catalogue), and a kill by the wrong test is not evidence.
     first_fail() {
-        setopt localoptions extendedglob
         local l=""
         l="$(grep -m1 -a -E $'^[[:space:]]*(\e\\[[0-9;:]*m)*[[:space:]]*(\\[FAIL\\]|FAIL([^[:alnum:]_]|$))' "${SCRATCH}/out.txt" 2>/dev/null)"
         [[ -n "${l}" ]] || l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"
+        tidy "${l}" 160
+    }
+    # tidy TEXT MAX: TEXT without colour codes, trimmed, safe inside a JSON string, at most MAX characters
+    tidy() {
+        setopt localoptions extendedglob
+        local l="$1"
         l="${l//$'\e'\[[0-9;:]#m/}"
         l="${l##[[:space:]]#}"
         l="${l//\\/}"; l="${l//\"/\'}"; l="${l//[[:cntrl:]]/ }"
-        print -r -- "${l[1,160]}"
+        print -r -- "${l[1,$2]}"
+    }
+    # the end of the last run's output (its last two non-blank lines), for a suite that fails without a FAIL line, such as one
+    # that stops on an error: the exit code alone does not say what went wrong
+    last_output() {
+        local t
+        t="$(grep -a -v '^[[:space:]]*$' "${SCRATCH}/out.txt" 2>/dev/null | tail -n 2)"
+        tidy "${t//$'\n'/ / }" 200
     }
     for (( i = 1; i <= ${#ids}; i++ )); do
         suite="${suites[i]}"
@@ -267,7 +279,8 @@ main() {
         fi
         run_suite "${suite}"; rc=$?
         if (( rc != 0 )); then
-            print -r -- "no verdict: ${suite} fails on the unmutated tree (exit ${rc}); fix or drop it before judging mutants" >&2
+            by="$(first_fail)"; [[ -n "${by}" ]] || by="$(last_output)"; [[ -n "${by}" ]] || by="(no output)"
+            print -r -- "no verdict: ${suite} fails on the unmutated tree (exit ${rc}); first failure: ${by}; fix or drop it before judging mutants" >&2
             return 4
         fi
     done
