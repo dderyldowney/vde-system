@@ -129,7 +129,18 @@ vde_test_stop_recorded_agent() {
     pid="${match[1]}"
     args="$(ps -o args= -p "${pid}" 2>/dev/null)"
     [[ "${args}" == *ssh-agent* && "${args}" == *"${home}/"* ]] || return 0
-    kill -TERM "${pid}" 2>/dev/null
+    # TERM first; an agent that has not gone after a second is killed, and the function returns only when it is gone, so the
+    # folder is never removed under a running agent.
+    local signal
+    local -i tries
+    zmodload zsh/zselect 2>/dev/null
+    for signal in TERM KILL; do
+        kill -"${signal}" "${pid}" 2>/dev/null
+        for (( tries = 0; tries < 100; tries++ )); do
+            kill -0 "${pid}" 2>/dev/null || return 0
+            zselect -t 1 2>/dev/null
+        done
+    done
     return 0
 }
 
@@ -152,7 +163,10 @@ vde_test_env_dir() {
 
 # _vde_scratch_ours <path>: status 0 when the path is one this library may stop processes for.
 _vde_scratch_ours() {
-    [[ "$1" == /?*/?*/?* && ( "${1:t}" == s.* || "${1:t}" == vde-test-projects.* || "${1:t}" == jobhome.* || "${1:t}" == rerunhome.* ) ]]
+    # The scratch base itself (vde-test-projects.*) can be directly under /tmp, two components deep, when a suite is run by hand
+    # with no TMPDIR; every other scratch folder lives inside one, so it is at least three components deep.
+    [[ "$1" == /?*/?* && "${1:t}" == vde-test-projects.* ]] && return 0
+    [[ "$1" == /?*/?*/?* && ( "${1:t}" == s.* || "${1:t}" == jobhome.* || "${1:t}" == rerunhome.* ) ]]
 }
 
 # vde_suite_scratch_make: prints a fresh private directory (mode 700) under the scratch base. Fails closed.

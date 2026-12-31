@@ -38,8 +38,8 @@ SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/sg.XXXXXX") || { echo "mktemp failed"; exit
 # The spine check starts the VDE ssh-agent under the HOME it is given. It gets a home of its own inside the scratch folder, and
 # the agent it starts there is stopped by the pid the home recorded before the folder is removed.
 typeset SPINE_HOME="${SCRATCH}/h"
-mkdir -p "${SPINE_HOME}"
 trap 'vde_test_stop_recorded_agent "${SPINE_HOME}"; rm -rf -- "${SCRATCH}"' EXIT
+mkdir -p "${SPINE_HOME}"
 
 # git with the developer's repository-selecting variables removed.
 clean_git() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git "$@" }

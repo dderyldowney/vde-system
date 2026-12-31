@@ -100,13 +100,15 @@ source "$1/lib/vde-test-env" || exit 1
 home="$2"
 mkdir -p "${home}/.ssh/vde"
 ssh-agent -s -a "${home}/.ssh/vde/agent.sock" > "${home}/.ssh/vde/agent_env" || exit 1
+source "${home}/.ssh/vde/agent_env" >/dev/null
+kill -0 "${SSH_AGENT_PID}" || exit 3
 vde_test_stop_recorded_agent "${home}"
 SCRIPT
 }
 
 the_helper_stops_the_agent_a_home_recorded() {
     local home="${WORK}/r" agents
-    zsh "${WORK}/recorded-run.zsh" "${ROOT}" "${home}" >/dev/null 2>&1
+    zsh "${WORK}/recorded-run.zsh" "${ROOT}" "${home}" >/dev/null 2>&1 || { print -r -- "the fixture did not start an agent and reach the cleanup (exit $?)"; return 1; }
     agents="$(agents_with_a_socket_under "${home}/")"
     [[ -z "${agents}" ]] && return 0
     print -r -- "the agent the home recorded is still running: ${agents//$'\n'/ }"
@@ -128,6 +130,36 @@ the_helper_ignores_a_recorded_pid_that_is_not_an_agent_of_that_home() {
     return 1
 }
 
+# A process that ignores SIGTERM for two seconds and whose command line is that of an ssh-agent of the given home.
+the_helper_stops_an_agent_that_ignores_the_first_signal() {
+    local home="${WORK}/s" pid
+    mkdir -p "${home}/.ssh/vde"
+    zsh -c 'trap "" TERM; zmodload zsh/zselect; zselect -t 200' ssh-agent "${home}/x" &
+    pid=$!
+    print -r -- "SSH_AGENT_PID=${pid}; export SSH_AGENT_PID;" > "${home}/.ssh/vde/agent_env"
+    zsh -c 'source "$1/lib/vde-test-env"; vde_test_stop_recorded_agent "$2"' _ "${ROOT}" "${home}" >/dev/null 2>&1
+    kill -0 "${pid}" 2>/dev/null || return 0
+    kill -KILL "${pid}" 2>/dev/null
+    print -r -- "the helper returned while the agent was still running"
+    return 1
+}
+
+# The helper script run with no TMPDIR, as a person runs a suite by hand: the scratch folder is then directly under /tmp.
+the_helper_stops_an_agent_whose_folder_is_directly_under_tmp() {
+    local folder agents
+    folder="$(env -u TMPDIR zsh "${WORK}/helper-run.zsh" "${ROOT}")" || { print -r -- "the helper script did not finish"; return 1; }
+    agents="$(agents_with_a_socket_under "${folder}/")"
+    if [[ "${folder:h}" == /tmp && "${folder:t}" == vde-test-projects.* ]]; then
+        [[ -z "${agents}" ]] && return 0
+        pkill -u "${UID}" -f -- "ssh-agent -s -a ${folder}/" 2>/dev/null
+        rm -rf -- "${folder}"
+        print -r -- "the agent is still running after the helper left: ${agents//$'\n'/ }"
+        return 1
+    fi
+    print -r -- "the scratch folder was not made directly under /tmp: ${folder}"
+    return 1
+}
+
 the_spine_suite_leaves_no_agent_behind() {
     mkdir -p "${WORK}/sp/h" "${WORK}/sp/t"
     env HOME="${WORK}/sp/h" TMPDIR="${WORK}/sp/t" VDE_SECURITY_DIR="${VDE_SECURITY_DIR:-${HOME}/.vde-security}" \
@@ -140,27 +172,15 @@ the_spine_suite_leaves_no_agent_behind() {
     return 1
 }
 
-# The names in /tmp that start with the given text, one per line.
-names_in_tmp_starting_with() {
-    local entry
-    for entry in /tmp/$1*(N); do print -r -- "${entry}"; done
-}
-
-# Runs a test file with its temporary folder under this suite's work folder, then lists what it left behind: anything in
-# that folder, and anything new in /tmp under the given name. Whatever is new in /tmp is removed here, so a failing run does not
-# leave it on the disk.
+# Runs a test file with its temporary folder under this suite's work folder, then lists what it left behind in that folder.
+# Nothing outside the work folder is looked at or removed, so another run's folders are never touched.
 leftovers_after_running() {
-    local file="$1" tmp_name="$2" before after name
+    local file="$1" name
     local -a left=()
     mkdir -p "${WORK}/run-tmp"
-    before="$(names_in_tmp_starting_with "${tmp_name}")"
     TMPDIR="${WORK}/run-tmp" timeout 300 zsh "${ROOT}/${file}" > "${WORK}/run.out" 2>&1 || {
         print -r -- "${file} did not pass:"; tail -5 "${WORK}/run.out"; return 1
     }
-    after="$(names_in_tmp_starting_with "${tmp_name}")"
-    for name in "${(@f)after}"; do
-        [[ -n "${name}" && "${before}" != *"${name}"* ]] && { left+=( "${name}" ); rm -rf -- "${name}"; }
-    done
     for name in "${WORK}/run-tmp"/*(DN); do left+=( "${name}" ); rm -rf -- "${name}"; done
     (( ${#left} == 0 )) && return 0
     print -r -- "${file} left behind:"
@@ -169,11 +189,11 @@ leftovers_after_running() {
 }
 
 the_ssh_suite_leaves_no_folder_behind() {
-    leftovers_after_running tests/unit/vde-ssh.test.zsh vde-ssh-test-
+    leftovers_after_running tests/unit/vde-ssh.test.zsh
 }
 
 the_lock_test_leaves_no_queue_folder_behind() {
-    leftovers_after_running tests/integration/vm-lifecycle-integration.test.zsh vde-test-lock-excl-
+    leftovers_after_running tests/integration/vm-lifecycle-integration.test.zsh
 }
 
 main() {
@@ -193,9 +213,13 @@ main() {
     it "an agent that is not in the helper's folder is left running" the_helper_leaves_an_agent_outside_its_folder_alone
     stop_every_agent_under_the_work_folder
 
+    scenario "The scratch helper stops an ssh-agent when the folder is made directly under /tmp"
+    it "the agent is stopped when the helper leaves" the_helper_stops_an_agent_whose_folder_is_directly_under_tmp
+
     scenario "An agent that a home recorded is stopped by the pid it recorded"
     it "the agent is stopped" the_helper_stops_the_agent_a_home_recorded
     it "a pid that is not an ssh-agent of that home is left alone" the_helper_ignores_a_recorded_pid_that_is_not_an_agent_of_that_home
+    it "an agent that ignores the first signal is gone when the helper returns" the_helper_stops_an_agent_that_ignores_the_first_signal
     stop_every_agent_under_the_work_folder
 
     scenario "The spine check suite stops the agent its run starts"
@@ -206,7 +230,7 @@ main() {
     it "after the suite has run, its folder is gone" the_ssh_suite_leaves_no_folder_behind
 
     scenario "The file-lock test removes its lock and its queue"
-    it "after the test has run, no lock queue folder is left" the_lock_test_leaves_no_queue_folder_behind
+    it "the lock test releases its lock and ticket and leaves nothing behind" the_lock_test_leaves_no_queue_folder_behind
 
     spec_summary
 }
