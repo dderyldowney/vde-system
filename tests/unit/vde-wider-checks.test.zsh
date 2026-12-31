@@ -208,13 +208,41 @@ stop_what_the_fixture_started() {
     return 0
 }
 
-main() {
-    FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-fix-XXXXXX")" || exit 1
-    SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-tmp-XXXXXX")" || exit 1
-    trap 'stop_what_the_fixture_started; rm -rf -- "${FIX}" "${SCRATCH}"' EXIT
-    [[ -f "${TOOL}" ]] || { print -r -- "the tool is missing: ${TOOL}"; exit 1; }
-    build_the_fixture
+# Runs clean_up on a fixture folder that holds a folder it cannot empty (no write permission), then puts everything back. The
+# cleanup must report that it could not remove what it made.
+the_cleanup_fails_when_a_folder_cannot_be_removed() {
+    local fixture="${FIX}" scratch="${SCRATCH}" cleanup_status=0 stuck
+    FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-stuck-XXXXXX")" || return 1
+    SCRATCH=""
+    stuck="${FIX}/stuck"
+    mkdir "${stuck}" && : > "${stuck}/file" && chmod 500 "${stuck}" || return 1
+    clean_up || cleanup_status=$?
+    chmod 700 "${stuck}"
+    rm -rf -- "${FIX}"
+    FIX="${fixture}"
+    SCRATCH="${scratch}"
+    (( cleanup_status != 0 ))
+}
 
+# The suite's three parts (suite_run, tests/lib/suite-vocabulary.zsh): the cleanup runs on every way the suite can end, a
+# signal included, so a suite killed in the middle of a scenario leaves neither its folders nor the processes it started.
+set_up() {
+    FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-fix-XXXXXX")" || return 1
+    SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-tmp-XXXXXX")" || return 1
+    [[ -f "${TOOL}" ]] || { print -r -- "the tool is missing: ${TOOL}"; return 1; }
+    build_the_fixture
+}
+
+clean_up() {
+    local folder cleanup_status=0
+    stop_what_the_fixture_started
+    for folder in "${FIX}" "${SCRATCH}"; do
+        [[ -z "${folder}" ]] || rm -rf -- "${folder}" || cleanup_status=1
+    done
+    return "${cleanup_status}"
+}
+
+the_scenarios() {
     feature "The wider checks run as one command and show why a step failed"
 
     scenario "When every step passes"
@@ -339,7 +367,14 @@ main() {
     it "the step is stopped all the same" the_process_is_gone .step-pid "the step"
     it "what the step started is stopped all the same" the_process_is_gone .child-pid "the step's child"
 
+    scenario "When the suite's own cleanup cannot remove a folder it made"
+    it "the cleanup reports it, so the suite fails" the_cleanup_fails_when_a_folder_cannot_be_removed
+
     spec_summary
 }
-main
+
+main() {
+    suite_run set_up the_scenarios clean_up
+}
+main "$@"
 exit $?

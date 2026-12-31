@@ -75,6 +75,73 @@ it() { _spec_judge status "$@"; }
 # it_finds_nothing SENTENCE CHECK [ARG...]: the sentence passes when CHECK ends with status 0 AND prints nothing.
 it_finds_nothing() { _spec_judge silent "$@"; }
 
+# --- The shape of a suite: setup, tests, cleanup (#978) ----------------------------------------------------------------------
+# A suite names its three parts and hands them to suite_run, as the last command of the file:
+#
+#   setup()   { ...make the folders, start what the tests need... }
+#   tests()   { feature "..."; scenario "..."; it "..." check; spec_summary }
+#   cleanup() { ...stop what setup started, remove what it made... }
+#   suite_run setup tests cleanup
+#   exit $?
+#
+# The cleanup runs once, on every way the suite can end: the tests finish, a sentence fails, the tests call exit, the setup
+# fails half way (so it must cope with a setup that did only part of its work), or INT, TERM or HUP arrives (the status is then
+# 128 plus the signal). An EXIT trap set inside main does not run when the suite is killed by TERM, so a suite does not rely on
+# one. A cleanup that fails fails the suite: whatever it left is a leftover. A signal that arrives while the suite waits for a
+# program it started in the foreground is handled when that program ends (zsh runs a trap between commands).
+typeset -g _SUITE_CLEANUP=""
+typeset -gi _SUITE_CLEANED=0 _SUITE_LEVEL=0
+
+# Runs the cleanup once, and only in the shell that called suite_run: zsh runs the exit hooks of a subshell too, and every
+# sentence's check runs in one (a command substitution), so without the level a check would run the cleanup under the tests.
+# A suite that uses the test environment (lib/vde-test-env) has its scratch base removed right after its cleanup, so the cleanup
+# still has the base; this function does that itself because zsh runs only the first exit hook when exit is called from inside a
+# function. The cleanup runs in a subshell: a `return` it runs while the shell is exiting would end this function early.
+_suite_clean_up() {
+    local cleanup_status=0
+    if (( ZSH_SUBSHELL == _SUITE_LEVEL && ! _SUITE_CLEANED )); then
+        _SUITE_CLEANED=1
+        ( "${_SUITE_CLEANUP}" ) || cleanup_status=$?
+        if (( ${+functions[vde_test_env_leave]} )); then vde_test_env_leave; fi
+    fi
+    return "${cleanup_status}"
+}
+
+_suite_leave_on_signal() { _suite_clean_up; exit $(( 128 + $1 )); }
+
+# While a suite runs, exit is this function: it runs the cleanup first and then ends with the status the tests asked for, or with
+# the cleanup's own status when the tests asked for 0 and the cleanup failed. An exit hook cannot do this: zsh cannot change the
+# status from a hook once a `return` in the cleanup has run.
+_suite_exit() {
+    local asked=${1:-$?} cleanup_status=0
+    _suite_clean_up || cleanup_status=$?
+    (( asked == 0 && cleanup_status != 0 )) && asked=${cleanup_status}
+    builtin exit "${asked}"
+}
+
+suite_run() {      # suite_run <setup function> <tests function> <cleanup function>
+    local setup="$1" tests="$2" tests_status=0 cleanup_status=0
+    _SUITE_CLEANUP="$3"
+    _SUITE_CLEANED=0
+    _SUITE_LEVEL=${ZSH_SUBSHELL}
+    TRAPHUP() { _suite_leave_on_signal 1; }
+    TRAPINT() { _suite_leave_on_signal 2; }
+    TRAPTERM() { _suite_leave_on_signal 15; }
+    functions[exit]='_suite_exit "$@"'
+    # The hook is the backstop for an end the code above does not see (builtin exit). It is first in the list: zsh may run only
+    # the first hook.
+    zshexit_functions=( _suite_clean_up ${zshexit_functions:#_suite_clean_up} )
+    if "${setup}"; then
+        "${tests}" || tests_status=$?
+    else
+        print -r -- "the suite's setup failed: ${setup}"
+        tests_status=1
+    fi
+    _suite_clean_up || cleanup_status=$?
+    (( tests_status )) && return "${tests_status}"
+    return "${cleanup_status}"
+}
+
 # A run that checked nothing is a failure.
 spec_summary() {
     print -r -- ""
