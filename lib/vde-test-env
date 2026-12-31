@@ -116,6 +116,23 @@ vde_test_env_leave() {
     return 0
 }
 
+# vde_test_stop_recorded_agent <home>: stops the ssh-agent that a VDE script run with this HOME started. lib/vde-ssh saves the
+# agent's start output (which holds SSH_AGENT_PID) in <home>/.ssh/vde/agent_env; the pid lives only in that child's
+# environment otherwise, so this file is the one record of it. The pid is stopped only while it is still an ssh-agent whose
+# command line names the home, so a stale or reused pid is never touched. Prints nothing; always returns 0.
+vde_test_stop_recorded_agent() {
+    emulate -L zsh
+    local home="$1" record pid args
+    record="${home}/.ssh/vde/agent_env"
+    [[ -n "${home}" && -f "${record}" ]] || return 0
+    [[ "$(<"${record}")" =~ 'SSH_AGENT_PID=([0-9]+)' ]] || return 0
+    pid="${match[1]}"
+    args="$(ps -o args= -p "${pid}" 2>/dev/null)"
+    [[ "${args}" == *ssh-agent* && "${args}" == *"${home}/"* ]] || return 0
+    kill -TERM "${pid}" 2>/dev/null
+    return 0
+}
+
 # vde_test_env_dir: prints the recorded scratch path. Prints nothing and returns 1 when not active.
 vde_test_env_dir() {
     emulate -L zsh

@@ -3,3 +3,7 @@
 TSL-SUBSHELL-REMOVES-THE-PARENTS-FOLDER	lib/vde-test-env	    if (( ! _VDE_TENV_ACTIVE || ZSH_SUBSHELL != _VDE_TENV_LEVEL )); then	    if (( ! _VDE_TENV_ACTIVE )); then	tests/unit/test-scratch-leaks.test.zsh
 TSL-GONE-FOLDER-LEAVES-ITS-AGENT-RUNNING	lib/vde-test-env	    elif [[ "${dir:t}" == vde-test-projects.* && ! -e "${dir}" ]]; then	    elif [[ "${dir:t}" == vde-never-matches.* && ! -e "${dir}" ]]; then	tests/unit/test-scratch-leaks.test.zsh
 TSL-SSH-SUITE-TRAP-REMOVED	tests/unit/vde-ssh.test.zsh	trap '[[ -n "${TEST_ROOT}" ]] && rm -rf -- "${TEST_ROOT}"' EXIT	:	tests/unit/test-scratch-leaks.test.zsh
+TSL-RECORDED-AGENT-NOT-STOPPED	lib/vde-test-env	    kill -TERM "${pid}" 2>/dev/null	    :	tests/unit/test-scratch-leaks.test.zsh
+TSL-ANY-RECORDED-PID-IS-STOPPED	lib/vde-test-env	    [[ "${args}" == *ssh-agent* && "${args}" == *"${home}/"* ]] || return 0	    :	tests/unit/test-scratch-leaks.test.zsh
+TSL-SPINE-SUITE-AGENT-NOT-STOPPED	tests/unit/spine-git-env-isolation.test.zsh	trap 'vde_test_stop_recorded_agent "${SPINE_HOME}"; rm -rf -- "${SCRATCH}"' EXIT	trap 'rm -rf -- "${SCRATCH}"' EXIT	tests/unit/test-scratch-leaks.test.zsh
+TSL-SPINE-SUITE-RUNS-IN-THE-CALLERS-HOME	tests/unit/spine-git-env-isolation.test.zsh	spine_out=$(env GIT_DIR="${WT_GITDIR}" HOME="${SPINE_HOME}" zsh "${SPINE}" 2>&1)	spine_out=$(env GIT_DIR="${WT_GITDIR}" zsh "${SPINE}" 2>&1)	tests/unit/test-scratch-leaks.test.zsh

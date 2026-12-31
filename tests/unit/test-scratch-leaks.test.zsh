@@ -91,6 +91,55 @@ the_helper_leaves_an_agent_outside_its_folder_alone() {
     return 1
 }
 
+# A script that starts an ssh-agent for a home folder the way lib/vde-ssh does (its output goes to agent_env, which records the
+# agent's pid), asks the helper to stop the agent that home recorded, and prints the pid.
+write_the_recorded_agent_script() {
+    cat > "${WORK}/recorded-run.zsh" <<'SCRIPT'
+typeset _ZSH_PURE=${(%):-%x}
+source "$1/lib/vde-test-env" || exit 1
+home="$2"
+mkdir -p "${home}/.ssh/vde"
+ssh-agent -s -a "${home}/.ssh/vde/agent.sock" > "${home}/.ssh/vde/agent_env" || exit 1
+vde_test_stop_recorded_agent "${home}"
+SCRIPT
+}
+
+the_helper_stops_the_agent_a_home_recorded() {
+    local home="${WORK}/r" agents
+    zsh "${WORK}/recorded-run.zsh" "${ROOT}" "${home}" >/dev/null 2>&1
+    agents="$(agents_with_a_socket_under "${home}/")"
+    [[ -z "${agents}" ]] && return 0
+    print -r -- "the agent the home recorded is still running: ${agents//$'\n'/ }"
+    return 1
+}
+
+the_helper_ignores_a_recorded_pid_that_is_not_an_agent_of_that_home() {
+    local home="${WORK}/q" decoy_pid
+    mkdir -p "${home}/.ssh/vde"
+    zsh -c 'zmodload zsh/zselect; zselect -t 3000' &
+    decoy_pid=$!
+    print -r -- "SSH_AGENT_PID=${decoy_pid}; export SSH_AGENT_PID;" > "${home}/.ssh/vde/agent_env"
+    zsh -c 'source "$1/lib/vde-test-env"; vde_test_stop_recorded_agent "$2"' _ "${ROOT}" "${home}" >/dev/null 2>&1
+    if kill -0 "${decoy_pid}" 2>/dev/null; then
+        kill "${decoy_pid}" 2>/dev/null
+        return 0
+    fi
+    print -r -- "the helper stopped a process that is not an ssh-agent of that home"
+    return 1
+}
+
+the_spine_suite_leaves_no_agent_behind() {
+    mkdir -p "${WORK}/sp/h" "${WORK}/sp/t"
+    env HOME="${WORK}/sp/h" TMPDIR="${WORK}/sp/t" VDE_SECURITY_DIR="${VDE_SECURITY_DIR:-${HOME}/.vde-security}" \
+        timeout 300 zsh "${ROOT}/tests/unit/spine-git-env-isolation.test.zsh" > "${WORK}/spine.out" 2>&1 || {
+        print -r -- "the spine suite did not pass:"; tail -5 "${WORK}/spine.out"; return 1
+    }
+    local agents="$(agents_with_a_socket_under "${WORK}/")"
+    [[ -z "${agents}" ]] && return 0
+    print -r -- "the spine suite left an agent running: ${agents//$'\n'/ }"
+    return 1
+}
+
 # The names in /tmp that start with the given text, one per line.
 names_in_tmp_starting_with() {
     local entry
@@ -132,6 +181,7 @@ main() {
     trap 'stop_every_agent_under_the_work_folder; rm -rf -- "${WORK}"' EXIT
     write_the_helper_script
     write_the_sentence_script
+    write_the_recorded_agent_script
 
     feature "A test run leaves nothing running and nothing on disk"
 
@@ -141,6 +191,15 @@ main() {
     scenario "The scratch helper stops an ssh-agent even when its folder was removed first"
     it "the agent is stopped when the helper leaves" the_helper_stops_an_agent_whose_folder_was_removed_first
     it "an agent that is not in the helper's folder is left running" the_helper_leaves_an_agent_outside_its_folder_alone
+    stop_every_agent_under_the_work_folder
+
+    scenario "An agent that a home recorded is stopped by the pid it recorded"
+    it "the agent is stopped" the_helper_stops_the_agent_a_home_recorded
+    it "a pid that is not an ssh-agent of that home is left alone" the_helper_ignores_a_recorded_pid_that_is_not_an_agent_of_that_home
+    stop_every_agent_under_the_work_folder
+
+    scenario "The spine check suite stops the agent its run starts"
+    it "no agent is left after the suite has run" the_spine_suite_leaves_no_agent_behind
     stop_every_agent_under_the_work_folder
 
     scenario "The ssh unit suite removes its throwaway folder"
