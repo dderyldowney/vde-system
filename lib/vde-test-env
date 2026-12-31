@@ -251,6 +251,125 @@ vde_suite_scratch_finish() {
     return 1
 }
 
+# --- Run-level leftover check (Signet #978, layer 2) ---------------------------------------------------------------------
+# The per-suite check above sees only what a suite leaves in its own TMPDIR. A test also makes things outside it: a throwaway
+# test home or lock queue named after the test's pid, directly under /tmp, and an ssh-agent on a socket in such a folder.
+# The runner lists them before the suites run and again after; a thing that is new and has no running owner is a leftover.
+# The base is /tmp, or VDE_LEAK_BASE (a suite points it at a fixture folder, so a planted leftover never touches /tmp).
+
+# _vde_leak_name_ok <folder name>: a name the project's tests make (the same names bin/vde-reap-scratch.zsh knows). An agent is
+# a test's only when its socket is in such a folder; any other agent is somebody else's.
+_vde_leak_name_ok() {
+    [[ "$1" == vde-ssh-test-<-> || "$1" == vde-test-lock-excl-<->(|.queue) || "$1" == vde-test-projects.* ]]
+}
+
+# _vde_leak_owner_is_running <pid>: status 0 when the process exists, 1 only when it does not. ps tells a process this user may
+# not signal (pid 1) from one that is gone, which kill -0 does not; if ps itself fails, the owner counts as running, so nothing
+# is removed on a guess.
+_vde_leak_owner_is_running() {
+    local out
+    out="$(ps -p "$1" -o pid= 2>&1)"
+    (( $? != 1 ))
+}
+
+# vde_leftover_snapshot: prints one line per thing a test run could leave under the base:
+#   "folder <path>"          a vde-ssh-test-<pid>, vde-test-lock-excl-<pid> or vde-test-lock-excl-<pid>.queue folder
+#   "agent <pid> <socket>"   an ssh-agent started with -a <socket>, the socket in a folder a test names (_vde_leak_name_ok)
+# Status 1, with the reason on standard error, when the processes cannot be listed: the snapshot would be incomplete.
+vde_leftover_snapshot() {
+    emulate -L zsh
+    setopt null_glob
+    local base="${VDE_LEAK_BASE:-/tmp}" folder processes pid args socket i
+    local -a words
+    for folder in "${base}"/vde-ssh-test-<->(/) "${base}"/vde-test-lock-excl-<->(/) "${base}"/vde-test-lock-excl-<->.queue(/); do
+        print -r -- "folder ${folder}"
+    done
+    if ! processes="$(ps -u "${UID}" -o pid=,args= 2>&1)"; then
+        print -u2 -r -- "vde_leftover_snapshot: ps failed: ${processes}"
+        return 1
+    fi
+    while read -r pid args; do
+        [[ "${args}" == (|*/)ssh-agent(| *) ]] || continue
+        words=( "${(z)args}" )
+        for (( i = 1; i < ${#words}; i++ )); do
+            [[ "${words[i]}" == -a ]] || continue
+            socket="${(Q)words[i+1]}"
+            [[ "${socket}" == "${base}"/*/* ]] && _vde_leak_name_ok "${${socket#${base}/}%%/*}" && print -r -- "agent ${pid} ${socket}"
+            break
+        done
+    done <<< "${processes}"
+}
+
+# vde_leftovers <snapshot before> <snapshot after>: prints each line of the second that is a leftover and returns 1; prints
+# nothing and returns 0 when there is none. A line is a leftover when it is not in the first snapshot and:
+#   a folder: the pid in its name is not a running process (a run still going owns its own folders);
+#   an agent: its socket file is gone, or its socket is in a leftover folder (a running agent on a live socket is not ours).
+vde_leftovers() {
+    emulate -L zsh
+    local base="${VDE_LEAK_BASE:-/tmp}" line kind rest owner socket top
+    local -a found=() leftover_folders=()
+    local -A already_there=()
+    for line in "${(@f)1}"; do already_there[${line}]=1; done
+    for line in "${(@f)2}"; do
+        [[ -n "${line}" && -z "${already_there[${line}]}" ]] || continue
+        kind="${line%% *}"
+        rest="${line#* }"
+        if [[ "${kind}" == folder ]]; then
+            owner="${${rest:t}##vde-(ssh-test|test-lock-excl)-}"
+            _vde_leak_owner_is_running "${owner%.queue}" && continue
+            leftover_folders+=( "${rest}" )
+        else
+            socket="${rest#* }"
+            top="${base}/${${socket#${base}/}%%/*}"
+            [[ ! -e "${socket}" || -n "${leftover_folders[(r)${top}]}" ]] || continue
+        fi
+        found+=( "${line}" )
+    done
+    (( ${#found} )) || return 0
+    print -rl -- "${found[@]}"
+    return 1
+}
+
+# vde_leftovers_clear <leftover lines>: removes the folders and stops the agents the lines name (clean as you go). What a line
+# named is checked again just before it is touched: a folder only when it is a real directory directly under the base, with a
+# name a test makes, and no running owner; an agent only while the process is still an ssh-agent (its program name, not only its
+# command line) on that socket, and again before the KILL. Always returns 0.
+vde_leftovers_clear() {
+    emulate -L zsh
+    local base="${VDE_LEAK_BASE:-/tmp}" line kind rest pid socket owner
+    local -i tries
+    zmodload zsh/zselect
+    for line in "${(@f)1}"; do
+        kind="${line%% *}"
+        rest="${line#* }"
+        if [[ "${kind}" == folder ]]; then
+            owner="${${rest:t}##vde-(ssh-test|test-lock-excl)-}"
+            [[ "${rest:h}" == "${base}" && "${rest:t}" == vde-(ssh-test|test-lock-excl)-<->(|.queue) && -d "${rest}" && ! -L "${rest}" ]] || continue
+            if _vde_leak_owner_is_running "${owner%.queue}"; then continue; fi    # checked again just before the removal
+            rm -rf -- "${rest}"
+        elif [[ "${kind}" == agent ]]; then
+            pid="${rest%% *}"
+            socket="${rest#* }"
+            _vde_leak_is_the_agent "${pid}" "${socket}" || continue
+            kill -TERM "${pid}"
+            for (( tries = 0; tries < 100; tries++ )); do
+                _vde_leak_is_the_agent "${pid}" "${socket}" || break
+                zselect -t 1
+            done
+            _vde_leak_is_the_agent "${pid}" "${socket}" && kill -KILL "${pid}"
+        fi
+    done
+    return 0
+}
+
+# _vde_leak_is_the_agent <pid> <socket>: status 0 while the process is an ssh-agent (program name and command line) on the socket.
+_vde_leak_is_the_agent() {
+    local program args
+    program="$(ps -p "$1" -o comm= 2>&1)" || return 1
+    args="$(ps -p "$1" -o args= 2>&1)" || return 1
+    [[ "${program}" == ssh-agent && "${args}" == (|*/)ssh-agent*"-a $2"* ]]
+}
+
 # vde_test_fmt1 <number>: one decimal place with a DOT, whatever locale the caller has set. LC_ALL overrides LC_NUMERIC, so both are pinned, and only for this one printf (the suites and steps run in the caller's own locale).
 vde_test_fmt1() {
     local LC_ALL=C LC_NUMERIC=C

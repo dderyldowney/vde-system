@@ -752,6 +752,32 @@ _vde_budget_gate() {
     rm -f -- "${tf}" ${bf:+"${bf}"}
 }
 
+# --- Run-level leftover check (Signet #978, layer 2) --------------------------------------------------------
+# The per-suite check sees only a suite's own TMPDIR. This one compares what a test run could leave under /tmp (pid-named test
+# home folders, lock queues, ssh-agents on a socket in such a folder; lib/vde-test-env) before the suites ran and after. A
+# leftover fails the run and is named; it is also removed or stopped (clean as you go). A thing a running process still owns
+# (another run) is not a leftover.
+typeset -g LEFTOVER_SNAPSHOT_BEFORE=""
+typeset -gi LEFTOVER_CHECK_BROKEN=0
+_vde_leftover_gate() {
+    local after leftovers
+    if (( LEFTOVER_CHECK_BROKEN )) || ! after="$(vde_leftover_snapshot)"; then
+        # A check that could not run is not a pass: the run fails, as it does for the time budget.
+        _vde_say "${RED}" "✗ [RUN-LEAK] the leftover check could not run: the processes could not be listed (see the message above)"
+        ((TOTAL_FAILED++))
+        FAILED_TESTS+=("run leak: the leftover check could not run")
+        _vde_junit_add "run leak" fail 0 failure "the leftover check could not run"
+        return 0
+    fi
+    leftovers="$(vde_leftovers "${LEFTOVER_SNAPSHOT_BEFORE}" "${after}")" && return 0
+    _vde_say "${RED}" "✗ [RUN-LEAK] the run left behind, outside its scratch folders:"
+    print -rl -- ${(@)${(@f)leftovers}/#/    }
+    vde_leftovers_clear "${leftovers}"
+    ((TOTAL_FAILED++))
+    FAILED_TESTS+=("run leak: ${#${(@f)leftovers}} leftover(s) outside the suites' scratch folders")
+    _vde_junit_add "run leak" fail 0 failure "${leftovers[1,500]}"
+}
+
 # _vde_budget_fail MESSAGE: the run fails; the failure is also a JUnit case so the CI summary cannot say PASS
 _vde_budget_fail() {
     _vde_say "${RED}" "✗ unit suite time budget: ${1[1,200]}"
@@ -887,6 +913,7 @@ main() {
 
 
     _vde_reap_stale_scratch
+    LEFTOVER_SNAPSHOT_BEFORE="$(vde_leftover_snapshot)" || LEFTOVER_CHECK_BROKEN=1
 
     # --- Unit suite discovery (Signet #630) -------------------------------------------------------
     typeset EXCLUSIONS_FILE="${VDE_ROOT_DIR}/tests/ci-unit-exclusions.txt"
@@ -1106,6 +1133,8 @@ main() {
     fi
 
     _vde_repeat_flake_gate
+
+    _vde_leftover_gate
 
     _vde_budget_gate
 

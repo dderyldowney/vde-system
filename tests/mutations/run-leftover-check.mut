@@ -1,0 +1,16 @@
+# Mutants for tests/run-sovereign-tests.zsh and lib/vde-test-env (#978, layer 2), judged by tests/unit/run-leftover-check.test.zsh.
+# @forge (Governance Sentinel)
+RL-GATE-NOT-CALLED	tests/run-sovereign-tests.zsh	    _vde_leftover_gate	    :	tests/unit/run-leftover-check.test.zsh
+RL-LEFTOVER-DOES-NOT-FAIL-THE-RUN	tests/run-sovereign-tests.zsh	    leftovers="$(vde_leftovers "${LEFTOVER_SNAPSHOT_BEFORE}" "${after}")" && return 0	    leftovers="$(vde_leftovers "${LEFTOVER_SNAPSHOT_BEFORE}" "${after}")"; return 0	tests/unit/run-leftover-check.test.zsh
+RL-LEFTOVERS-NOT-CLEARED	tests/run-sovereign-tests.zsh	    vde_leftovers_clear "${leftovers}"	    :	tests/unit/run-leftover-check.test.zsh
+RL-NO-SNAPSHOT-BEFORE	tests/run-sovereign-tests.zsh	    LEFTOVER_SNAPSHOT_BEFORE="$(vde_leftover_snapshot)"	    LEFTOVER_SNAPSHOT_BEFORE=""	tests/unit/run-leftover-check.test.zsh
+RL-OLD-THINGS-BLAMED	lib/vde-test-env	        [[ -n "${line}" && -z "${already_there[${line}]}" ]] || continue	        [[ -n "${line}" ]] || continue	tests/unit/run-leftover-check.test.zsh
+RL-LIVE-AGENT-BLAMED	lib/vde-test-env	            [[ ! -e "${socket}" || -n "${leftover_folders[(r)${top}]}" ]] || continue	            :	tests/unit/run-leftover-check.test.zsh
+RL-RUNNING-OWNER-BLAMED	lib/vde-test-env	            _vde_leak_owner_is_running "${owner%.queue}" && continue	            :	tests/unit/run-leftover-check.test.zsh
+RL-AGENTS-NOT-LISTED	lib/vde-test-env	            [[ "${socket}" == "${base}"/*/* ]] && _vde_leak_name_ok "${${socket#${base}/}%%/*}" && print -r -- "agent ${pid} ${socket}"	            :	tests/unit/run-leftover-check.test.zsh
+RL-ANY-FOLDER-NAME-COUNTS-FOR-AN-AGENT	lib/vde-test-env	            [[ "${socket}" == "${base}"/*/* ]] && _vde_leak_name_ok "${${socket#${base}/}%%/*}" && print -r -- "agent ${pid} ${socket}"	            [[ "${socket}" == "${base}"/*/* ]] && print -r -- "agent ${pid} ${socket}"	tests/unit/run-leftover-check.test.zsh
+RL-OWNER-CHECKED-BY-KILL-NOT-PS	lib/vde-test-env	    out="$(ps -p "$1" -o pid= 2>&1)"	    out="$(kill -0 "$1" 2>&1)"	tests/unit/run-leftover-check.test.zsh
+RL-PS-FAILURE-IGNORED	lib/vde-test-env	    if ! processes="$(ps -u "${UID}" -o pid=,args= 2>&1)"; then	    if false; then	tests/unit/run-leftover-check.test.zsh
+RL-CLEAR-DOES-NOT-CHECK-THE-OWNER-AGAIN	lib/vde-test-env	            if _vde_leak_owner_is_running "${owner%.queue}"; then continue; fi    # checked again just before the removal	            :	tests/unit/run-leftover-check.test.zsh
+RL-CLEAR-TRUSTS-THE-COMMAND-LINE	lib/vde-test-env	    [[ "${program}" == ssh-agent && "${args}" == (|*/)ssh-agent*"-a $2"* ]]	    [[ "${args}" == (|*/)ssh-agent*"-a $2"* ]]	tests/unit/run-leftover-check.test.zsh
+RL-BROKEN-CHECK-PASSES	tests/run-sovereign-tests.zsh	    if (( LEFTOVER_CHECK_BROKEN )) || ! after="$(vde_leftover_snapshot)"; then	    if false; then	tests/unit/run-leftover-check.test.zsh
