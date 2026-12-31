@@ -7,3 +7,4 @@ GC-TEXT-TAKEN-FOR-A-NUMBER	bin/vde-gate-clock.zsh	if [[ "$1" == <->(|.<->) ]]; t
 GC-PYTHON-BUILD-SECONDS-ALWAYS-ZERO	bin/vde-gate-clock.zsh	[[ -n "${line}" ]] && print -r -- "${${=line}[1]}" || print 0	print 0	tests/unit/vde-gate-clock.test.zsh
 GC-UNUSABLE-STEP-SECONDS-USED	bin/vde-gate-clock.zsh	sys.argv[2] and d.get("result") == "pass" and usable(d.get("seconds"))	sys.argv[2] and d.get("result") == "pass"	tests/unit/vde-gate-clock.test.zsh
 GC-OLDEST-GATE-TAKEN-FOR-NEWEST	bin/vde-gate-clock.zsh	(newest_seconds is None or et < newest_seconds)	(newest_seconds is None or et > newest_seconds)	tests/unit/vde-gate-clock.test.zsh
+GC-PUSH-INSTRUCTIONS-DO-NOT-NAME-THE-CLOCK	docs/development/github-lifecycle.md	run `zsh bin/vde-gate-clock.zsh` in a second terminal (Ctrl-C stops it)	run the clock in a second terminal (Ctrl-C stops it)	tests/unit/vde-gate-clock.test.zsh

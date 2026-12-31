@@ -190,6 +190,13 @@ the_clock_would_watch_the_repository_in() {
     [[ "${chosen:A}" == "${expected:A}" ]] || { print -r -- "it chose: ${chosen}"; return 1; }
 }
 
+# the_push_instructions_name_the_clock: the pre-push gate section of the GitHub lifecycle guide tells a developer how to watch a gate.
+the_push_instructions_name_the_clock() {
+    local guide="${ROOT}/docs/development/github-lifecycle.md" section
+    section="${"$(<"${guide}")"#*## 6. The Pre-Push Gate}"
+    [[ "${section%%$'\n## 7.'*}" == *"zsh bin/vde-gate-clock.zsh"* ]]
+}
+
 main() {
     WORK="$(mktemp -d "${TMPDIR:-/tmp}/vde-gate-clock-test-XXXXXX")" || exit 1
     trap 'rm -rf -- "${WORK}"' EXIT
@@ -251,6 +258,9 @@ main() {
     scenario "The clock watches the repository it is run from"
     it "run inside a repository, it watches that repository" the_clock_would_watch_the_repository_in "${WORK}/repo" "${WORK}/repo"
     it "run outside any repository, it watches the repository it belongs to" the_clock_would_watch_the_repository_in "${WORK}/not-a-repository" "${ROOT}"
+
+    scenario "The push instructions tell a developer how to watch a gate"
+    it "the pre-push gate section of the lifecycle guide names the clock command" the_push_instructions_name_the_clock
 
     spec_summary
 }
