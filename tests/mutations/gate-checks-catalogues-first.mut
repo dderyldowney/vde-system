@@ -1,0 +1,10 @@
+# Mutants for githooks/gate-tree.zsh, lib/vde-gate-commits, bin/vde-mutate.zsh and .github/workflows/vde-ci.yml (#995), judged by tests/unit/gate-checks-catalogues-first.test.zsh.
+# @forge (Governance Sentinel)
+GCF-CATALOGUE-STEP-NOT-RUN	githooks/gate-tree.zsh	        _gate_timed "Mutation catalogues" _gate_catalogues || return $?	        :	tests/unit/gate-checks-catalogues-first.test.zsh
+GCF-STALE-MUTANT-IGNORED	githooks/gate-tree.zsh	        "${VDE_ROOT_DIR}"/tests/mutations/*.mut || _rc=$?	        "${VDE_ROOT_DIR}"/tests/mutations/*.mut || true	tests/unit/gate-checks-catalogues-first.test.zsh
+GCF-STEP-RUN-EVEN-WITH-NO-CATALOGUE	githooks/gate-tree.zsh	    if (( ${#_catalogues} )); then	    if true; then	tests/unit/gate-checks-catalogues-first.test.zsh
+GCF-CI-STEP-CHECKS-NOTHING	.github/workflows/vde-ci.yml	        run: bin/vde-mutate.zsh --check tests/mutations/*.mut	        run: "true"	tests/unit/gate-checks-catalogues-first.test.zsh
+GCF-STALE-CATALOGUE-REPORTED-AS-THE-AUDIT	githooks/gate-tree.zsh	        return 8	        return 1	tests/unit/gate-checks-catalogues-first.test.zsh
+GCF-STATUS-8-NAMED-AS-THE-AUDIT	lib/vde-gate-commits	        8) print -r -- "the mutation catalogues" ;;	        8) print -r -- "the Sovereign Audit" ;;	tests/unit/gate-checks-catalogues-first.test.zsh
+GCF-PLAN-JOB-DOES-NOT-CHECK	.github/workflows/vde-ci.yml	        run: zsh bin/vde-mutate.zsh --check tests/mutations/*.mut	        run: zsh bin/vde-mutate.zsh --help	tests/unit/gate-checks-catalogues-first.test.zsh
+GCF-TOOL-SAYS-IT-IS-NOT-IN-THE-GATE	bin/vde-mutate.zsh	# Where it runs: the pre-push gate and the CI jobs run "--check" first, so a stale row stops them within a second	# Not yet done (stated, not hidden): this tool is not in the pre-push gate; only the CI job runs it on the catalogues.	tests/unit/gate-checks-catalogues-first.test.zsh
