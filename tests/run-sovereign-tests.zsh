@@ -758,9 +758,17 @@ _vde_budget_gate() {
 # leftover fails the run and is named; it is also removed or stopped (clean as you go). A thing a running process still owns
 # (another run) is not a leftover.
 typeset -g LEFTOVER_SNAPSHOT_BEFORE=""
+typeset -gi LEFTOVER_CHECK_BROKEN=0
 _vde_leftover_gate() {
     local after leftovers
-    after="$(vde_leftover_snapshot)"
+    if (( LEFTOVER_CHECK_BROKEN )) || ! after="$(vde_leftover_snapshot)"; then
+        # A check that could not run is not a pass: the run fails, as it does for the time budget.
+        _vde_say "${RED}" "✗ [RUN-LEAK] the leftover check could not run: the processes could not be listed (see the message above)"
+        ((TOTAL_FAILED++))
+        FAILED_TESTS+=("run leak: the leftover check could not run")
+        _vde_junit_add "run leak" fail 0 failure "the leftover check could not run"
+        return 0
+    fi
     leftovers="$(vde_leftovers "${LEFTOVER_SNAPSHOT_BEFORE}" "${after}")" && return 0
     _vde_say "${RED}" "✗ [RUN-LEAK] the run left behind, outside its scratch folders:"
     print -rl -- ${(@)${(@f)leftovers}/#/    }
@@ -905,7 +913,7 @@ main() {
 
 
     _vde_reap_stale_scratch
-    LEFTOVER_SNAPSHOT_BEFORE="$(vde_leftover_snapshot)"
+    LEFTOVER_SNAPSHOT_BEFORE="$(vde_leftover_snapshot)" || LEFTOVER_CHECK_BROKEN=1
 
     # --- Unit suite discovery (Signet #630) -------------------------------------------------------
     typeset EXCLUSIONS_FILE="${VDE_ROOT_DIR}/tests/ci-unit-exclusions.txt"

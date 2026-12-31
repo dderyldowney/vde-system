@@ -8,6 +8,7 @@ typeset -g _VDE_SELF="${0:A}"
 # Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
+zmodload zsh/zselect
 
 # Unit tests: the run-level leftover check (issue #978, layer 2). The per-suite check sees only what a suite leaves in its own
 # private TMPDIR. Some tests make a folder or start an ssh-agent outside it (a throwaway test home named after the test's pid,
@@ -75,6 +76,30 @@ exit 0
 STUB
 }
 
+a_suite_that_loses_the_socket_of_an_agent_that_is_not_a_test_agent() {
+    write_a_suite f-unrelated-agent <<'STUB'
+#!/usr/bin/env zsh
+folder="${VDE_LEAK_BASE}/vde-some-session-folder"
+mkdir -p "${folder}"
+eval "$(ssh-agent -s -a "${folder}/agent.sock")" >/dev/null
+print -r -- "${SSH_AGENT_PID}" > "${RP_STATE}/unrelated-agent-pid"
+rm -rf -- "${folder}"
+exit 0
+STUB
+}
+
+a_suite_that_makes_the_folder_of_a_process_this_user_may_not_signal() {
+    write_a_suite g-folder-of-pid-1 <<'STUB'
+#!/usr/bin/env zsh
+mkdir -p "${VDE_LEAK_BASE}/vde-ssh-test-1"
+exit 0
+STUB
+}
+
+a_ps_that_fails() {
+    print -l -- '#!/usr/bin/env zsh' 'print -u2 -r -- "ps: stand-in failure"' 'exit 3' > "${FIX}/stubs/ps" && chmod +x "${FIX}/stubs/ps"
+}
+
 run_the_runner() {
     local raw
     raw="$(cd "${FIX}" && timeout 120 env -i HOME="${FIX}/callerhome" PATH="${FIX}/stubs:${PATH}" TMPDIR="${FIX}/tmproot" \
@@ -95,9 +120,32 @@ the_report_names_the_leaked_folder() {
 }
 the_leaked_agent_is_stopped() { [[ -s "${FIX}/state/leaked-agent-pid" ]] && ! kill -0 "$(<"${FIX}/state/leaked-agent-pid")" 2>/dev/null }
 the_report_names_the_leaked_agent() { the_report_has_the_text "agent $(<"${FIX}/state/leaked-agent-pid")" }
+the_unrelated_agent_is_still_running() { [[ -s "${FIX}/state/unrelated-agent-pid" ]] && kill -0 "$(<"${FIX}/state/unrelated-agent-pid")" }
+the_folder_of_pid_1_is_still_there() { [[ -d "${LEAKBASE}/vde-ssh-test-1" ]] }
 the_old_folder_is_still_there() { [[ -d "${LEAKBASE}/vde-ssh-test-999999" ]] }
 the_folder_of_the_running_process_is_still_there() { [[ -d "${LEAKBASE}/vde-ssh-test-${HELD_PID}" ]] }
 the_live_agent_is_still_running() { [[ -s "${FIX}/state/live-agent-pid" ]] && kill -0 "$(<"${FIX}/state/live-agent-pid")" }
+
+# vde_leftovers_clear is given a line for a folder whose owner is running (this very shell): it must leave the folder alone.
+clear_leaves_a_folder_whose_owner_is_running() {
+    export VDE_LEAK_BASE="${LEAKBASE}"
+    mkdir -p "${LEAKBASE}/vde-ssh-test-$$"
+    vde_leftovers_clear "folder ${LEAKBASE}/vde-ssh-test-$$"
+    [[ -d "${LEAKBASE}/vde-ssh-test-$$" ]]
+}
+
+# vde_leftovers_clear is given a line for a process whose command line says ssh-agent but that is not one: it must stay running.
+clear_leaves_a_process_that_only_looks_like_an_agent() {
+    local pid
+    export VDE_LEAK_BASE="${LEAKBASE}"
+    ( exec -a ssh-agent zsh -c 'zmodload zsh/zselect; zselect -t 500' -a "${LEAKBASE}/vde-ssh-test-9/agent.sock" ) &
+    pid=$!
+    zselect -t 20
+    vde_leftovers_clear "agent ${pid} ${LEAKBASE}/vde-ssh-test-9/agent.sock"
+    zselect -t 20
+    kill -0 "${pid}" && { kill "${pid}"; return 0; }
+    return 1
+}
 
 # A process that stays alive for a while, so a folder named after its pid belongs to a running owner.
 hold_a_process() {
@@ -111,6 +159,7 @@ stop_what_the_fixture_started() {
     local -a pids=( "${STARTED_PIDS[@]}" )
     [[ -r "${FIX}/state/leaked-agent-pid" ]] && pids+=( "$(<"${FIX}/state/leaked-agent-pid")" )
     [[ -r "${FIX}/state/live-agent-pid" ]] && pids+=( "$(<"${FIX}/state/live-agent-pid")" )
+    [[ -r "${FIX}/state/unrelated-agent-pid" ]] && pids+=( "$(<"${FIX}/state/unrelated-agent-pid")" )
     for pid in "${pids[@]}"; do
         [[ "${pid}" == <-> ]] || continue
         args="$(ps -o args= -p "${pid}" 2>&1)"
@@ -195,6 +244,35 @@ STUB
     run_the_runner
     it "the run passes: the agent has a live socket and a running owner" the_run_ended_with 0
     it "the agent is left running" the_live_agent_is_still_running
+
+    scenario "When an ssh-agent that no test makes (its folder is not one a test names) loses its socket during the run"
+    remove_every_suite
+    a_clean_suite
+    a_suite_that_loses_the_socket_of_an_agent_that_is_not_a_test_agent
+    run_the_runner
+    it "the run passes: that agent is not this check's business" the_run_ended_with 0
+    it "the agent is left running" the_unrelated_agent_is_still_running
+
+    scenario "When a test home folder is named after a running process this user may not signal (pid 1)"
+    remove_every_suite
+    a_clean_suite
+    a_suite_that_makes_the_folder_of_a_process_this_user_may_not_signal
+    run_the_runner
+    it "the run passes: the folder has a running owner" the_run_ended_with 0
+    it "the folder is left alone" the_folder_of_pid_1_is_still_there
+
+    scenario "When the processes cannot be listed"
+    remove_every_suite
+    a_clean_suite
+    a_ps_that_fails
+    run_the_runner
+    it "the run fails: a check that could not run is not a pass" the_run_ended_with 1
+    it "the report says the check could not run" the_report_has_the_text "could not run"
+    rm -f -- "${FIX}/stubs/ps"
+
+    scenario "When the cleanup is given something that has an owner by now"
+    it "a folder whose owner is running is left alone" clear_leaves_a_folder_whose_owner_is_running
+    it "a process that only looks like an ssh-agent is left running" clear_leaves_a_process_that_only_looks_like_an_agent
 
     spec_summary
 }
