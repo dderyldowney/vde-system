@@ -1,0 +1,8 @@
+# Mutants for bin/vde-wider-checks.zsh (#996), judged by tests/unit/vde-wider-checks.test.zsh.
+# @forge (Governance Sentinel)
+WC-FAILURE-OUTPUT-HIDDEN	bin/vde-wider-checks.zsh	        without_colour "${log}" | sed 's/^/    /'	        :	tests/unit/vde-wider-checks.test.zsh
+WC-EXIT-STATUS-IGNORED	bin/vde-wider-checks.zsh	    if (( step_status == 0 )); then	    if true; then	tests/unit/vde-wider-checks.test.zsh
+WC-MISSING-SCRIPT-NOT-REPORTED	bin/vde-wider-checks.zsh	    if [[ ! -f "${ROOT}/bin/${script}" ]]; then	    if false; then	tests/unit/vde-wider-checks.test.zsh
+WC-ONLY-IGNORED	bin/vde-wider-checks.zsh	        steps=( "${asked[@]}" )	        steps=( "${STEP_NAMES[@]}" )	tests/unit/vde-wider-checks.test.zsh
+WC-LOGS-LEFT-BEHIND	bin/vde-wider-checks.zsh	trap '[[ -n "${LOGS}" ]] && rm -rf -- "${LOGS}"' EXIT	trap ':' EXIT	tests/unit/vde-wider-checks.test.zsh
+WC-FAILED-STEP-STOPS-THE-REST	bin/vde-wider-checks.zsh	    for name in "${steps[@]}"; do run_a_step "${name}"; done	    for name in "${steps[@]}"; do run_a_step "${name}"; (( FAILED )) && break; done	tests/unit/vde-wider-checks.test.zsh
