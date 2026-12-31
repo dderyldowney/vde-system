@@ -55,13 +55,17 @@ without_colour() {
 }
 
 # Runs one step's script, from the repository root, with its output in the log. Prints nothing; returns the script's status.
+# The caller's Git variables are removed so a check looks at ROOT and never at the repository the caller is in, and the
+# Sovereign Audit refreshes its base branch the way the push gate runs it.
 run_the_script() {
     local name="$1" script="${ROOT}/bin/${STEP_SCRIPT[$1]}"
     local -a catalogues=( "${ROOT}"/tests/mutations/*.mut(N) )
+    local -a environment=( env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR )
+    [[ "${name}" == sovereign-audit ]] && environment+=( VDE_SHIB_REFRESH_BASE=1 )
     case "${name}" in
-        catalogues)     ( cd "${ROOT}" && zsh "${script}" --check "${catalogues[@]}" ) ;;
-        touched-suites) ( cd "${ROOT}" && zsh "${script}" --run ) ;;
-        *)              ( cd "${ROOT}" && zsh "${script}" ) ;;
+        catalogues)     ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" --check "${catalogues[@]}" ) ;;
+        touched-suites) ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" --run ) ;;
+        *)              ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" ) ;;
     esac
 }
 
@@ -89,8 +93,8 @@ run_a_step() {
         print -r -- "    bin/${script} is missing"
         return 0
     fi
-    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1
-    step_status=$?
+    # Tested in an if, so a failing step never ends the tool when it is run with errors fatal (zsh -e).
+    if run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1; then step_status=0; else step_status=$?; fi
     if (( step_status == 0 )); then
         report_a_pass "${name}"
     else
@@ -117,8 +121,10 @@ main() {
     fi
     [[ -n "${ROOT}" ]] || ROOT="$(default_root)"
     [[ -d "${ROOT}" ]] || { print -u2 -r -- "not a directory: ${ROOT}"; return 2; }
+    ROOT="${ROOT:A}"
     LOGS="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-XXXXXX")" || return 2
 
+    print -r -- "checking ${ROOT}"
     for name in "${steps[@]}"; do run_a_step "${name}"; done
     print -r -- "wider checks: ${FAILED} failed of ${#steps} steps"
     (( FAILED == 0 ))

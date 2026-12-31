@@ -29,6 +29,7 @@ build_the_fixture() {
     print -r -- x > "${FIX}/tests/mutations/b.mut"
     for script in "${STEP_SCRIPTS[@]}"; do
         print -r -- '#!/usr/bin/env zsh
+[[ -f "${0:A:h:h}/.report-env" ]] && print -r -- "ENV GIT_DIR=${GIT_DIR:-unset} REFRESH=${VDE_SHIB_REFRESH_BASE:-unset} ${0:t}"
 cat "${0:A:h:h}/.out-${0:t}" 2>/dev/null
 exit "$(cat "${0:A:h:h}/.rc-${0:t}" 2>/dev/null || print 0)"' > "${FIX}/bin/${script}"
     done
@@ -44,12 +45,48 @@ make_a_step_fail() {      # make_a_step_fail <script> <exit code> [<output line>
 
 make_every_step_pass() {
     rm -f -- "${FIX}"/.rc-*(N) "${FIX}"/.out-*(N)
-    print -r -- "all clear" > "${FIX}/.out-vde-test-size.zsh"
+    print -rl -- "first line of the size report" "all clear" > "${FIX}/.out-vde-test-size.zsh"
 }
 
 run_the_tool() {          # run_the_tool [<tool argument>...]
     OUT="$(TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX}" "$@" 2>&1)"
     RC=$?
+}
+
+run_the_tool_from_the_parent_folder_with_a_relative_root() {
+    OUT="$(cd "${FIX:h}" && TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX:t}" 2>&1)"
+    RC=$?
+}
+
+run_the_tool_with_errors_fatal() {
+    OUT="$(TMPDIR="${SCRATCH}" zsh -e "${TOOL}" --root "${FIX}" "$@" 2>&1)"
+    RC=$?
+}
+
+run_the_tool_with_a_git_directory_set() {
+    OUT="$(GIT_DIR=/nonexistent GIT_INDEX_FILE=/nonexistent GIT_WORK_TREE=/nonexistent TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX}" "$@" 2>&1)"
+    RC=$?
+}
+
+the_steps_were_reported_in_this_order() {      # the_steps_were_reported_in_this_order STEP...
+    local line step
+    local -a seen=() wanted=( "$@" )
+    for line in "${(@f)OUT}"; do
+        for step in "${wanted[@]}"; do [[ "${line}" == "PASS ${step}"* || "${line}" == "FAIL ${step}"* ]] && seen+=( "${step}" ); done
+    done
+    [[ "${seen[*]}" == "${wanted[*]}" ]] && return 0
+    print -r -- "reported in the order: ${seen[*]}, expected: ${wanted[*]}"
+    return 1
+}
+
+every_step_was_reported_once() {
+    local step line
+    local -i count
+    for step in sovereign-audit indentation catalogues touched-suites gospel-audit test-size; do
+        count=0
+        for line in "${(@f)OUT}"; do [[ "${line}" == "PASS ${step}"* ]] && count+=1; done
+        (( count == 1 )) || { print -r -- "${step} was reported ${count} times"; return 1; }
+    done
 }
 
 the_tool_exited_with() {
@@ -101,7 +138,11 @@ main() {
     run_the_tool
     it "the tool exits 0" the_tool_exited_with 0
     it "all six steps are reported as passed" six_steps_passed
+    it "each of the six steps is reported exactly once" every_step_was_reported_once
+    it "the steps are reported in the order they are run" the_steps_were_reported_in_this_order sovereign-audit indentation catalogues touched-suites gospel-audit test-size
+    it "the report names the repository that was checked" the_output_has_the_line "checking ${FIX}"
     it "a passing step shows the last line of its output" the_output_has_the_line "all clear"
+    it "a passing step does not show an earlier line instead of its last" the_output_lacks "test-size: first line of the size report"
     it "the last line says no step failed" the_output_has_the_line "0 failed"
     it "nothing is left in the scratch folder" nothing_is_left_in_the_scratch_folder
 
@@ -145,8 +186,35 @@ main() {
     make_every_step_pass
     run_the_tool --only indentation,test-size
     it "the tool exits 0" the_tool_exited_with 0
-    it "the steps asked for ran" the_output_has_the_line "PASS indentation"
+    it "the first step asked for ran" the_output_has_the_line "PASS indentation"
+    it "the second step asked for ran" the_output_has_the_line "PASS test-size"
     it "a step not asked for did not run" the_output_lacks "sovereign-audit"
+    scenario "When the root is given as a relative path from another folder"
+    make_every_step_pass
+    run_the_tool_from_the_parent_folder_with_a_relative_root
+    it "the tool exits 0" the_tool_exited_with 0
+    it "all six steps are reported as passed" six_steps_passed
+
+    scenario "When the caller's Git variables point at another repository"
+    make_every_step_pass
+    : > "${FIX}/.report-env"
+    make_a_step_fail vde-indent-check.zsh 1 "a failing step shows its whole output"
+    run_the_tool_with_a_git_directory_set
+    it "the checks run without those variables" the_output_has_the_line "GIT_DIR=unset"
+    it "the checks never see the caller's directory" the_output_lacks "GIT_DIR=/nonexistent"
+    it "the Sovereign Audit refreshes the base branch, as the push gate does" the_output_has_the_line "REFRESH=1 vde-enforce-uap.zsh"
+    it "no other step gets that variable" the_output_has_the_line "REFRESH=unset vde-indent-check.zsh"
+    rm -f "${FIX}/.report-env"
+
+    scenario "When the tool is run with errors fatal (zsh -e) and a step fails"
+    make_every_step_pass
+    make_a_step_fail vde-enforce-uap.zsh 1 "the audit failed here"
+    run_the_tool_with_errors_fatal
+    it "the tool exits 1" the_tool_exited_with 1
+    it "the failure is reported with its output" the_output_has_the_line "the audit failed here"
+    it "the later steps still ran" the_output_has_the_line "PASS test-size"
+
+    scenario "When a step name is not known"
     run_the_tool --only no-such-step
     it "a step name the tool does not know is a usage error (exit 2)" the_tool_exited_with 2
 
