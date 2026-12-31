@@ -164,6 +164,11 @@ jobs:
         uses: ./.github/actions/lint-tools # the unit suite runs them
         timeout-minutes: 10
 
+      # A stale mutation catalogue (a line it matches was edited) fails here in about a second, not inside the Sovereign suite.
+      - name: Mutation catalogues still apply
+        shell: zsh {0}
+        run: bin/vde-mutate.zsh --check tests/mutations/*.mut
+
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
         run: bin/vde-enforce-uap.zsh

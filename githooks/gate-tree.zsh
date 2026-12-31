@@ -151,6 +151,23 @@ _gate_scrubbed() {
     env "${_VDE_GATE_SCRUB[@]}" HOME="${_GATE_HOME}" VDE_REAL_HOME="${_GATE_REAL_HOME}" ${_GATE_MARKERS_FILE:+"VDE_PRIVATE_MARKERS_FILE=${_GATE_MARKERS_FILE}"} "$@"
 }
 
+# _gate_catalogues: every mutation catalogue still applies to the tree. A stale mutant (a line it matches was edited) is found
+# here in about a second, not minutes later inside the Sovereign suite. Reads files only. 1 = a stale mutant, 4 = could not run.
+_gate_catalogues() {
+    echo "[${_SENTINEL}] [$(_gate_ts)] Checking the mutation catalogues..."
+    if [[ ! -f "${VDE_ROOT_DIR}/bin/vde-mutate.zsh" ]]; then
+        echo -e "${RED}[ERROR] bin/vde-mutate.zsh is missing. The gate could not run. Push blocked.${RESET}"
+        return 4
+    fi
+    typeset -i _rc=0
+    zsh "${VDE_ROOT_DIR}/bin/vde-mutate.zsh" --check --root "${VDE_ROOT_DIR}" "${VDE_ROOT_DIR}"/tests/mutations/*.mut || _rc=$?
+    if (( _rc != 0 )); then
+        echo -e "${RED}[ERROR] A mutation catalogue no longer applies to the tree (status ${_rc}). Push blocked.${RESET}"
+        return 1
+    fi
+    return 0
+}
+
 # _gate_audit: the Sovereign Audit (Rule A). 1 = failed, 4 = could not run.
 _gate_audit() {
     echo "[${_SENTINEL}] [$(_gate_ts)] Running Sovereign Audit (Rule A)..."
@@ -440,6 +457,11 @@ _gate_base_check() {
 # main: the steps of the chosen tier, stopping at the first failure. Returns that step's exit code.
 main() {
     _gate_load_budget || return $?
+    # A tree with no catalogue has nothing to check: the step is not run and not timed.
+    local -a _catalogues=( "${VDE_ROOT_DIR}"/tests/mutations/*.mut(N) )
+    if (( ${#_catalogues} )); then
+        _gate_timed "Mutation catalogues" _gate_catalogues || return $?
+    fi
     _gate_timed "Sovereign Audit" _gate_audit || return $?
     if [[ "${_TIER}" == full ]]; then
         _gate_timed "Sovereign suite" _gate_full_suite || return $?
