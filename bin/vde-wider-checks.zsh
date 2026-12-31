@@ -17,16 +17,19 @@ typeset _ZSH_PURE=${(%):-%x}
 #   gospel-audit      bin/vde-gospel-audit.zsh
 #   test-size         bin/vde-test-size.zsh
 #
-# Each step's output is kept in a log file in a scratch folder that is removed when the tool ends, however it ends. A passing
-# step prints PASS and the last line of its output. A failing step prints FAIL with its exit status and then its whole output,
-# nothing left out (only terminal colour codes are dropped); a step that printed nothing says so. A step whose script is
-# missing fails: it is never counted as passed. The last line says how many steps failed.
+# Each step's output is kept in a log file in a scratch folder that is removed when the tool ends, however it ends. A
+# normal end removes it; so does INT, TERM or HUP: the step that was running and what it started are stopped, and the
+# exit status is 128 plus the signal. A passing step prints PASS and the last line of its output. A failing step
+# prints FAIL with its exit status and then its whole output, nothing left out (only terminal colour codes are
+# dropped); a step that printed nothing says so. A step whose script is missing fails: it is never counted as passed.
+# The last line says how many steps failed.
 #
 # Exit codes: 0 no step failed, 1 a step failed, 2 usage error.
 
 typeset -g _VDE_SELF="${0:A}"
+zmodload zsh/zselect
 typeset -g ROOT="" LOGS=""
-typeset -gi FAILED=0
+typeset -gi FAILED=0 STEP_PID=0
 typeset -ga STEP_NAMES=( sovereign-audit indentation catalogues touched-suites gospel-audit test-size )
 typeset -gA STEP_SCRIPT=(
     sovereign-audit vde-enforce-uap.zsh
@@ -36,8 +39,45 @@ typeset -gA STEP_SCRIPT=(
     gospel-audit    vde-gospel-audit.zsh
     test-size       vde-test-size.zsh
 )
+# The step runs in a session of its own (setsid), so its process group is its own and the group id is the step's pid. Everything
+# the step starts, however late, belongs to that group; a Ctrl-C at the terminal reaches the tool and not the step, so the tool
+# stops the step in an orderly way.
+the_step_group_is_running() {
+    local probe
+    probe="$(kill -0 -- "-${STEP_PID}" 2>&1)"
+}
+
+# A process that ended a moment ago is not an error: the message of a failed kill is kept in a variable.
+send_to_the_step_group() {      # send_to_the_step_group <signal name>
+    local probe
+    probe="$(kill -"$1" -- "-${STEP_PID}" 2>&1)" || :
+}
+
+# The step's whole process group gets TERM; whatever is still there after a second gets KILL, again and again until the
+# group is empty (a process forked at the last moment is in the group too).
+stop_the_running_step() {
+    (( STEP_PID )) || return 0
+    local -i tries=0
+    send_to_the_step_group TERM
+    while the_step_group_is_running && (( tries++ < 100 )); do zselect -t 1; done
+    tries=0
+    while the_step_group_is_running && (( tries++ < 100 )); do send_to_the_step_group KILL; zselect -t 1; done
+    wait "${STEP_PID}" || :
+    STEP_PID=0
+}
+
+# A signal ends the tool: the running step is stopped, then the exit below removes the folder. The status is 128 plus
+# the signal.
+leave_on_signal() {      # leave_on_signal <signal number>
+    stop_the_running_step
+    exit $(( 128 + $1 ))
+}
+
 # The folder is removed here, at the top level of the script: zsh runs a trap set inside a function when that function returns.
 trap '[[ -n "${LOGS}" ]] && rm -rf -- "${LOGS}"' EXIT
+trap 'leave_on_signal 1' HUP
+trap 'leave_on_signal 2' INT
+trap 'leave_on_signal 15' TERM
 
 usage() {
     print -u2 -r -- "usage: vde-wider-checks.zsh [--root DIR] [--only STEP[,STEP...]]"
@@ -62,10 +102,13 @@ run_the_script() {
     local -a catalogues=( "${ROOT}"/tests/mutations/*.mut(N) )
     local -a environment=( env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR )
     [[ "${name}" == sovereign-audit ]] && environment+=( VDE_SHIB_REFRESH_BASE=1 )
+    # Called in a background process of its own, so cd and exec change nothing in the tool. The script takes the place of that
+    # process (exec), in a new session: the process id the tool records is the id of the step's process group.
+    cd "${ROOT}" || return 1
     case "${name}" in
-        catalogues)     ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" --check "${catalogues[@]}" ) ;;
-        touched-suites) ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" --run ) ;;
-        *)              ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" ) ;;
+        catalogues)     exec setsid --wait "${environment[@]}" zsh "${script}" --check "${catalogues[@]}" ;;
+        touched-suites) exec setsid --wait "${environment[@]}" zsh "${script}" --run ;;
+        *)              exec setsid --wait "${environment[@]}" zsh "${script}" ;;
     esac
 }
 
@@ -93,8 +136,12 @@ run_a_step() {
         print -r -- "    bin/${script} is missing"
         return 0
     fi
-    # Tested in an if, so a failing step never ends the tool when it is run with errors fatal (zsh -e).
-    if run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1; then step_status=0; else step_status=$?; fi
+    # The step runs in the background and is waited for, so a signal reaches its trap at once (a foreground step would
+    # hold the signal until it ended). Tested in an if, so a failing step never ends the tool under zsh -e.
+    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1 &
+    STEP_PID=$!
+    if wait "${STEP_PID}"; then step_status=0; else step_status=$?; fi
+    STEP_PID=0
     if (( step_status == 0 )); then
         report_a_pass "${name}"
     else
@@ -129,5 +176,8 @@ main() {
     print -r -- "wider checks: ${FAILED} failed of ${#steps} steps"
     (( FAILED == 0 ))
 }
-main "$@"
-exit $?
+# main's status is taken in an ||, so a failing run never ends the tool under zsh -e before its exit trap has removed
+# the folder.
+typeset -i MAIN_STATUS=0
+main "$@" || MAIN_STATUS=$?
+exit "${MAIN_STATUS}"

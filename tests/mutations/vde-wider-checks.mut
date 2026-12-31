@@ -9,5 +9,14 @@ WC-FAILED-STEP-STOPS-THE-REST	bin/vde-wider-checks.zsh	    for name in "${steps[
 WC-ROOT-LEFT-RELATIVE	bin/vde-wider-checks.zsh	    ROOT="${ROOT:A}"	    ROOT="${ROOT}"	tests/unit/vde-wider-checks.test.zsh
 WC-CALLERS-GIT-VARIABLES-KEPT	bin/vde-wider-checks.zsh	    local -a environment=( env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR )	    local -a environment=( env )	tests/unit/vde-wider-checks.test.zsh
 WC-AUDIT-BASE-NOT-REFRESHED	bin/vde-wider-checks.zsh	    [[ "${name}" == sovereign-audit ]] && environment+=( VDE_SHIB_REFRESH_BASE=1 )	    :	tests/unit/vde-wider-checks.test.zsh
-WC-FAILING-STEP-ENDS-THE-RUN-WITH-ERRORS-FATAL	bin/vde-wider-checks.zsh	    if run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1; then step_status=0; else step_status=$?; fi	    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1; step_status=$?	tests/unit/vde-wider-checks.test.zsh
 WC-CHECKED-ROOT-NOT-NAMED	bin/vde-wider-checks.zsh	    print -r -- "checking ${ROOT}"	    :	tests/unit/vde-wider-checks.test.zsh
+WC-TERM-NOT-HANDLED	bin/vde-wider-checks.zsh	trap 'leave_on_signal 15' TERM	:	tests/unit/vde-wider-checks.test.zsh
+WC-HUP-NOT-HANDLED	bin/vde-wider-checks.zsh	trap 'leave_on_signal 1' HUP	:	tests/unit/vde-wider-checks.test.zsh
+WC-INT-NOT-HANDLED	bin/vde-wider-checks.zsh	trap 'leave_on_signal 2' INT	:	tests/unit/vde-wider-checks.test.zsh
+WC-SIGNAL-STATUS-WRONG	bin/vde-wider-checks.zsh	    exit $(( 128 + $1 ))	    exit 1	tests/unit/vde-wider-checks.test.zsh
+WC-STEP-RUN-IN-THE-FOREGROUND	bin/vde-wider-checks.zsh	    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1 &	    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1	tests/unit/vde-wider-checks.test.zsh
+WC-STEP-NOT-STOPPED-ON-A-SIGNAL	bin/vde-wider-checks.zsh	    (( STEP_PID )) || return 0	    return 0	tests/unit/vde-wider-checks.test.zsh
+WC-STEPS-CHILDREN-NOT-STOPPED	bin/vde-wider-checks.zsh	    probe="$(kill -"$1" -- "-${STEP_PID}" 2>&1)" || :	    probe="$(kill -"$1" -- "${STEP_PID}" 2>&1)" || :	tests/unit/vde-wider-checks.test.zsh
+WC-NO-KILL-AFTER-TERM	bin/vde-wider-checks.zsh	    while the_step_group_is_running && (( tries++ < 100 )); do send_to_the_step_group KILL; zselect -t 1; done	    :	tests/unit/vde-wider-checks.test.zsh
+WC-ERREXIT-ABORTS-BEFORE-CLEANUP	bin/vde-wider-checks.zsh	main "$@" || MAIN_STATUS=$?	main "$@"; MAIN_STATUS=$?	tests/unit/vde-wider-checks.test.zsh
+WC-STEP-NOT-IN-ITS-OWN-SESSION	bin/vde-wider-checks.zsh	        *)              exec setsid --wait "${environment[@]}" zsh "${script}" ;;	        *)              exec "${environment[@]}" zsh "${script}" ;;	tests/unit/vde-wider-checks.test.zsh

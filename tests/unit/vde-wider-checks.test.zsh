@@ -9,6 +9,7 @@ typeset -g _VDE_SELF="${0:A}"
 source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
 vde_test_env_clear_private_list
 source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
+zmodload zsh/zselect
 
 # Unit tests: bin/vde-wider-checks.zsh (issue #996). The tool runs the six checks that are run before a push, always all of
 # them, and shows why a step failed where it failed. These scenarios run the real tool on a fixture tree whose six step
@@ -30,6 +31,14 @@ build_the_fixture() {
     for script in "${STEP_SCRIPTS[@]}"; do
         print -r -- '#!/usr/bin/env zsh
 [[ -f "${0:A:h:h}/.report-env" ]] && print -r -- "ENV GIT_DIR=${GIT_DIR:-unset} REFRESH=${VDE_SHIB_REFRESH_BASE:-unset} ${0:t}"
+if [[ -f "${0:A:h:h}/.hold-${0:t}" ]]; then
+    [[ -f "${0:A:h:h}/.ignore-term" ]] && trap "" TERM
+    zsh -c "zmodload zsh/zselect; zselect -t 3000" "${0:A:h:h}" &
+    print -r -- $! > "${0:A:h:h}/.child-pid"
+    print -r -- $$ > "${0:A:h:h}/.step-pid"
+    zmodload zsh/zselect
+    zselect -t 3000
+fi
 cat "${0:A:h:h}/.out-${0:t}" 2>/dev/null
 exit "$(cat "${0:A:h:h}/.rc-${0:t}" 2>/dev/null || print 0)"' > "${FIX}/bin/${script}"
     done
@@ -124,10 +133,85 @@ nothing_is_left_in_the_scratch_folder() {
     return 1
 }
 
+# True when the process is running; the probe's own message is kept in a variable, not thrown away.
+is_running() {
+    local probe
+    probe="$(kill -0 "$1" 2>&1)"
+}
+
+wait_until_exists() {      # wait_until_exists <file>: up to ten seconds
+    local -i tries=0
+    while [[ ! -e "$1" ]] && (( tries++ < 100 )); do zselect -t 10; done
+    [[ -e "$1" ]]
+}
+
+wait_until_it_has_ended() {      # wait_until_it_has_ended <pid>: up to ten seconds
+    local -i tries=0
+    while is_running "$1" && (( tries++ < 100 )); do zselect -t 10; done
+}
+
+# Starts the tool with its first step held (a step and a child of its own that run for thirty seconds), sends the signal
+# once both are running and waits for the tool to end. With "group" the tool is started as the leader of its own process
+# group and the signal goes to the whole group, as a Ctrl-C at the terminal does: it reaches the tool and everything in the
+# tool's group at the same moment.
+run_the_tool_and_stop_it_with() {      # run_the_tool_and_stop_it_with <signal name> [group]
+    local tool_pid
+    stop_what_the_fixture_started
+    rm -f -- "${FIX}"/.step-pid(N) "${FIX}"/.child-pid(N) "${FIX}"/.tool-pid(N)
+    : > "${FIX}/.hold-vde-enforce-uap.zsh"
+    if [[ "${2:-}" == group ]]; then
+        TMPDIR="${SCRATCH}" setsid zsh "${TOOL}" --root "${FIX}" > "${FIX}/.tool-out" 2>&1 &
+    else
+        TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX}" > "${FIX}/.tool-out" 2>&1 &
+    fi
+    tool_pid=$!
+    print -r -- "${tool_pid}" > "${FIX}/.tool-pid"
+    if ! wait_until_exists "${FIX}/.step-pid"; then
+        OUT="the step never started"
+        RC=-1
+        return 0
+    fi
+    if [[ "${2:-}" == group ]]; then kill -"$1" -- "-${tool_pid}"; else kill -"$1" "${tool_pid}"; fi
+    wait_until_it_has_ended "${tool_pid}"
+    if is_running "${tool_pid}"; then
+        RC=-1
+        OUT="the tool was still running ten seconds after the signal"
+    else
+        wait "${tool_pid}"
+        RC=$?
+        OUT="$(<"${FIX}/.tool-out")"
+    fi
+    rm -f -- "${FIX}/.hold-vde-enforce-uap.zsh" "${FIX}/.ignore-term"
+}
+
+the_process_is_gone() {      # the_process_is_gone <file holding its pid> <what it is>
+    local pid="$(<"${FIX}/$1")"
+    local -i tries=0
+    [[ -n "${pid}" ]] || { print -r -- "no pid was recorded for $2"; return 1; }
+    while is_running "${pid}" && (( tries++ < 100 )); do zselect -t 2; done
+    is_running "${pid}" || return 0
+    print -r -- "$2 (pid ${pid}) is still running"
+    return 1
+}
+
+# What a failing run leaves running is stopped here by its recorded pid, and only if its command line names this
+# fixture.
+stop_what_the_fixture_started() {
+    local file pid args
+    for file in .tool-pid .step-pid .child-pid; do
+        [[ -f "${FIX}/${file}" ]] || continue
+        pid="$(<"${FIX}/${file}")"
+        is_running "${pid}" || continue
+        args="$(ps -o args= -p "${pid}")"
+        [[ "${args}" == *"${FIX}"* ]] && kill -KILL "${pid}"
+    done
+    return 0
+}
+
 main() {
     FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-fix-XXXXXX")" || exit 1
     SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-tmp-XXXXXX")" || exit 1
-    trap 'rm -rf -- "${FIX}" "${SCRATCH}"' EXIT
+    trap 'stop_what_the_fixture_started; rm -rf -- "${FIX}" "${SCRATCH}"' EXIT
     [[ -f "${TOOL}" ]] || { print -r -- "the tool is missing: ${TOOL}"; exit 1; }
     build_the_fixture
 
@@ -213,10 +297,47 @@ main() {
     it "the tool exits 1" the_tool_exited_with 1
     it "the failure is reported with its output" the_output_has_the_line "the audit failed here"
     it "the later steps still ran" the_output_has_the_line "PASS test-size"
+    it "its scratch folder is removed" nothing_is_left_in_the_scratch_folder
 
     scenario "When a step name is not known"
     run_the_tool --only no-such-step
     it "a step name the tool does not know is a usage error (exit 2)" the_tool_exited_with 2
+
+    scenario "When the tool is stopped by TERM while a step is running"
+    run_the_tool_and_stop_it_with TERM
+    it "the tool ends with the status for TERM (143)" the_tool_exited_with 143
+    it "its scratch folder is removed" nothing_is_left_in_the_scratch_folder
+    it "the step that was running is stopped" the_process_is_gone .step-pid "the step"
+    it "what the step started is stopped" the_process_is_gone .child-pid "the step's child"
+
+    scenario "When the tool is stopped by INT (Ctrl-C) while a step is running"
+    run_the_tool_and_stop_it_with INT
+    it "the tool ends with the status for INT (130)" the_tool_exited_with 130
+    it "its scratch folder is removed" nothing_is_left_in_the_scratch_folder
+    it "the step that was running is stopped" the_process_is_gone .step-pid "the step"
+    it "what the step started is stopped" the_process_is_gone .child-pid "the step's child"
+
+    scenario "When Ctrl-C reaches the tool and everything in its process group at the same moment"
+    run_the_tool_and_stop_it_with INT group
+    it "the tool ends with the status for INT (130)" the_tool_exited_with 130
+    it "its scratch folder is removed" nothing_is_left_in_the_scratch_folder
+    it "the step that was running is stopped" the_process_is_gone .step-pid "the step"
+    it "what the step started is stopped, though it ignores INT" the_process_is_gone .child-pid "the step's child"
+
+    scenario "When the tool is stopped by HUP while a step is running"
+    run_the_tool_and_stop_it_with HUP
+    it "the tool ends with the status for HUP (129)" the_tool_exited_with 129
+    it "its scratch folder is removed" nothing_is_left_in_the_scratch_folder
+    it "the step that was running is stopped" the_process_is_gone .step-pid "the step"
+    it "what the step started is stopped" the_process_is_gone .child-pid "the step's child"
+
+    scenario "When a step ignores TERM and the tool is stopped by TERM"
+    : > "${FIX}/.ignore-term"
+    run_the_tool_and_stop_it_with TERM
+    it "the tool still ends, with the status for TERM (143)" the_tool_exited_with 143
+    it "its scratch folder is removed" nothing_is_left_in_the_scratch_folder
+    it "the step is stopped all the same" the_process_is_gone .step-pid "the step"
+    it "what the step started is stopped all the same" the_process_is_gone .child-pid "the step's child"
 
     spec_summary
 }
