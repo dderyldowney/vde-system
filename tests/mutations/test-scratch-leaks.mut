@@ -1,0 +1,5 @@
+# Mutants for lib/vde-test-env, tests/unit/vde-ssh.test.zsh and tests/integration/vm-lifecycle-integration.test.zsh (#978), judged by tests/unit/test-scratch-leaks.test.zsh.
+# @forge (Governance Sentinel)
+TSL-SUBSHELL-REMOVES-THE-PARENTS-FOLDER	lib/vde-test-env	    if (( ! _VDE_TENV_ACTIVE || ZSH_SUBSHELL != _VDE_TENV_LEVEL )); then	    if (( ! _VDE_TENV_ACTIVE )); then	tests/unit/test-scratch-leaks.test.zsh
+TSL-GONE-FOLDER-LEAVES-ITS-AGENT-RUNNING	lib/vde-test-env	    elif [[ "${dir:t}" == vde-test-projects.* && ! -e "${dir}" ]]; then	    elif [[ "${dir:t}" == vde-never-matches.* && ! -e "${dir}" ]]; then	tests/unit/test-scratch-leaks.test.zsh
+TSL-SSH-SUITE-TRAP-REMOVED	tests/unit/vde-ssh.test.zsh	trap '[[ -n "${TEST_ROOT}" ]] && rm -rf -- "${TEST_ROOT}"' EXIT	:	tests/unit/test-scratch-leaks.test.zsh

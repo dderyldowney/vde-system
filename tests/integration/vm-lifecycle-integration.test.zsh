@@ -177,11 +177,12 @@ test_file_locking_basic() {
 test_file_locking_exclusion() {
     test_start "File locking (mutual exclusion)"
 
-    local lock_file="/tmp/vde-test-lock-excl-$$"
-    rm -rf "$lock_file"
+    local lock_file="$(vde_test_env_dir)/lock-excl"
+    rm -rf "$lock_file" "${lock_file}.queue"
 
-    # Acquire in subshell
-    ( claim_lock "$lock_file" && zmodload zsh/zselect && zselect -t 100 && release_lock "$lock_file" ) &
+    # Acquire in a subshell, hold for one second, release. zselect -t exits 1 when it times out, so the release is not
+    # chained to it with &&: it must run every time.
+    ( claim_lock "$lock_file" && { zmodload zsh/zselect; zselect -t 100; release_lock "$lock_file"; } ) &
     local pid=$!
     
     # Give subshell a head start
@@ -195,7 +196,7 @@ test_file_locking_exclusion() {
     fi
 
     wait $pid
-    rm -rf "$lock_file"
+    rm -rf "$lock_file" "${lock_file}.queue"
 }
 
 # =============================================================================
