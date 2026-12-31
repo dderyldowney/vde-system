@@ -95,6 +95,8 @@ To certify HEAD in full ahead of a push, run `zsh githooks/proof-of-life-hook.zs
 
 On GitHub the same tests run again in CI as part of the pull request. In an advisory's temporary private fork CI does not run, so this local gate is the only check, and it behaves the same way there.
 
+To watch a running gate, run `zsh bin/vde-gate-clock.zsh` in a second terminal (Ctrl-C stops it). It shows one status line: the time elapsed against the time expected, the step in progress and why the run is expected to be warm or cold. It only reads the process list and the gate's timing history, and it changes nothing.
+
 Code is strictly forbidden from leaving the Forge unless both Gates are Green.
 
 **This is the Way.**
