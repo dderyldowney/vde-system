@@ -356,16 +356,42 @@ jobs:
   # read-only token and the same require-live switch (a skipped live suite would pass and let a mutant survive).
   # tests/unit/vde-mutate.test.zsh (T18, T19, T19b) pins that every catalogue applies cleanly, that the step exists, and
   # that it keeps its own job, which the CI Summary waits for.
+  mutation-plan:
+    name: Mutation catalogues (plan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      catalogues: ${{ steps.list.outputs.catalogues }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # python3 is not a shell (Mandate C): zsh is not on the runner until this step installs it; retries and a per-attempt timeout live in the script.
+      - name: Install dependencies
+        shell: python3 {0}
+        timeout-minutes: 10
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh"]).returncode)
+
+      - name: List the catalogue files
+        id: list
+        shell: zsh {0}
+        run: zsh bin/vde-mutation-catalogues.zsh
+
   mutation-checks:
     name: Mutation checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # One runner per catalogue file (the gate catalogues alone take about 20 minutes serially);
-    # a catalogue not named here never runs, which tests/unit/vde-mutate.test.zsh (T19c) refuses.
+    # One runner per catalogue file (the gate catalogues alone take about 20 minutes serially). The list comes from the
+    # mutation-plan job, which reads tests/mutations/*.mut, so a new catalogue is a new file and nothing else (issue #983).
+    needs: mutation-plan
     strategy:
       fail-fast: false
       matrix:
-        catalogue: [vde-mutate, pr-reviewers, gate-stamp, gate-hook, gate-runner, test-budget, gate-full-tier-budget, test-size, gate-pol-cache, pol-cache-report, pr-template, workflow-rules, touched-suites, dependabot-titles, base-inputs, lint-yaml, pr-evidence-bot-edits, determinism-enforcers, reaper-real-home, agent-rules, wiring-check, living-documentation, guide-roadmap, indent-check, conflict-markers, suite-vocabulary, terminology, review-rule, init-ssh-visibility, refactor-pass-rule, add-allocation, repeat-suite, shibboleth-fetch-text, gate-clock]
+        catalogue: ${{ fromJSON(needs.mutation-plan.outputs.catalogues) }}
     permissions:
       contents: read
       checks: read
@@ -466,7 +492,7 @@ jobs:
     name: CI Summary
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [lint, sovereign-tests, mutation-checks, image-build]
+    needs: [lint, sovereign-tests, mutation-plan, mutation-checks, image-build]
     if: always()
 
     steps:
@@ -490,6 +516,7 @@ jobs:
         env:
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.sovereign-tests.result }}
+          PLAN_RESULT: ${{ needs.mutation-plan.result }}
           MUTATION_RESULT: ${{ needs.mutation-checks.result }}
           BUILD_RESULT: ${{ needs.image-build.result }}
         run: |
@@ -509,6 +536,7 @@ jobs:
           # a cancelled job (a timeout) is a failure too: it used to leave this summary green
           if [[ "$LINT_RESULT" == "failure" || "$LINT_RESULT" == "cancelled" ]] || \
              [[ "$TEST_RESULT" == "failure" || "$TEST_RESULT" == "cancelled" ]] || \
+             [[ "$PLAN_RESULT" != "success" ]] || \
              [[ "$MUTATION_RESULT" == "failure" || "$MUTATION_RESULT" == "cancelled" ]] || \
              [[ "$BUILD_RESULT" == "failure" || "$BUILD_RESULT" == "cancelled" ]]; then
             echo "::error::CI Pipeline Failed"

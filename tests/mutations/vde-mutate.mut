@@ -26,13 +26,13 @@ VM-COPY-RACE-UNCHECKED	bin/vde-mutate.zsh	if (( n != 1 )); then	if (( n < 0 )); 
 VM-RESTORE-STRIPS-NEWLINE	bin/vde-mutate.zsh	REPLY="${REPLY%x}"	REPLY="${REPLY%x}"; REPLY="${REPLY%$'\n'}"	tests/unit/vde-mutate.test.zsh
 VM-WRITE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not write the mutant ${ids[i]} into the copy of ${files[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
 VM-RESTORE-FAILURE-IGNORED	bin/vde-mutate.zsh	print -r -- "no verdict: could not restore ${files[i]} in the copy after ${ids[i]}" >&2; return 4	:	tests/unit/vde-mutate.test.zsh
-VM-MUTATION-JOB-NOT-AWAITED	.github/workflows/vde-ci.yml	needs: [lint, sovereign-tests, mutation-checks, image-build]	needs: [lint, sovereign-tests, image-build]	tests/unit/vde-mutate.test.zsh
+VM-MUTATION-JOB-NOT-AWAITED	.github/workflows/vde-ci.yml	needs: [lint, sovereign-tests, mutation-plan, mutation-checks, image-build]	needs: [lint, sovereign-tests, mutation-plan, image-build]	tests/unit/vde-mutate.test.zsh
 VM-CANCELLED-MUTATION-IGNORED	.github/workflows/vde-ci.yml	[[ "$MUTATION_RESULT" == "failure" || "$MUTATION_RESULT" == "cancelled" ]]	[[ "$MUTATION_RESULT" == "failure" ]]	tests/unit/vde-mutate.test.zsh
-VM-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	gate-full-tier-budget, 		tests/unit/vde-mutate.test.zsh
+VM-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	outputs.catalogues) }}	outputs.catalogue) }}	tests/unit/vde-mutate.test.zsh
 VM-MATRIX-FAIL-FAST	.github/workflows/vde-ci.yml	fail-fast: false	fail-fast: true	tests/unit/vde-mutate.test.zsh
 VM-COUNT-LINES-NOT-OCCURRENCES	bin/vde-mutate.zsh	grep -oF -e "$2"	grep -cF -e "$2"	tests/unit/vde-mutate.test.zsh
 VM-ROOT-DIR-NOT-POINTED	bin/vde-mutate.zsh	 VDE_ROOT_DIR="${copy}" timeout	 timeout	tests/unit/vde-mutate.test.zsh
-VM-SELF-CATALOGUE-NOT-IN-MATRIX	.github/workflows/vde-ci.yml	catalogue: [vde-mutate, pr-reviewers,	catalogue: [pr-reviewers,	tests/unit/vde-mutate.test.zsh
+VM-MATRIX-NOT-FROM-THE-PLAN	.github/workflows/vde-ci.yml	catalogue: ${{ fromJSON(needs.mutation-plan.outputs.catalogues) }}	catalogue: [pr-reviewers]	tests/unit/vde-mutate.test.zsh
 VM-COUNT-FAILURE-AS-ZERO	bin/vde-mutate.zsh	(( rc <= 1 )) || return 2	true	tests/unit/vde-mutate.test.zsh
 VM-FIRST-FAILURE-HAS-NO-FALLBACK	bin/vde-mutate.zsh	[[ -n "${l}" ]] || l="$(grep -m1 -a 'FAIL' "${SCRATCH}/out.txt" 2>/dev/null)"	:	tests/unit/vde-mutate.test.zsh
 VM-FIRST-FAILURE-KEEPS-COLOUR-CODES	bin/vde-mutate.zsh	        setopt localoptions extendedglob	        :	tests/unit/vde-mutate.test.zsh

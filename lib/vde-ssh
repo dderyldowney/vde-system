@@ -235,21 +235,9 @@ sync_ssh_keys_to_vde() {
         touch "${VDE_SSH_KEYS_DIR}/.keep"
     fi
 
-    # VDE-CASCADE-01: Smelt Guard
-    # Trigger a base image rebuild to incorporate the refreshed key state.
-    # The VDE_IN_REBUILD guard prevents an infinite recursion loop:
-    #   vde ssh-sync → rebuild base → sync_ssh_keys_to_vde → rebuild base → …
-    # When VDE_IN_REBUILD=1 (set by bin/vde-rebuild at startup), the trigger
-    # is skipped because we are already inside a rebuild cycle.
-    if [[ -z "${VDE_IN_REBUILD}" ]] && [[ "${VDE_TEST_MODE:-0}" != "1" ]]; then
-        log_info "Key synced. Triggering base image rebuild (VDE-CASCADE-01)..."
-        # The build output stays visible: a long silent build looks like a hang (#947).
-        local -i rebuild_rc=0
-        "${VDE_ROOT_DIR}/bin/vde" rebuild base || rebuild_rc=$?
-        if (( rebuild_rc != 0 )) ; then
-            _warn "Base image rebuild failed after key sync (exit ${rebuild_rc}) — manual 'vde rebuild base' may be required."
-        fi
-    fi
+    # The image is not rebuilt here, because it holds no key. Each spoke writes the public key into its own
+    # authorized_keys when it starts, from VDE_AUTHORIZED_KEY in .env (scripts/vde-entrypoint.zsh). The base image is built
+    # when it does not exist, or when its own inputs change (#974).
 
     return ${VDE_SUCCESS}
 }
