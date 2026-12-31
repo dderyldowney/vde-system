@@ -15,7 +15,8 @@ WC-HUP-NOT-HANDLED	bin/vde-wider-checks.zsh	trap 'leave_on_signal 1' HUP	:	tests
 WC-INT-NOT-HANDLED	bin/vde-wider-checks.zsh	trap 'leave_on_signal 2' INT	:	tests/unit/vde-wider-checks.test.zsh
 WC-SIGNAL-STATUS-WRONG	bin/vde-wider-checks.zsh	    exit $(( 128 + $1 ))	    exit 1	tests/unit/vde-wider-checks.test.zsh
 WC-STEP-RUN-IN-THE-FOREGROUND	bin/vde-wider-checks.zsh	    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1 &	    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1	tests/unit/vde-wider-checks.test.zsh
-WC-STEP-NOT-STOPPED-ON-A-SIGNAL	bin/vde-wider-checks.zsh	        for pid in "${tree[@]}"; do send_a_signal "${signal}" "${pid}"; done	        :	tests/unit/vde-wider-checks.test.zsh
-WC-STEPS-CHILDREN-NOT-STOPPED	bin/vde-wider-checks.zsh	    local -a tree=( ${(f)"$(descendants_of "${STEP_PID}")"} "${STEP_PID}" )	    local -a tree=( "${STEP_PID}" )	tests/unit/vde-wider-checks.test.zsh
-WC-NO-KILL-AFTER-TERM	bin/vde-wider-checks.zsh	    for signal in TERM KILL; do	    for signal in TERM; do	tests/unit/vde-wider-checks.test.zsh
+WC-STEP-NOT-STOPPED-ON-A-SIGNAL	bin/vde-wider-checks.zsh	    (( STEP_PID )) || return 0	    return 0	tests/unit/vde-wider-checks.test.zsh
+WC-STEPS-CHILDREN-NOT-STOPPED	bin/vde-wider-checks.zsh	    probe="$(kill -"$1" -- "-${STEP_PID}" 2>&1)" || :	    probe="$(kill -"$1" -- "${STEP_PID}" 2>&1)" || :	tests/unit/vde-wider-checks.test.zsh
+WC-NO-KILL-AFTER-TERM	bin/vde-wider-checks.zsh	    while the_step_group_is_running && (( tries++ < 100 )); do send_to_the_step_group KILL; zselect -t 1; done	    :	tests/unit/vde-wider-checks.test.zsh
 WC-ERREXIT-ABORTS-BEFORE-CLEANUP	bin/vde-wider-checks.zsh	main "$@" || MAIN_STATUS=$?	main "$@"; MAIN_STATUS=$?	tests/unit/vde-wider-checks.test.zsh
+WC-STEP-NOT-IN-ITS-OWN-SESSION	bin/vde-wider-checks.zsh	        *)              exec setsid --wait "${environment[@]}" zsh "${script}" ;;	        *)              exec "${environment[@]}" zsh "${script}" ;;	tests/unit/vde-wider-checks.test.zsh

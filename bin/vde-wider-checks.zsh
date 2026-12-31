@@ -39,41 +39,29 @@ typeset -gA STEP_SCRIPT=(
     gospel-audit    vde-gospel-audit.zsh
     test-size       vde-test-size.zsh
 )
-# Every process below a process, deepest first. Found before any is stopped: once a parent has gone, its children
-# cannot be found.
-descendants_of() {      # descendants_of <pid>
-    local child
-    for child in ${(f)"$(pgrep -P "$1")"}; do
-        descendants_of "${child}"
-        print -r -- "${child}"
-    done
-}
-
-# True when the process is running; the probe's own message is kept in a variable, not thrown away.
-is_running() {
+# The step runs in a session of its own (setsid), so its process group is its own and the group id is the step's pid. Everything
+# the step starts, however late, belongs to that group; a Ctrl-C at the terminal reaches the tool and not the step, so the tool
+# stops the step in an orderly way.
+the_step_group_is_running() {
     local probe
-    probe="$(kill -0 "$1" 2>&1)"
+    probe="$(kill -0 -- "-${STEP_PID}" 2>&1)"
 }
 
 # A process that ended a moment ago is not an error: the message of a failed kill is kept in a variable.
-send_a_signal() {      # send_a_signal <signal name> <pid>
+send_to_the_step_group() {      # send_to_the_step_group <signal name>
     local probe
-    probe="$(kill -"$1" "$2" 2>&1)" || :
+    probe="$(kill -"$1" -- "-${STEP_PID}" 2>&1)" || :
 }
 
-# The step that is running and everything it started get TERM, then KILL for any that is still there after a second.
+# The step's whole process group gets TERM; whatever is still there after a second gets KILL, again and again until the
+# group is empty (a process forked at the last moment is in the group too).
 stop_the_running_step() {
     (( STEP_PID )) || return 0
-    local -a tree=( ${(f)"$(descendants_of "${STEP_PID}")"} "${STEP_PID}" )
-    local signal pid
-    local -i tries
-    for signal in TERM KILL; do
-        for pid in "${tree[@]}"; do send_a_signal "${signal}" "${pid}"; done
-        tries=0
-        for pid in "${tree[@]}"; do
-            while is_running "${pid}" && (( tries++ < 100 )); do zselect -t 1; done
-        done
-    done
+    local -i tries=0
+    send_to_the_step_group TERM
+    while the_step_group_is_running && (( tries++ < 100 )); do zselect -t 1; done
+    tries=0
+    while the_step_group_is_running && (( tries++ < 100 )); do send_to_the_step_group KILL; zselect -t 1; done
     wait "${STEP_PID}" || :
     STEP_PID=0
 }
@@ -114,10 +102,13 @@ run_the_script() {
     local -a catalogues=( "${ROOT}"/tests/mutations/*.mut(N) )
     local -a environment=( env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR )
     [[ "${name}" == sovereign-audit ]] && environment+=( VDE_SHIB_REFRESH_BASE=1 )
+    # Called in a background process of its own, so cd and exec change nothing in the tool. The script takes the place of that
+    # process (exec), in a new session: the process id the tool records is the id of the step's process group.
+    cd "${ROOT}" || return 1
     case "${name}" in
-        catalogues)     ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" --check "${catalogues[@]}" ) ;;
-        touched-suites) ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" --run ) ;;
-        *)              ( cd "${ROOT}" && "${environment[@]}" zsh "${script}" ) ;;
+        catalogues)     exec setsid --wait "${environment[@]}" zsh "${script}" --check "${catalogues[@]}" ;;
+        touched-suites) exec setsid --wait "${environment[@]}" zsh "${script}" --run ;;
+        *)              exec setsid --wait "${environment[@]}" zsh "${script}" ;;
     esac
 }
 

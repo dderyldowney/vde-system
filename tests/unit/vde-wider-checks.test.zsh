@@ -151,13 +151,19 @@ wait_until_it_has_ended() {      # wait_until_it_has_ended <pid>: up to ten seco
 }
 
 # Starts the tool with its first step held (a step and a child of its own that run for thirty seconds), sends the signal
-# once both are running and waits for the tool to end.
-run_the_tool_and_stop_it_with() {      # run_the_tool_and_stop_it_with <signal name>
+# once both are running and waits for the tool to end. With "group" the tool is started as the leader of its own process
+# group and the signal goes to the whole group, as a Ctrl-C at the terminal does: it reaches the tool and everything in the
+# tool's group at the same moment.
+run_the_tool_and_stop_it_with() {      # run_the_tool_and_stop_it_with <signal name> [group]
     local tool_pid
     stop_what_the_fixture_started
     rm -f -- "${FIX}"/.step-pid(N) "${FIX}"/.child-pid(N) "${FIX}"/.tool-pid(N)
     : > "${FIX}/.hold-vde-enforce-uap.zsh"
-    TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX}" > "${FIX}/.tool-out" 2>&1 &
+    if [[ "${2:-}" == group ]]; then
+        TMPDIR="${SCRATCH}" setsid zsh "${TOOL}" --root "${FIX}" > "${FIX}/.tool-out" 2>&1 &
+    else
+        TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX}" > "${FIX}/.tool-out" 2>&1 &
+    fi
     tool_pid=$!
     print -r -- "${tool_pid}" > "${FIX}/.tool-pid"
     if ! wait_until_exists "${FIX}/.step-pid"; then
@@ -165,7 +171,7 @@ run_the_tool_and_stop_it_with() {      # run_the_tool_and_stop_it_with <signal n
         RC=-1
         return 0
     fi
-    kill -"$1" "${tool_pid}"
+    if [[ "${2:-}" == group ]]; then kill -"$1" -- "-${tool_pid}"; else kill -"$1" "${tool_pid}"; fi
     wait_until_it_has_ended "${tool_pid}"
     if is_running "${tool_pid}"; then
         RC=-1
@@ -310,6 +316,13 @@ main() {
     it "its scratch folder is removed" nothing_is_left_in_the_scratch_folder
     it "the step that was running is stopped" the_process_is_gone .step-pid "the step"
     it "what the step started is stopped" the_process_is_gone .child-pid "the step's child"
+
+    scenario "When Ctrl-C reaches the tool and everything in its process group at the same moment"
+    run_the_tool_and_stop_it_with INT group
+    it "the tool ends with the status for INT (130)" the_tool_exited_with 130
+    it "its scratch folder is removed" nothing_is_left_in_the_scratch_folder
+    it "the step that was running is stopped" the_process_is_gone .step-pid "the step"
+    it "what the step started is stopped, though it ignores INT" the_process_is_gone .child-pid "the step's child"
 
     scenario "When the tool is stopped by HUP while a step is running"
     run_the_tool_and_stop_it_with HUP
