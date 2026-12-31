@@ -107,6 +107,54 @@ ci_checks_the_catalogues_before_the_audit() {
     return 1
 }
 
+# The pre-push hook names the failed step from the gate's exit status (lib/vde-gate-commits).
+the_exit_status_names_the_catalogue_step() {
+    local named="$(zsh -c 'source "$1/lib/vde-gate-commits" && vde_gate_step_name "$2"' _ "${ROOT}" "${RC}")"
+    [[ "${named}" == "the mutation catalogues" ]] && return 0
+    print -r -- "exit status ${RC} is reported as: ${named}"
+    return 1
+}
+
+# The text of one CI job, from its header line up to the next job's header line.
+ci_job_text() {
+    local workflow="$(<"${ROOT}/.github/workflows/vde-ci.yml")"
+    local job="${workflow#*$'\n'  $1:}"
+    print -r -- "${job%%$'\n'  $2:*}"
+}
+
+ci_checks_the_catalogues_before_the_lint_tools_are_set_up() {
+    local job="$(ci_job_text sovereign-tests mutation-plan)"
+    [[ "${job%%bin/vde-mutate.zsh --check*}" != *"actions/lint-tools"* ]] && return 0
+    print -r -- "the check comes after the step that sets up the lint tools"
+    return 1
+}
+
+ci_plan_job_checks_the_catalogues_before_it_lists_them() {
+    local job="$(ci_job_text mutation-plan mutation-checks)"
+    [[ "${job}" == *"bin/vde-mutate.zsh --check"* ]] || { print -r -- "the plan job does not run the check"; return 1; }
+    [[ "${job%%bin/vde-mutate.zsh --check*}" != *"bin/vde-mutation-catalogues.zsh"* ]] && return 0
+    print -r -- "the plan job lists the catalogues before it checks them"
+    return 1
+}
+
+# The documentation of the gate and of the tool says what the gate now does.
+the_gate_header_names_the_catalogue_step() {
+    local header="$(sed -n '1,25p' "${ROOT}/githooks/gate-tree.zsh")"
+    if [[ "${header}" != *"every mutation catalogue still applies"* ]]; then
+        print -r -- "the header of githooks/gate-tree.zsh does not name the catalogue step"
+        return 1
+    fi
+    [[ "${header}" == *"8 mutation catalogues"* ]] && return 0
+    print -r -- "the header of githooks/gate-tree.zsh does not name the catalogue step and its exit code 8"
+    return 1
+}
+
+the_tool_does_not_say_it_is_missing_from_the_gate() {
+    [[ "$(<"${ROOT}/bin/vde-mutate.zsh")" != *"not in the pre-push gate"* ]] && return 0
+    print -r -- "bin/vde-mutate.zsh still says it is not in the pre-push gate"
+    return 1
+}
+
 main() {
     FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-gate-first-XXXXXX")" || exit 1
     trap 'rm -rf -- "${FIX}"' EXIT
@@ -120,6 +168,7 @@ main() {
     it "the gate fails" the_gate_failed
     it "the output names the stale mutant" the_output_names WIDGET-GREETING
     it "no other step was started" no_other_step_was_started
+    it "the exit status names the mutation catalogues, not the audit" the_exit_status_names_the_catalogue_step
 
     scenario "A catalogue that still applies lets the gate carry on"
     print -r -- 'echo widget' > "${FIX}/lib/widget"
@@ -136,6 +185,14 @@ main() {
 
     scenario "The CI test job does the same"
     it "the check comes before the Sovereign Audit step" ci_checks_the_catalogues_before_the_audit
+    it "the check comes before the lint tools are set up" ci_checks_the_catalogues_before_the_lint_tools_are_set_up
+    it "the plan job checks the catalogues before it lists them, so no catalogue job starts on a stale one" \
+        ci_plan_job_checks_the_catalogues_before_it_lists_them
+
+    scenario "The documentation says what the gate does"
+    it "the header of the gate script names the catalogue step and its exit code" \
+        the_gate_header_names_the_catalogue_step
+    it "the mutation tool does not say it is missing from the gate" the_tool_does_not_say_it_is_missing_from_the_gate
 
     spec_summary
 }

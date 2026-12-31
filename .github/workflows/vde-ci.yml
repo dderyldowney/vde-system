@@ -159,15 +159,16 @@ jobs:
           import subprocess, sys
           sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh", "jq"]).returncode)
 
+      # A stale mutation catalogue (a line it matches was edited) fails here in about a second, before the lint
+      # tools are set up and not inside the Sovereign suite.
+      - name: Mutation catalogues still apply
+        shell: zsh {0}
+        run: bin/vde-mutate.zsh --check tests/mutations/*.mut
+
       # tests/unit/lint-yaml.test.zsh runs the real actionlint and yamllint and fails closed when one is missing (Refs #782).
       - name: Set up workflow and YAML lint tools
         uses: ./.github/actions/lint-tools # the unit suite runs them
         timeout-minutes: 10
-
-      # A stale mutation catalogue (a line it matches was edited) fails here in about a second, not inside the Sovereign suite.
-      - name: Mutation catalogues still apply
-        shell: zsh {0}
-        run: bin/vde-mutate.zsh --check tests/mutations/*.mut
 
       - name: Sovereign Audit (Rule A)
         shell: zsh {0}
@@ -380,6 +381,11 @@ jobs:
         run: |
           import subprocess, sys
           sys.exit(subprocess.run(["python3", ".github/scripts/ci-apt-install.py", "zsh"]).returncode)
+
+      # A stale catalogue stops the plan here, so no catalogue job (they need this one) starts on it.
+      - name: Mutation catalogues still apply
+        shell: zsh {0}
+        run: zsh bin/vde-mutate.zsh --check tests/mutations/*.mut
 
       - name: List the catalogue files
         id: list

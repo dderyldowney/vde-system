@@ -38,7 +38,8 @@ typeset _ZSH_PURE=${(%):-%x}
 #   exit 3  malformed catalogue (the message names the file and line)
 #   exit 5  the --record file could not be written during the run (the verdicts above it still stand)
 #   exit 4  a suite fails on the unmutated tree
-# Not yet done (stated, not hidden): this tool is not in the pre-push gate; only the CI job runs it on the catalogues.
+# Where it runs: the pre-push gate and the CI jobs run "--check" first, so a stale row stops them within a second
+# (#995). Running the mutants themselves is not part of the gate; only the CI mutation jobs do that, one per catalogue.
 #===============================================================================
 
 zmodload zsh/datetime

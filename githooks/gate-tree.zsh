@@ -9,13 +9,14 @@
 # script; everything else (audit, Gospel Audit, runner, unit suites, the Proof of Life feature) is the
 # commit's own.
 #
-# Tiers:
+# Tiers (each first checks that every mutation catalogue still applies: bin/vde-mutate.zsh --check, about a second):
 #   fast  Sovereign Audit, Gospel Audit, then the unit suites this commit adds or changes, run exactly as
 #         the Sovereign runner lists them (its exclusion list applies; a suite that uses docker uses it as
 #         its own test does). It never runs the full suite, the Proof of Life or the Spoke smoke matrix.
 #   full  Sovereign Audit, Sovereign suite, Proof of Life, Gospel Audit.
 #
-# Exit codes: 0 pass, 1 audit, 3 suite, 2 Proof of Life, 5 Gospel, 4 could not run, 6 full tier over FULL_TIER_BUDGET_SECONDS.
+# Exit codes: 0 pass, 1 audit, 3 suite, 7 vde-base build, 2 Proof of Life, 5 Gospel, 8 mutation catalogues,
+# 4 could not run, 6 full tier over FULL_TIER_BUDGET_SECONDS.
 typeset _ZSH_PURE=${(%):-%x}
 
 # Timing (Signet #774): every run is timed. Each step announces itself with a wall-clock time and, when it
@@ -151,8 +152,9 @@ _gate_scrubbed() {
     env "${_VDE_GATE_SCRUB[@]}" HOME="${_GATE_HOME}" VDE_REAL_HOME="${_GATE_REAL_HOME}" ${_GATE_MARKERS_FILE:+"VDE_PRIVATE_MARKERS_FILE=${_GATE_MARKERS_FILE}"} "$@"
 }
 
-# _gate_catalogues: every mutation catalogue still applies to the tree. A stale mutant (a line it matches was edited) is found
-# here in about a second, not minutes later inside the Sovereign suite. Reads files only. 1 = a stale mutant, 4 = could not run.
+# _gate_catalogues: every mutation catalogue still applies to the tree. A stale mutant (a line it matches was
+# edited) is found here in about a second, not minutes later inside the Sovereign suite. Reads files only.
+# 8 = a catalogue no longer applies, 4 = could not run.
 _gate_catalogues() {
     echo "[${_SENTINEL}] [$(_gate_ts)] Checking the mutation catalogues..."
     if [[ ! -f "${VDE_ROOT_DIR}/bin/vde-mutate.zsh" ]]; then
@@ -160,10 +162,11 @@ _gate_catalogues() {
         return 4
     fi
     typeset -i _rc=0
-    zsh "${VDE_ROOT_DIR}/bin/vde-mutate.zsh" --check --root "${VDE_ROOT_DIR}" "${VDE_ROOT_DIR}"/tests/mutations/*.mut || _rc=$?
+    zsh "${VDE_ROOT_DIR}/bin/vde-mutate.zsh" --check --root "${VDE_ROOT_DIR}" \
+        "${VDE_ROOT_DIR}"/tests/mutations/*.mut || _rc=$?
     if (( _rc != 0 )); then
-        echo -e "${RED}[ERROR] A mutation catalogue no longer applies to the tree (status ${_rc}). Push blocked.${RESET}"
-        return 1
+        echo -e "${RED}[ERROR] A mutation catalogue no longer applies (status ${_rc}). Push blocked.${RESET}"
+        return 8
     fi
     return 0
 }
