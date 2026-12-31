@@ -94,14 +94,30 @@ typeset -gi _SUITE_CLEANED=0 _SUITE_LEVEL=0
 
 # Runs the cleanup once, and only in the shell that called suite_run: zsh runs the exit hooks of a subshell too, and every
 # sentence's check runs in one (a command substitution), so without the level a check would run the cleanup under the tests.
+# A suite that uses the test environment (lib/vde-test-env) has its scratch base removed right after its cleanup, so the cleanup
+# still has the base; this function does that itself because zsh runs only the first exit hook when exit is called from inside a
+# function. The cleanup runs in a subshell: a `return` it runs while the shell is exiting would end this function early.
 _suite_clean_up() {
-    (( ZSH_SUBSHELL == _SUITE_LEVEL )) || return 0
-    (( _SUITE_CLEANED )) && return 0
-    _SUITE_CLEANED=1
-    "${_SUITE_CLEANUP}"
+    local cleanup_status=0
+    if (( ZSH_SUBSHELL == _SUITE_LEVEL && ! _SUITE_CLEANED )); then
+        _SUITE_CLEANED=1
+        ( "${_SUITE_CLEANUP}" ) || cleanup_status=$?
+        if (( ${+functions[vde_test_env_leave]} )); then vde_test_env_leave; fi
+    fi
+    return "${cleanup_status}"
 }
 
 _suite_leave_on_signal() { _suite_clean_up; exit $(( 128 + $1 )); }
+
+# While a suite runs, exit is this function: it runs the cleanup first and then ends with the status the tests asked for, or with
+# the cleanup's own status when the tests asked for 0 and the cleanup failed. An exit hook cannot do this: zsh cannot change the
+# status from a hook once a `return` in the cleanup has run.
+_suite_exit() {
+    local asked=${1:-$?} cleanup_status=0
+    _suite_clean_up || cleanup_status=$?
+    (( asked == 0 && cleanup_status != 0 )) && asked=${cleanup_status}
+    builtin exit "${asked}"
+}
 
 suite_run() {      # suite_run <setup function> <tests function> <cleanup function>
     local setup="$1" tests="$2" tests_status=0 cleanup_status=0
@@ -111,7 +127,10 @@ suite_run() {      # suite_run <setup function> <tests function> <cleanup functi
     TRAPHUP() { _suite_leave_on_signal 1; }
     TRAPINT() { _suite_leave_on_signal 2; }
     TRAPTERM() { _suite_leave_on_signal 15; }
-    (( ${zshexit_functions[(I)_suite_clean_up]} )) || zshexit_functions+=( _suite_clean_up )
+    functions[exit]='_suite_exit "$@"'
+    # The hook is the backstop for an end the code above does not see (builtin exit). It is first in the list: zsh may run only
+    # the first hook.
+    zshexit_functions=( _suite_clean_up ${zshexit_functions:#_suite_clean_up} )
     if "${setup}"; then
         "${tests}" || tests_status=$?
     else

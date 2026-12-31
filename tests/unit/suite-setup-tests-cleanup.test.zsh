@@ -26,6 +26,7 @@ write_the_child_suite() {
 typeset _ZSH_PURE=${(%):-%x}
 zmodload zsh/zselect
 source "${VOCAB}"
+[[ -n "${ENVLIB:-}" ]] && { source "${ENVLIB}" && vde_test_env_enter || exit 99; }
 log() { print -r -- "$1" >> "${LOG}"; }
 setup() {
     log setup
@@ -40,13 +41,18 @@ tests() {
         passes-then-the-cleanup-fails) it "a sentence that holds" true ;;
         a-sentence-fails) it "a sentence that does not hold" false ;;
         exits-with-3)  exit 3 ;;
-        holds)         zselect -t 3000 ;;
+        exits-with-0*) exit 0 ;;
+        builtin-exits) builtin exit 4 ;;
+        holds|slow-cleanup) zselect -t 3000 ;;
     esac
     spec_summary
 }
 cleanup() {
     log cleanup
-    [[ "${MODE}" == passes-then-the-cleanup-fails ]] && return 1
+    [[ -n "${ENVLIB:-}" ]] && log "the scratch base is $([[ -d "${VDE_PROJECTS_DIR:-/nonexistent}" ]] && print there || print gone)"
+    [[ -n "${ENVLIB:-}" ]] && log "base ${VDE_PROJECTS_DIR}"
+    [[ "${MODE}" == slow-cleanup ]] && { zselect -t 100; log cleanup-finished; }
+    [[ "${MODE}" == passes-then-the-cleanup-fails || "${MODE}" == exits-with-0-then-the-cleanup-fails ]] && return 1
     return 0
 }
 suite_run setup tests cleanup
@@ -55,14 +61,14 @@ STUB
 }
 
 # Runs the suite to its end; the result is its exit status in RC and its lines in LOG.
-run_the_suite() {      # run_the_suite <mode>
+run_the_suite() {      # run_the_suite <mode> [with-the-test-environment]
     : > "${LOG}"
-    MODE="$1" VOCAB="${ROOT}/tests/lib/suite-vocabulary.zsh" LOG="${LOG}" zsh "${CHILD}" > "${SCRATCH}/child.out" 2>&1
+    MODE="$1" VOCAB="${ROOT}/tests/lib/suite-vocabulary.zsh" LOG="${LOG}" ENVLIB="${2:+${ROOT}/lib/vde-test-env}" zsh "${CHILD}" > "${SCRATCH}/child.out" 2>&1
     RC=$?
 }
 
 # Runs the suite, waits until it has written the line, sends the signal and waits for the suite to end.
-run_the_suite_and_signal_it() {      # run_the_suite_and_signal_it <mode> <signal name> <line to wait for>
+run_the_suite_and_signal_it() {      # run_the_suite_and_signal_it <mode> <signal name> <line to wait for> [twice]
     local pid
     local -i tries=0
     : > "${LOG}"
@@ -71,6 +77,11 @@ run_the_suite_and_signal_it() {      # run_the_suite_and_signal_it <mode> <signa
     STARTED_PIDS+=( "${pid}" )
     while ! grep -qx "$3" "${LOG}" && (( tries++ < 300 )); do zselect -t 3; done
     kill -"$2" "${pid}"
+    if [[ "${4:-}" == twice ]]; then
+        tries=0
+        while ! grep -qx cleanup "${LOG}" && (( tries++ < 300 )); do zselect -t 3; done
+        kill -"$2" "${pid}"
+    fi
     wait "${pid}"
     RC=$?
 }
@@ -79,6 +90,11 @@ the_exit_status_is() { [[ "${RC}" == "$1" ]] }
 the_exit_status_is_not_zero() { (( RC != 0 )) }
 the_log_is() { [[ "$(<"${LOG}")" == "$1" ]] }
 the_log_has_the_line_once() { [[ "$(grep -cx "$1" "${LOG}")" == 1 ]] }
+the_scratch_base_was_removed_afterwards() {
+    local base
+    base="$(sed -n 's/^base //p' "${LOG}")"
+    [[ -n "${base}" && "${base:t}" == vde-test-projects.* && ! -e "${base}" ]]
+}
 the_log_lacks_the_line() { ! grep -qx "$1" "${LOG}" }
 the_log_ends_with_the_line() { [[ "$(tail -n 1 "${LOG}")" == "$1" ]] }
 
@@ -153,7 +169,28 @@ main() {
     it "the tests did not run" the_log_lacks_the_line tests
     it "the cleanup ran once, for whatever the setup had made" the_log_has_the_line_once cleanup
 
+    scenario "When the tests call exit in a suite that uses the test environment (lib/vde-test-env)"
+    run_the_suite exits-with-3 with-the-test-environment
+    it "the suite keeps the status of that exit (3)" the_exit_status_is 3
+    it "the cleanup still finds the scratch base it was given" the_log_has_the_line_once "the scratch base is there"
+    it "the scratch base is removed once the suite has ended" the_scratch_base_was_removed_afterwards
+
+    scenario "When the tests end the shell with builtin exit (which the suite's own exit does not see), with the test environment"
+    run_the_suite builtin-exits with-the-test-environment
+    it "the suite keeps the status of that exit (4)" the_exit_status_is 4
+    it "the cleanup still ran once, before the test environment was removed" the_log_has_the_line_once "the scratch base is there"
+    it "the scratch base is removed once the suite has ended" the_scratch_base_was_removed_afterwards
+
+    scenario "When the tests call exit 0 but the cleanup fails"
+    run_the_suite exits-with-0-then-the-cleanup-fails
+    it "the suite fails: a cleanup that fails is a leftover, however the suite ended" the_exit_status_is_not_zero
+
+    scenario "When a second TERM arrives while the cleanup is still running"
+    run_the_suite_and_signal_it slow-cleanup TERM tests twice
+    it "the suite ends with the status for TERM (143)" the_exit_status_is 143
+    it "the cleanup was allowed to finish" the_log_has_the_line_once cleanup-finished
+
     spec_summary
 }
-main
+main "$@"
 exit $?
