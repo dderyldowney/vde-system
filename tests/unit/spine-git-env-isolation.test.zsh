@@ -34,8 +34,12 @@ test_fail()  { echo -e "${RED}[FAIL]${RESET} $1: $2"; ((TESTS_FAILED++)); return
 
 typeset SPINE="${VDE_ROOT_DIR}/bin/vde-spine-check.zsh"
 typeset SCRATCH
-SCRATCH=$(mktemp -d) || { echo "mktemp failed"; exit 1; }
-trap 'rm -rf -- "${SCRATCH}"' EXIT
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/sg.XXXXXX") || { echo "mktemp failed"; exit 1; }
+# The spine check starts the VDE ssh-agent under the HOME it is given. It gets a home of its own inside the scratch folder, and
+# the agent it starts there is stopped by the pid the home recorded before the folder is removed.
+typeset SPINE_HOME="${SCRATCH}/h"
+trap 'vde_test_stop_recorded_agent "${SPINE_HOME}"; rm -rf -- "${SCRATCH}"' EXIT
+mkdir -p "${SPINE_HOME}"
 
 # git with the developer's repository-selecting variables removed.
 clean_git() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git "$@" }
@@ -58,7 +62,7 @@ core_bare() {
 test_start "Pillar II probe under a linked worktree's GIT_DIR leaves core.bare unchanged"
 typeset before=$(core_bare)
 typeset spine_out
-spine_out=$(env GIT_DIR="${WT_GITDIR}" zsh "${SPINE}" 2>&1)
+spine_out=$(env GIT_DIR="${WT_GITDIR}" HOME="${SPINE_HOME}" zsh "${SPINE}" 2>&1)
 typeset after=$(core_bare)
 if [[ "${spine_out}" != *"Pillar II: Git is operational"* ]]; then
     test_fail "Pillar II probe did not run" "output: ${spine_out}"
@@ -79,7 +83,7 @@ print -r -- "#!/usr/bin/env zsh
 exec ${(q)REAL_GIT} \"\$@\"" > "${SHIM}/git"
 chmod +x "${SHIM}/git"
 typeset out rc=0
-out=$(env PATH="${SHIM}:${PATH}" zsh "${SPINE}" --quiet 2>&1) || rc=$?
+out=$(env PATH="${SHIM}:${PATH}" HOME="${SPINE_HOME}" zsh "${SPINE}" --quiet 2>&1) || rc=$?
 if (( rc != 0 )) && [[ "${out}" == *"Pillar II (Git) failed"* ]]; then
     test_pass "broken git init reported as Pillar II failure (rc=${rc})"
 else

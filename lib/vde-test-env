@@ -31,6 +31,9 @@ typeset -g _VDE_TENV_ACTIVE=0
 typeset -g _VDE_TENV_DIR=""
 typeset -g _VDE_TENV_WAS_SET=0
 typeset -g _VDE_TENV_ORIG=""
+# The subshell level of the shell that entered. A subshell started later (a command substitution, a pipeline, a check run by
+# a suite) runs the exit hook when it ends, and must not remove the folder its parent is still using.
+typeset -gi _VDE_TENV_LEVEL=0
 
 # vde_test_env_enter: idempotent. Records the caller's VDE_PROJECTS_DIR (set or unset, exact value),
 # creates a fresh scratch directory and exports it. Returns 1 with VDE_PROJECTS_DIR unset if the
@@ -61,6 +64,7 @@ vde_test_env_enter() {
     _VDE_TENV_DIR="${dir}"
     export VDE_PROJECTS_DIR="${dir}"
     _VDE_TENV_ACTIVE=1
+    _VDE_TENV_LEVEL=${ZSH_SUBSHELL}
     if (( ! ${zshexit_functions[(I)vde_test_env_leave]:-0} )); then
         zshexit_functions+=(vde_test_env_leave)
     fi
@@ -86,7 +90,7 @@ vde_test_env_clear_private_list() { unset VDE_PRIVATE_MARKERS_FILE VDE_SECURITY_
 # Always returns 0.
 vde_test_env_leave() {
     emulate -L zsh
-    if (( ! _VDE_TENV_ACTIVE )); then
+    if (( ! _VDE_TENV_ACTIVE || ZSH_SUBSHELL != _VDE_TENV_LEVEL )); then
         return 0
     fi
     local dir="${_VDE_TENV_DIR}"
@@ -102,10 +106,41 @@ vde_test_env_leave() {
         # that state (the stop function has one) would unwind this function too, before the directory is removed.
         ( vde_suite_scratch_stop "${dir}" ) >/dev/null 2>&1
         rm -rf -- "${dir}"
+    elif [[ "${dir:t}" == vde-test-projects.* && ! -e "${dir}" ]]; then
+        # Something else removed the folder first. A process that names it (a test's ssh-agent) still has to be stopped.
+        ( vde_suite_scratch_stop "${dir}" ) >/dev/null 2>&1
     elif [[ -n "${dir}" ]]; then
         print -u2 -r -- "[TEST-ENV] refused to remove ${dir}: not a scratch directory this helper created"
     fi
     _VDE_TENV_DIR=""
+    return 0
+}
+
+# vde_test_stop_recorded_agent <home>: stops the ssh-agent that a VDE script run with this HOME started. lib/vde-ssh saves the
+# agent's start output (which holds SSH_AGENT_PID) in <home>/.ssh/vde/agent_env; the pid lives only in that child's
+# environment otherwise, so this file is the one record of it. The pid is stopped only while it is still an ssh-agent whose
+# command line names the home, so a stale or reused pid is never touched. Prints nothing; always returns 0.
+vde_test_stop_recorded_agent() {
+    emulate -L zsh
+    local home="$1" record pid args
+    record="${home}/.ssh/vde/agent_env"
+    [[ -n "${home}" && -f "${record}" ]] || return 0
+    [[ "$(<"${record}")" =~ 'SSH_AGENT_PID=([0-9]+)' ]] || return 0
+    pid="${match[1]}"
+    args="$(ps -o args= -p "${pid}" 2>/dev/null)"
+    [[ "${args}" == *ssh-agent* && "${args}" == *"${home}/"* ]] || return 0
+    # TERM first; an agent that has not gone after a second is killed, and the function returns only when it is gone, so the
+    # folder is never removed under a running agent.
+    local signal
+    local -i tries
+    zmodload zsh/zselect 2>/dev/null
+    for signal in TERM KILL; do
+        kill -"${signal}" "${pid}" 2>/dev/null
+        for (( tries = 0; tries < 100; tries++ )); do
+            kill -0 "${pid}" 2>/dev/null || return 0
+            zselect -t 1 2>/dev/null
+        done
+    done
     return 0
 }
 
@@ -128,7 +163,10 @@ vde_test_env_dir() {
 
 # _vde_scratch_ours <path>: status 0 when the path is one this library may stop processes for.
 _vde_scratch_ours() {
-    [[ "$1" == /?*/?*/?* && ( "${1:t}" == s.* || "${1:t}" == vde-test-projects.* || "${1:t}" == jobhome.* || "${1:t}" == rerunhome.* ) ]]
+    # The scratch base itself (vde-test-projects.*) can be directly under /tmp, two components deep, when a suite is run by hand
+    # with no TMPDIR; every other scratch folder lives inside one, so it is at least three components deep.
+    [[ "$1" == /?*/?* && "${1:t}" == vde-test-projects.* ]] && return 0
+    [[ "$1" == /?*/?*/?* && ( "${1:t}" == s.* || "${1:t}" == jobhome.* || "${1:t}" == rerunhome.* ) ]]
 }
 
 # vde_suite_scratch_make: prints a fresh private directory (mode 700) under the scratch base. Fails closed.

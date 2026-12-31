@@ -52,11 +52,15 @@ test_fail() {
 # TEST SETUP
 # =============================================================================
 
+TEST_ROOT=""
 TEST_TMPDIR=""
+# Set here, not inside a function: zsh runs an EXIT trap set in a function when that function returns.
+trap '[[ -n "${TEST_ROOT}" ]] && rm -rf -- "${TEST_ROOT}"' EXIT
 
+# One folder for the whole suite, removed when the suite ends however it ends; each test gets its own folder inside it.
 setup_test_env() {
-    TEST_TMPDIR="/tmp/vde-ssh-test-$$"
-    mkdir -p "$TEST_TMPDIR"
+    [[ -n "$TEST_ROOT" ]] || TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/vde-ssh-test-XXXXXX")" || exit 1
+    TEST_TMPDIR="$(mktemp -d "${TEST_ROOT}/case.XXXXXX")" || exit 1
     export HOME="$TEST_TMPDIR/home"
     # Set VDE_HOME_DIR to override vde-constants defaults
     export VDE_HOME_DIR="$TEST_TMPDIR/home"
