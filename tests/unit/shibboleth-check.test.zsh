@@ -1886,6 +1886,31 @@ test_case74_a_failed_fetch_says_why() {
         || test_fail "case74 the real enforcer prints the fetch error beside the unavailable message" "$(print -r -- "${ENF_OUT}" | grep -i shibboleth | head -3)"
 }
 
+test_case75_the_audit_shows_the_normalized_fetch_failure() {
+    test_start "75: the real audit shows a failed base fetch in the normalized form (the text itself is judged by shibboleth-fetch-text.test.zsh)"
+    local shim f out real
+    real="$(command -v git)"
+    shim="${TMP_ROOT}/shim75"
+    mkdir -p "${shim}"
+    cat > "${shim}/git" <<'FAKE_GIT'
+#!/usr/bin/env zsh
+typeset _ZSH_PURE=${(%):-%x}
+if [[ " $* " == *" fetch "* ]]; then
+    print -u2 "fatal: unable to access 'https://someone:MARKER75@host.invalid/org/repo.git/': it failed"
+    exit 128
+fi
+exec REAL_GIT "$@"
+FAKE_GIT
+    sed -i "s#REAL_GIT#${real}#" "${shim}/git"
+    chmod +x "${shim}/git"
+    f="$(make_forge c75-forge)"
+    git -C "${f}" remote add origin file:///nonexistent-c75-forge
+    out="$(cd "${f}" && PATH="${shim}:${PATH}" VDE_SHIB_BASE_REF=origin/develop zsh bin/vde-enforce-uap.zsh 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"
+    [[ "${out}" == *"is unavailable"* && "${out}" == *"host.invalid"* && "${out}" != *MARKER75* ]] \
+        && test_pass "case75 the audit names the failure and the host, and not the test marker" \
+        || test_fail "case75 the audit names the failure and the host, and not the test marker" "$(print -r -- "${out}" | grep -i -E 'shibboleth|MARKER75' | head -3)"
+}
+
 main() {
     test_case1_original_gap
     test_case2_literal_line3
@@ -1959,6 +1984,7 @@ main() {
     test_case72_the_real_tree_sweep_is_clean
     test_case73_a_transient_fetch_failure_is_retried_once
     test_case74_a_failed_fetch_says_why
+    test_case75_the_audit_shows_the_normalized_fetch_failure
 
     echo ""
     echo "Results: ${TESTS_PASSED} passed, ${TESTS_FAILED} failed"
