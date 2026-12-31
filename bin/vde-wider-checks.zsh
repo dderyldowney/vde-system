@@ -17,16 +17,19 @@ typeset _ZSH_PURE=${(%):-%x}
 #   gospel-audit      bin/vde-gospel-audit.zsh
 #   test-size         bin/vde-test-size.zsh
 #
-# Each step's output is kept in a log file in a scratch folder that is removed when the tool ends, however it ends. A passing
-# step prints PASS and the last line of its output. A failing step prints FAIL with its exit status and then its whole output,
-# nothing left out (only terminal colour codes are dropped); a step that printed nothing says so. A step whose script is
-# missing fails: it is never counted as passed. The last line says how many steps failed.
+# Each step's output is kept in a log file in a scratch folder that is removed when the tool ends, however it ends. A
+# normal end removes it; so does INT, TERM or HUP: the step that was running and what it started are stopped, and the
+# exit status is 128 plus the signal. A passing step prints PASS and the last line of its output. A failing step
+# prints FAIL with its exit status and then its whole output, nothing left out (only terminal colour codes are
+# dropped); a step that printed nothing says so. A step whose script is missing fails: it is never counted as passed.
+# The last line says how many steps failed.
 #
 # Exit codes: 0 no step failed, 1 a step failed, 2 usage error.
 
 typeset -g _VDE_SELF="${0:A}"
+zmodload zsh/zselect
 typeset -g ROOT="" LOGS=""
-typeset -gi FAILED=0
+typeset -gi FAILED=0 STEP_PID=0
 typeset -ga STEP_NAMES=( sovereign-audit indentation catalogues touched-suites gospel-audit test-size )
 typeset -gA STEP_SCRIPT=(
     sovereign-audit vde-enforce-uap.zsh
@@ -36,8 +39,57 @@ typeset -gA STEP_SCRIPT=(
     gospel-audit    vde-gospel-audit.zsh
     test-size       vde-test-size.zsh
 )
+# Every process below a process, deepest first. Found before any is stopped: once a parent has gone, its children
+# cannot be found.
+descendants_of() {      # descendants_of <pid>
+    local child
+    for child in ${(f)"$(pgrep -P "$1")"}; do
+        descendants_of "${child}"
+        print -r -- "${child}"
+    done
+}
+
+# True when the process is running; the probe's own message is kept in a variable, not thrown away.
+is_running() {
+    local probe
+    probe="$(kill -0 "$1" 2>&1)"
+}
+
+# A process that ended a moment ago is not an error: the message of a failed kill is kept in a variable.
+send_a_signal() {      # send_a_signal <signal name> <pid>
+    local probe
+    probe="$(kill -"$1" "$2" 2>&1)" || :
+}
+
+# The step that is running and everything it started get TERM, then KILL for any that is still there after a second.
+stop_the_running_step() {
+    (( STEP_PID )) || return 0
+    local -a tree=( ${(f)"$(descendants_of "${STEP_PID}")"} "${STEP_PID}" )
+    local signal pid
+    local -i tries
+    for signal in TERM KILL; do
+        for pid in "${tree[@]}"; do send_a_signal "${signal}" "${pid}"; done
+        tries=0
+        for pid in "${tree[@]}"; do
+            while is_running "${pid}" && (( tries++ < 100 )); do zselect -t 1; done
+        done
+    done
+    wait "${STEP_PID}" || :
+    STEP_PID=0
+}
+
+# A signal ends the tool: the running step is stopped, then the exit below removes the folder. The status is 128 plus
+# the signal.
+leave_on_signal() {      # leave_on_signal <signal number>
+    stop_the_running_step
+    exit $(( 128 + $1 ))
+}
+
 # The folder is removed here, at the top level of the script: zsh runs a trap set inside a function when that function returns.
 trap '[[ -n "${LOGS}" ]] && rm -rf -- "${LOGS}"' EXIT
+trap 'leave_on_signal 1' HUP
+trap 'leave_on_signal 2' INT
+trap 'leave_on_signal 15' TERM
 
 usage() {
     print -u2 -r -- "usage: vde-wider-checks.zsh [--root DIR] [--only STEP[,STEP...]]"
@@ -93,8 +145,12 @@ run_a_step() {
         print -r -- "    bin/${script} is missing"
         return 0
     fi
-    # Tested in an if, so a failing step never ends the tool when it is run with errors fatal (zsh -e).
-    if run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1; then step_status=0; else step_status=$?; fi
+    # The step runs in the background and is waited for, so a signal reaches its trap at once (a foreground step would
+    # hold the signal until it ended). Tested in an if, so a failing step never ends the tool under zsh -e.
+    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1 &
+    STEP_PID=$!
+    if wait "${STEP_PID}"; then step_status=0; else step_status=$?; fi
+    STEP_PID=0
     if (( step_status == 0 )); then
         report_a_pass "${name}"
     else
@@ -129,5 +185,8 @@ main() {
     print -r -- "wider checks: ${FAILED} failed of ${#steps} steps"
     (( FAILED == 0 ))
 }
-main "$@"
-exit $?
+# main's status is taken in an ||, so a failing run never ends the tool under zsh -e before its exit trap has removed
+# the folder.
+typeset -i MAIN_STATUS=0
+main "$@" || MAIN_STATUS=$?
+exit "${MAIN_STATUS}"
