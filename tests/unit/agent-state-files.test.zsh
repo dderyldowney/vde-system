@@ -87,15 +87,15 @@ check_frags() {
     fi
 }
 
-# C9: a file outside the four state files (the instruction entry points) holds none of the stale markers either (issue #990).
+# C9: none of the removed-plan markers appears anywhere in a file's text, history included (issue #990).
 check_files_lack() {
     local case_id="$1" rel="$2" out
     shift 2
-    test_start "${case_id}: ${rel} has no stale marker"
+    test_start "${case_id}: ${rel} has no removed-plan marker"
     read_doc "$rel" "$case_id" || return 0
     out="$(present_markers "$REPLY" "stale marker" "$@")"
     if [[ -z "$out" ]]; then
-        test_pass "${case_id}: ${rel} has no stale marker"
+        test_pass "${case_id}: ${rel} has no removed-plan marker"
     else
         test_fail "$case_id" "${rel}: ${out//$'\n'/ | }"
     fi
@@ -339,7 +339,6 @@ main() {
         'the coverage job was retired in #875'
         '#904'
         '#905'
-        '#906'
         'bin/vde-pol-cache-report.zsh'
         'test-health baseline'
         'active use'
@@ -363,7 +362,7 @@ main() {
         '#930'
         'approve merging #'
     )
-    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' '#902' '#904' '#905' '#906' 'test-health baseline' 'layer-removal proof' '#908' '#909' '#910' '#911' '#913' '#915' '#917' '#920' 'the baseline study is complete')
+    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' '#902' '#904' '#905' 'test-health baseline' 'layer-removal proof' '#908' '#909' '#910' '#911' '#913' '#915' '#917' '#920' 'the baseline study is complete')
     typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875' 'NEXT ACTION: the baseline study is complete')
     typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' '#904' '#905' 'test-health baseline' 'layer-removal proof' '#909' '#910' '#913' '#917' '#920' 'the baseline study is complete')
     # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
@@ -482,12 +481,17 @@ main() {
         'Parked, not issues: the harness'
         'Parked, not issues: the mutation harness'
         'refuses to run inside the push gate'
-        # Issue #990: the owner dropped the plan to rewrite VDE in Rust (2026-12-30); no state file may state it again.
+    )
+    # Issue #990: the owner dropped the plan to rewrite VDE in Rust (2026-12-30). Unlike the stale markers above, these are
+    # looked for in the WHOLE text of every state file and entry point, history included: a removed plan must not survive anywhere.
+    typeset -a REWRITE_MARKERS=(
         'VDE2'
         'rewritten as Rust'
         'rewritten in Rust'
         'ported wholesale'
         'Rust libraries and binaries'
+        # #906 recorded the removed plan and nothing else; #903 is the pull request that refreshed the state files.
+        '#906 refreshed'
     )
 
 
@@ -505,8 +509,10 @@ main() {
     check_frags C2 .gemini/STATE/MEMORY.md "${RECORD_FRAGS[@]}"
     check_frags C2 .gemini/STATE/session_handover.md "${RECORD_FRAGS[@]}" "${HANDOVER_FRAGS[@]}"
     check_frags C3 plans/session_handover_remediation.md "${PLAN_FRAGS[@]}"
-    check_files_lack C9 .gemini/instructions.md "${STALE_MARKERS[@]}"
-    check_files_lack C9 AGENTS.md "${STALE_MARKERS[@]}"
+    local rel
+    for rel in "${STATE_FILES[@]}" .gemini/instructions.md AGENTS.md; do
+        check_files_lack C9 "${rel}" "${REWRITE_MARKERS[@]}"
+    done
 
     test_start "C7: the four state files carry the same snapshot date"
     typeset -a SNAP_ENTRIES=()
