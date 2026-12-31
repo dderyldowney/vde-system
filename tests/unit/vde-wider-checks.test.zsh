@@ -208,13 +208,23 @@ stop_what_the_fixture_started() {
     return 0
 }
 
-main() {
-    FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-fix-XXXXXX")" || exit 1
-    SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-tmp-XXXXXX")" || exit 1
-    trap 'stop_what_the_fixture_started; rm -rf -- "${FIX}" "${SCRATCH}"' EXIT
-    [[ -f "${TOOL}" ]] || { print -r -- "the tool is missing: ${TOOL}"; exit 1; }
+# The suite's three parts (suite_run, tests/lib/suite-vocabulary.zsh): the cleanup runs on every way the suite can end, a
+# signal included, so a suite killed in the middle of a scenario leaves neither its folders nor the processes it started.
+set_up() {
+    FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-fix-XXXXXX")" || return 1
+    SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-tmp-XXXXXX")" || return 1
+    [[ -f "${TOOL}" ]] || { print -r -- "the tool is missing: ${TOOL}"; return 1; }
     build_the_fixture
+}
 
+clean_up() {
+    stop_what_the_fixture_started
+    [[ -n "${FIX}" ]] && rm -rf -- "${FIX}"
+    [[ -n "${SCRATCH}" ]] && rm -rf -- "${SCRATCH}"
+    return 0
+}
+
+the_scenarios() {
     feature "The wider checks run as one command and show why a step failed"
 
     scenario "When every step passes"
@@ -341,5 +351,6 @@ main() {
 
     spec_summary
 }
-main
+
+suite_run set_up the_scenarios clean_up
 exit $?

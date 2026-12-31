@@ -1,0 +1,13 @@
+# Mutants for tests/lib/suite-vocabulary.zsh (suite_run, #978), judged by tests/unit/suite-setup-tests-cleanup.test.zsh.
+# @forge (Governance Sentinel)
+SC-TERM-NOT-HANDLED	tests/lib/suite-vocabulary.zsh	    TRAPTERM() { _suite_leave_on_signal 15; }	    :	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-INT-NOT-HANDLED	tests/lib/suite-vocabulary.zsh	    TRAPINT() { _suite_leave_on_signal 2; }	    :	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-HUP-NOT-HANDLED	tests/lib/suite-vocabulary.zsh	    TRAPHUP() { _suite_leave_on_signal 1; }	    :	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-SIGNAL-STATUS-WRONG	tests/lib/suite-vocabulary.zsh	_suite_leave_on_signal() { _suite_clean_up; exit $(( 128 + $1 )); }	_suite_leave_on_signal() { _suite_clean_up; exit 1; }	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-NO-CLEANUP-ON-EXIT	tests/lib/suite-vocabulary.zsh	    (( ${zshexit_functions[(I)_suite_clean_up]} )) || zshexit_functions+=( _suite_clean_up )	    :	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-CLEANUP-RUNS-MORE-THAN-ONCE	tests/lib/suite-vocabulary.zsh	    (( _SUITE_CLEANED )) && return 0	    :	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-A-CHECK-RUNS-THE-CLEANUP	tests/lib/suite-vocabulary.zsh	    (( ZSH_SUBSHELL == _SUITE_LEVEL )) || return 0	    :	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-TESTS-RUN-AFTER-A-FAILED-SETUP	tests/lib/suite-vocabulary.zsh	    if "${setup}"; then	    if true; then	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-CLEANUP-FAILURE-IGNORED	tests/lib/suite-vocabulary.zsh	    return "${cleanup_status}"	    return 0	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-TEST-STATUS-LOST	tests/lib/suite-vocabulary.zsh	    (( tests_status )) && return "${tests_status}"	    :	tests/unit/suite-setup-tests-cleanup.test.zsh
+SC-CLEANUP-STATUS-NOT-TAKEN	tests/lib/suite-vocabulary.zsh	    _suite_clean_up || cleanup_status=$?	    _suite_clean_up	tests/unit/suite-setup-tests-cleanup.test.zsh
