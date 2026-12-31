@@ -1,0 +1,224 @@
+#!/usr/bin/env zsh
+# @forge (Governance Sentinel)
+# ZSH-native shibboleth (Rule 1)
+typeset _ZSH_PURE=${(%):-%x}
+
+# This script's own path, kept before main(): inside a function $0 is the function name.
+typeset -g _VDE_SELF="${0:A}"
+# Test runs use their own scratch Projects base (lib/vde-test-env), never the caller's.
+source "${_VDE_SELF:A:h:h:h}/lib/vde-test-env" && vde_test_env_enter || exit 1
+vde_test_env_clear_private_list
+source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
+
+# Unit tests: bin/vde-wider-checks.zsh (issue #996). The tool runs the six checks that are run before a push, always all of
+# them, and shows why a step failed where it failed. These scenarios run the real tool on a fixture tree whose six step
+# scripts are stand-ins: each prints what a file beside it says and exits with the status that file gives.
+
+typeset -g ROOT="${_VDE_SELF:A:h:h:h}"
+typeset -g TOOL="${ROOT}/bin/vde-wider-checks.zsh"
+typeset -g FIX="" SCRATCH="" OUT=""
+typeset -gi RC=0
+typeset -ga STEP_SCRIPTS=( vde-enforce-uap.zsh vde-indent-check.zsh vde-mutate.zsh vde-run-touched-suites.zsh vde-gospel-audit.zsh vde-test-size.zsh )
+
+# A fixture tree: the six step scripts, and two catalogue files. A stand-in prints the lines in .out-<its name> (if any) and
+# exits with the number in .rc-<its name> (0 when there is none), so a scenario sets those two files and runs the tool.
+build_the_fixture() {
+    local script
+    mkdir -p "${FIX}/bin" "${FIX}/tests/mutations"
+    print -r -- x > "${FIX}/tests/mutations/a.mut"
+    print -r -- x > "${FIX}/tests/mutations/b.mut"
+    for script in "${STEP_SCRIPTS[@]}"; do
+        print -r -- '#!/usr/bin/env zsh
+[[ -f "${0:A:h:h}/.report-env" ]] && print -r -- "ENV GIT_DIR=${GIT_DIR:-unset} REFRESH=${VDE_SHIB_REFRESH_BASE:-unset} ${0:t}"
+cat "${0:A:h:h}/.out-${0:t}" 2>/dev/null
+exit "$(cat "${0:A:h:h}/.rc-${0:t}" 2>/dev/null || print 0)"' > "${FIX}/bin/${script}"
+    done
+}
+
+make_a_step_fail() {      # make_a_step_fail <script> <exit code> [<output line>...]
+    local script="$1" exit_code="$2"
+    shift 2
+    print -r -- "${exit_code}" > "${FIX}/.rc-${script}"
+    (( $# )) && print -rl -- "$@" > "${FIX}/.out-${script}"
+    return 0
+}
+
+make_every_step_pass() {
+    rm -f -- "${FIX}"/.rc-*(N) "${FIX}"/.out-*(N)
+    print -rl -- "first line of the size report" "all clear" > "${FIX}/.out-vde-test-size.zsh"
+}
+
+run_the_tool() {          # run_the_tool [<tool argument>...]
+    OUT="$(TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX}" "$@" 2>&1)"
+    RC=$?
+}
+
+run_the_tool_from_the_parent_folder_with_a_relative_root() {
+    OUT="$(cd "${FIX:h}" && TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX:t}" 2>&1)"
+    RC=$?
+}
+
+run_the_tool_with_errors_fatal() {
+    OUT="$(TMPDIR="${SCRATCH}" zsh -e "${TOOL}" --root "${FIX}" "$@" 2>&1)"
+    RC=$?
+}
+
+run_the_tool_with_a_git_directory_set() {
+    OUT="$(GIT_DIR=/nonexistent GIT_INDEX_FILE=/nonexistent GIT_WORK_TREE=/nonexistent TMPDIR="${SCRATCH}" zsh "${TOOL}" --root "${FIX}" "$@" 2>&1)"
+    RC=$?
+}
+
+the_steps_were_reported_in_this_order() {      # the_steps_were_reported_in_this_order STEP...
+    local line step
+    local -a seen=() wanted=( "$@" )
+    for line in "${(@f)OUT}"; do
+        for step in "${wanted[@]}"; do [[ "${line}" == "PASS ${step}"* || "${line}" == "FAIL ${step}"* ]] && seen+=( "${step}" ); done
+    done
+    [[ "${seen[*]}" == "${wanted[*]}" ]] && return 0
+    print -r -- "reported in the order: ${seen[*]}, expected: ${wanted[*]}"
+    return 1
+}
+
+every_step_was_reported_once() {
+    local step line
+    local -i count
+    for step in sovereign-audit indentation catalogues touched-suites gospel-audit test-size; do
+        count=0
+        for line in "${(@f)OUT}"; do [[ "${line}" == "PASS ${step}"* ]] && count+=1; done
+        (( count == 1 )) || { print -r -- "${step} was reported ${count} times"; return 1; }
+    done
+}
+
+the_tool_exited_with() {
+    (( RC == $1 )) && return 0
+    print -r -- "exit ${RC}, expected ${1}: ${OUT[1,300]}"
+    return 1
+}
+
+the_output_has_the_line() {
+    [[ "${OUT}" == *"$1"* ]] && return 0
+    print -r -- "the output does not hold: ${1}"
+    print -r -- "${OUT[1,400]}"
+    return 1
+}
+
+the_output_lacks() {
+    [[ "${OUT}" != *"$1"* ]] && return 0
+    print -r -- "the output holds: ${1}"
+    return 1
+}
+
+six_steps_passed() {
+    local line
+    local -i count=0
+    for line in "${(@f)OUT}"; do [[ "${line}" == "PASS "* ]] && count+=1; done
+    (( count == 6 )) && return 0
+    print -r -- "${count} steps passed, expected 6: ${OUT[1,400]}"
+    return 1
+}
+
+nothing_is_left_in_the_scratch_folder() {
+    local -a left=( "${SCRATCH}"/*(DN) )
+    (( ${#left} == 0 )) && return 0
+    print -r -- "left behind: ${left:t}"
+    return 1
+}
+
+main() {
+    FIX="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-fix-XXXXXX")" || exit 1
+    SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vde-wider-tmp-XXXXXX")" || exit 1
+    trap 'rm -rf -- "${FIX}" "${SCRATCH}"' EXIT
+    [[ -f "${TOOL}" ]] || { print -r -- "the tool is missing: ${TOOL}"; exit 1; }
+    build_the_fixture
+
+    feature "The wider checks run as one command and show why a step failed"
+
+    scenario "When every step passes"
+    make_every_step_pass
+    run_the_tool
+    it "the tool exits 0" the_tool_exited_with 0
+    it "all six steps are reported as passed" six_steps_passed
+    it "each of the six steps is reported exactly once" every_step_was_reported_once
+    it "the steps are reported in the order they are run" the_steps_were_reported_in_this_order sovereign-audit indentation catalogues touched-suites gospel-audit test-size
+    it "the report names the repository that was checked" the_output_has_the_line "checking ${FIX}"
+    it "a passing step shows the last line of its output" the_output_has_the_line "all clear"
+    it "a passing step does not show an earlier line instead of its last" the_output_lacks "test-size: first line of the size report"
+    it "the last line says no step failed" the_output_has_the_line "0 failed"
+    it "nothing is left in the scratch folder" nothing_is_left_in_the_scratch_folder
+
+    scenario "When a step fails, its whole output is shown"
+    make_every_step_pass
+    make_a_step_fail vde-enforce-uap.zsh 1 "first line, nothing special" "[UAP-ERROR] Missing or invalid tag in lines 2-3 of x.mut." "last line, also nothing special"
+    run_the_tool
+    it "the tool exits 1" the_tool_exited_with 1
+    it "the failing step is named with its exit status" the_output_has_the_line "FAIL sovereign-audit (exit 1)"
+    it "the error line is shown" the_output_has_the_line "Missing or invalid tag in lines 2-3 of x.mut."
+    it "a line that no filter would pick is shown too" the_output_has_the_line "first line, nothing special"
+    it "the last line of the output is shown" the_output_has_the_line "last line, also nothing special"
+    it "the other five steps still ran" the_output_has_the_line "PASS test-size"
+    it "the last line says one step failed" the_output_has_the_line "1 failed"
+    it "nothing is left in the scratch folder" nothing_is_left_in_the_scratch_folder
+
+    scenario "When a step fails and prints nothing"
+    make_every_step_pass
+    make_a_step_fail vde-indent-check.zsh 3
+    run_the_tool
+    it "the tool exits 1" the_tool_exited_with 1
+    it "the failing step is named with its exit status" the_output_has_the_line "FAIL indentation (exit 3)"
+    it "the report says the step printed nothing" the_output_has_the_line "the step printed nothing"
+
+    scenario "When a step's script is missing"
+    make_every_step_pass
+    rm -f "${FIX}/bin/vde-gospel-audit.zsh"
+    run_the_tool
+    it "the tool exits 1" the_tool_exited_with 1
+    it "the step is reported as failed, never as passed" the_output_has_the_line "FAIL gospel-audit"
+    it "the report says the script is missing" the_output_has_the_line "vde-gospel-audit.zsh is missing"
+    build_the_fixture
+
+    scenario "When a catalogue no longer applies"
+    make_every_step_pass
+    make_a_step_fail vde-mutate.zsh 1 "STALE EXAMPLE-MUTANT (b.mut:1): the text it matches is not in the file"
+    run_the_tool
+    it "the catalogues step fails and shows the stale mutant" the_output_has_the_line "STALE EXAMPLE-MUTANT"
+
+    scenario "When only some steps are asked for"
+    make_every_step_pass
+    run_the_tool --only indentation,test-size
+    it "the tool exits 0" the_tool_exited_with 0
+    it "the first step asked for ran" the_output_has_the_line "PASS indentation"
+    it "the second step asked for ran" the_output_has_the_line "PASS test-size"
+    it "a step not asked for did not run" the_output_lacks "sovereign-audit"
+    scenario "When the root is given as a relative path from another folder"
+    make_every_step_pass
+    run_the_tool_from_the_parent_folder_with_a_relative_root
+    it "the tool exits 0" the_tool_exited_with 0
+    it "all six steps are reported as passed" six_steps_passed
+
+    scenario "When the caller's Git variables point at another repository"
+    make_every_step_pass
+    : > "${FIX}/.report-env"
+    make_a_step_fail vde-indent-check.zsh 1 "a failing step shows its whole output"
+    run_the_tool_with_a_git_directory_set
+    it "the checks run without those variables" the_output_has_the_line "GIT_DIR=unset"
+    it "the checks never see the caller's directory" the_output_lacks "GIT_DIR=/nonexistent"
+    it "the Sovereign Audit refreshes the base branch, as the push gate does" the_output_has_the_line "REFRESH=1 vde-enforce-uap.zsh"
+    it "no other step gets that variable" the_output_has_the_line "REFRESH=unset vde-indent-check.zsh"
+    rm -f "${FIX}/.report-env"
+
+    scenario "When the tool is run with errors fatal (zsh -e) and a step fails"
+    make_every_step_pass
+    make_a_step_fail vde-enforce-uap.zsh 1 "the audit failed here"
+    run_the_tool_with_errors_fatal
+    it "the tool exits 1" the_tool_exited_with 1
+    it "the failure is reported with its output" the_output_has_the_line "the audit failed here"
+    it "the later steps still ran" the_output_has_the_line "PASS test-size"
+
+    scenario "When a step name is not known"
+    run_the_tool --only no-such-step
+    it "a step name the tool does not know is a usage error (exit 2)" the_tool_exited_with 2
+
+    spec_summary
+}
+main
+exit $?

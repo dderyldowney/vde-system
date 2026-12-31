@@ -1,0 +1,13 @@
+# Mutants for bin/vde-wider-checks.zsh (#996), judged by tests/unit/vde-wider-checks.test.zsh.
+# @forge (Governance Sentinel)
+WC-FAILURE-OUTPUT-HIDDEN	bin/vde-wider-checks.zsh	        without_colour "${log}" | sed 's/^/    /'	        :	tests/unit/vde-wider-checks.test.zsh
+WC-EXIT-STATUS-IGNORED	bin/vde-wider-checks.zsh	    if (( step_status == 0 )); then	    if true; then	tests/unit/vde-wider-checks.test.zsh
+WC-MISSING-SCRIPT-NOT-REPORTED	bin/vde-wider-checks.zsh	    if [[ ! -f "${ROOT}/bin/${script}" ]]; then	    if false; then	tests/unit/vde-wider-checks.test.zsh
+WC-ONLY-IGNORED	bin/vde-wider-checks.zsh	        steps=( "${asked[@]}" )	        steps=( "${STEP_NAMES[@]}" )	tests/unit/vde-wider-checks.test.zsh
+WC-LOGS-LEFT-BEHIND	bin/vde-wider-checks.zsh	trap '[[ -n "${LOGS}" ]] && rm -rf -- "${LOGS}"' EXIT	trap ':' EXIT	tests/unit/vde-wider-checks.test.zsh
+WC-FAILED-STEP-STOPS-THE-REST	bin/vde-wider-checks.zsh	    for name in "${steps[@]}"; do run_a_step "${name}"; done	    for name in "${steps[@]}"; do run_a_step "${name}"; (( FAILED )) && break; done	tests/unit/vde-wider-checks.test.zsh
+WC-ROOT-LEFT-RELATIVE	bin/vde-wider-checks.zsh	    ROOT="${ROOT:A}"	    ROOT="${ROOT}"	tests/unit/vde-wider-checks.test.zsh
+WC-CALLERS-GIT-VARIABLES-KEPT	bin/vde-wider-checks.zsh	    local -a environment=( env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR )	    local -a environment=( env )	tests/unit/vde-wider-checks.test.zsh
+WC-AUDIT-BASE-NOT-REFRESHED	bin/vde-wider-checks.zsh	    [[ "${name}" == sovereign-audit ]] && environment+=( VDE_SHIB_REFRESH_BASE=1 )	    :	tests/unit/vde-wider-checks.test.zsh
+WC-FAILING-STEP-ENDS-THE-RUN-WITH-ERRORS-FATAL	bin/vde-wider-checks.zsh	    if run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1; then step_status=0; else step_status=$?; fi	    run_the_script "${name}" > "${LOGS}/${name}.log" 2>&1; step_status=$?	tests/unit/vde-wider-checks.test.zsh
+WC-CHECKED-ROOT-NOT-NAMED	bin/vde-wider-checks.zsh	    print -r -- "checking ${ROOT}"	    :	tests/unit/vde-wider-checks.test.zsh
