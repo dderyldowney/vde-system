@@ -1,7 +1,16 @@
 # Mutants for bin/vde-worktree-finish.zsh (#978, layer 3), judged by tests/unit/vde-worktree-finish.test.zsh.
 # @forge (Governance Sentinel)
 WF-DIRTY-WORKTREE-NOT-REFUSED	bin/vde-worktree-finish.zsh	    if [[ -n "$(git -C "${worktree}" status --porcelain)" ]]; then	    if false; then	tests/unit/vde-worktree-finish.test.zsh
-WF-MAIN-CHECKOUT-NOT-REFUSED	bin/vde-worktree-finish.zsh	    is_a_linked_worktree "${worktree}" || { print -u2 -r -- "${worktree} is not a linked worktree"; return 2; }	    :	tests/unit/vde-worktree-finish.test.zsh
-WF-ROOT-NOT-REMOVED	bin/vde-worktree-finish.zsh	        rmdir -- "${root}" || return 1	        :	tests/unit/vde-worktree-finish.test.zsh
-WF-ANY-FOLDER-COUNTS-AS-ROOT	bin/vde-worktree-finish.zsh	    [[ "${1:h}" == "$2" && "${1:t}" == vde-?????? ]]	    true	tests/unit/vde-worktree-finish.test.zsh
-WF-LEFTOVERS-NOT-NAMED	bin/vde-worktree-finish.zsh	    local -a left=( "${root}"/*(N) "${root}"/.[^.]*(N) )	    local -a left=()	tests/unit/vde-worktree-finish.test.zsh
+WF-MAIN-CHECKOUT-NOT-REFUSED	bin/vde-worktree-finish.zsh	    _is_a_linked_worktree "${worktree}" || { print -u2 -r -- "${worktree} is not a linked worktree"; return 2; }	    :	tests/unit/vde-worktree-finish.test.zsh
+WF-ROOT-NOT-REMOVED	bin/vde-worktree-finish.zsh	    if rmdir_message="$(rmdir -- "${root}" 2>&1)"; then	    if true; then	tests/unit/vde-worktree-finish.test.zsh
+WF-ANY-FOLDER-COUNTS-AS-ROOT	bin/vde-worktree-finish.zsh	    [[ "${1:h}" == "$2" && "${1:t}" =~ '^vde-[A-Za-z0-9]{6}$' ]]	    true	tests/unit/vde-worktree-finish.test.zsh
+WF-LEFTOVERS-NOT-NAMED	bin/vde-worktree-finish.zsh	    left=( "${root}"/*(ND) )	    left=()	tests/unit/vde-worktree-finish.test.zsh
+WF-HIDDEN-EDITS-NOT-CHECKED	bin/vde-worktree-finish.zsh	    if (( ${#hidden} )); then	    if false; then	tests/unit/vde-worktree-finish.test.zsh
+WF-IGNORED-FILES-NOT-CHECKED	bin/vde-worktree-finish.zsh	    if (( ${#ignored} )); then	    if false; then	tests/unit/vde-worktree-finish.test.zsh
+WF-DISCARD-FLAG-IGNORED	bin/vde-worktree-finish.zsh	    (( discard_ignored )) && return 1	:	tests/unit/vde-worktree-finish.test.zsh
+WF-SECOND-PATH-OVERWRITES-THE-FIRST	bin/vde-worktree-finish.zsh	            *) [[ -z "${worktree}" ]] || { _usage; return 2; }; worktree="$1"; shift ;;	            *) worktree="$1"; shift ;;	tests/unit/vde-worktree-finish.test.zsh
+WF-MISSING-BASE-VALUE-NOT-A-USAGE-ERROR	bin/vde-worktree-finish.zsh	            --base) (( $# >= 2 )) || { _usage; return 2; }; base="$2"; shift 2 ;;	            --base) base="$2"; shift 2 ;;	tests/unit/vde-worktree-finish.test.zsh
+WF-GIT-ENVIRONMENT-KEPT	bin/vde-worktree-finish.zsh	    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX	    :	tests/unit/vde-worktree-finish.test.zsh
+WF-RETRY-CANNOT-CLEAN-THE-ROOT	bin/vde-worktree-finish.zsh	        if [[ -d "${root}" ]] && _is_a_session_root "${root}" "${base:A}"; then	        if false; then	tests/unit/vde-worktree-finish.test.zsh
+WF-GIT-FAILURE-LOOKS-LIKE-USAGE	bin/vde-worktree-finish.zsh	    git --git-dir="${common_dir}" worktree remove --force "${worktree}" || return 4	    git --git-dir="${common_dir}" worktree remove --force "${worktree}" || return 2	tests/unit/vde-worktree-finish.test.zsh
+WF-ROOT-FAILURE-LOOKS-LIKE-REFUSAL	bin/vde-worktree-finish.zsh	    (( ${#left} )) || { print -u2 -r -- "${rmdir_message}"; return 5; }	    (( ${#left} )) || { print -u2 -r -- "${rmdir_message}"; return 1; }	tests/unit/vde-worktree-finish.test.zsh
