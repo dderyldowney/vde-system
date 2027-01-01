@@ -16,7 +16,7 @@ source "${0:A:h:h}/lib/wiring-check.zsh" || exit 1
 #   M1  .gemini/instructions.md holds the principle, its selection rules and each of its six domains.
 #   M2  AGENTS.md has a rule that names the principle and the word unverified.
 #   M3  docs/development/testing.md, inside "Testing Policy (binding)", names the principle and says to prove the issue.
-#   M4  .gemini/SKILLS/reviewer.md BLOCKs an unverified claim presented as fact and says it runs seven checks.
+#   M4  .gemini/SKILLS/reviewer.md BLOCKs an unverified claim presented as fact and says it runs eight checks.
 #   M5  .gemini/RULES/testing-preamble.md (every sub-agent prompt starts with it) carries the principle.
 #   M6  .gemini/STATE/handoff.md states the principle among the standing decisions.
 #   M7  .gemini/STATE/MEMORY.md, .gemini/STATE/session_handover.md and plans/session_handover_remediation.md keep a short
@@ -118,7 +118,7 @@ check() {
 check M1 .gemini/instructions.md "states the principle, its selection rules and its six domains" frags "${PRINCIPLE_FRAGS[@]}"
 check M2 AGENTS.md "has a rule that names the principle and the word unverified" frags "$ANCHOR" 'unverified'
 check M3 docs/development/testing.md "names the principle inside the Testing Policy and says to prove the issue" policy "$ANCHOR" 'prove the issue'
-check M4 .gemini/SKILLS/reviewer.md "BLOCKs an unverified claim presented as fact and runs seven checks" frags "$ANCHOR" 'BLOCK an unverified claim presented as fact' 'runs seven checks'
+check M4 .gemini/SKILLS/reviewer.md "BLOCKs an unverified claim presented as fact and runs eight checks" frags "$ANCHOR" 'BLOCK an unverified claim presented as fact' 'runs eight checks'
 check M5 .gemini/RULES/testing-preamble.md "carries the principle into every sub-agent prompt" frags "$ANCHOR" 'prove the issue' 'unverified'
 check M6 .gemini/STATE/handoff.md "states the principle among the standing decisions" frags "$ANCHOR" 'selection' 'a remedy is something that works' '**The mantra:**'
 check M7 .gemini/STATE/MEMORY.md "keeps a pointer and no longer carries the old long copy" absent
