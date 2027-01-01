@@ -1,0 +1,19 @@
+# Mutants for tests/unit/standards-conformance-rule-wiring.test.zsh (#1019).
+# @forge (Governance Sentinel)
+SC-RULE-SOURCE-DROPPED	.gemini/RULES/standards-conformance.md	what a standard says MUST be taken from that source, never from memory	what a standard says is taken from that source	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-RULE-KEYWORDS-DROPPED	.gemini/RULES/standards-conformance.md	when, and only when, they appear in all capitals, as shown here.	when they appear.	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-RULE-CONFORMS-DROPPED	.gemini/RULES/standards-conformance.md	The wording MUST say "conforms to <standard and version>" for a voluntary standard, and "complies with" only	The wording says "follows <standard and version>" for a voluntary standard, and "is bound by" only	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-RULE-DEVIATION-DROPPED	.gemini/RULES/standards-conformance.md	A deviation MUST be written in the repository with its reason	A deviation is noted	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-RULE-PERSONAL-DROPPED	.gemini/RULES/standards-conformance.md	personal circumstances MUST NOT appear in any document	personal circumstances may appear in a document	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-RULE-RECORD-DROPPED	.gemini/RULES/standards-conformance.md	MUST carry a conformance record for itself in its commit message and its pull request	may carry a note	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-RULE-MATRIX-DROPPED	.gemini/RULES/standards-conformance.md	Conformance MUST be recorded in the conformance matrix	Conformance is recorded in a list	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-RULE-UNVERIFIED-DROPPED	.gemini/RULES/standards-conformance.md	MUST be labelled unverified	may be left unlabelled	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-INSTRUCTIONS-LINE-DROPPED	.gemini/instructions.md	`.gemini/RULES/standards-conformance.md`: written in the key words	`.gemini/RULES/other.md`: written in the key words	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-AGENTS-LINE-DROPPED	AGENTS.md	`.gemini/RULES/standards-conformance.md`: written in the key words	`.gemini/RULES/other.md`: written in the key words	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-SECURITY-PREAMBLE-ITEM-DROPPED	.gemini/RULES/security-preamble.md	14. Standards conformance:	14. Conformance:	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-SECURITY-PREAMBLE-RULE-DROPPED	.gemini/RULES/security-preamble.md	The rule, in the key words of BCP 14, is `.gemini/RULES/standards-conformance.md`.	The rule is elsewhere.	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-TESTING-PREAMBLE-ITEM-DROPPED	.gemini/RULES/testing-preamble.md	17. Standards conformance:	17. Conformance:	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-TESTING-PREAMBLE-RULE-DROPPED	.gemini/RULES/testing-preamble.md	like any other (`.gemini/RULES/standards-conformance.md`).	like any other.	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-REVIEWER-SOURCE-DROPPED	.gemini/SKILLS/reviewer.md	when no source read is shown (`.gemini/RULES/standards-conformance.md`: no source read, or	when a note is shown (`.gemini/RULES/other.md`: a note, or	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-REVIEW-SOURCE-DROPPED	.gemini/RULES/review.md	when the change shows no source read, or names	when the change shows a note, or names	tests/unit/standards-conformance-rule-wiring.test.zsh
+SC-REVIEW-RULE-DROPPED	.gemini/RULES/review.md	from memory (`.gemini/RULES/standards-conformance.md`).	from memory (the rule).	tests/unit/standards-conformance-rule-wiring.test.zsh
