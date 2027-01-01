@@ -20,9 +20,13 @@ source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
 typeset -g ROOT="${VDE_ROOT_DIR:-${_VDE_SELF:A:h:h:h}}"
 
 typeset -ga VERIFY_RULE_FRAGMENTS=( 'before-list' 'ssh-agents' 'open unix sockets' 'lsof -U' 'docker ps -a' 'trailing slash' 'Windows (through WSL2), Linux and macOS' 'vde-wider-checks.zsh' 'what each check showed' "caller's own socket" 'wherever you can; where the platforms truly differ (security most of all)' )
+# Review findings on #1016, each proved on a real run first: `ss -xl` misses a connected socket, a caller's socket variable does
+# not stop ensure_ssh_agent outside lib/vde-actions, a retry of an interrupted task takes a new before-list that counts the
+# orphan as baseline, and a concurrent edit changes the tree between the suite and the wider checks.
+typeset -ga SWEEP_FIXES=( 'ss -xa' 'ensure_ssh_agent' 'kills the agent it started' 'that was interrupted and is run again' 'cksum' )
 typeset -g PLATFORMS='Windows (through WSL2), Linux and macOS'
 typeset -g DIFFER='wherever you can; where the platforms truly differ (security most of all)'
-typeset -ga CLEANLINESS_FRAGMENTS=( 'memory-backup' 'permanent and read-only' 'current truth only' 'superseded' )
+typeset -ga CLEANLINESS_FRAGMENTS=( 'memory-backup' 'permanent and read-only' 'current truth only' 'superseded' 'change it with an exact-text replace' )
 
 # lacks_fragments FILE FRAGMENT...: print each fragment the file does not hold; nothing when the file holds them all.
 lacks_fragments() {
@@ -48,6 +52,11 @@ main() {
     it_finds_nothing "The instructions every agent reads list the rule" lacks_rule_name .gemini/instructions.md verify-before-done.md
     it_finds_nothing "The agents file lists the rule" lacks_rule_name AGENTS.md verify-before-done.md
 
+    it_finds_nothing "The rule lists every sweep and verification detail proved on a real run" lacks_fragments .gemini/RULES/verify-before-done.md "${SWEEP_FIXES[@]}"
+
+    scenario "Sub-agents that do not write code also verify before they say done"
+    it_finds_nothing "The preamble that starts every sub-agent prompt, code or not, carries the rule" lacks_fragments .gemini/RULES/security-preamble.md "13. Verify before done:" verify-before-done.md
+
     scenario "Every agent knows VDE supports Windows, Linux and macOS"
     it_finds_nothing "The preamble that starts every code sub-agent prompt states the platforms" lacks_fragments .gemini/RULES/testing-preamble.md "${PLATFORMS}" "${DIFFER}"
     it_finds_nothing "The preamble that starts every sub-agent prompt, code or not, states the platforms" lacks_fragments .gemini/RULES/security-preamble.md "${PLATFORMS}" "${DIFFER}"
@@ -59,6 +68,8 @@ main() {
     it_finds_nothing "The reviewer procedure names the verify-before-done rule" lacks_rule_name .gemini/SKILLS/reviewer.md verify-before-done.md
     it_finds_nothing "The review rules name the tool-errors rule" lacks_rule_name .gemini/RULES/review.md tool-errors.md
     it_finds_nothing "The review rules name the verify-before-done rule" lacks_rule_name .gemini/RULES/review.md verify-before-done.md
+    it_finds_nothing "The reviewer procedure blocks evidence that omits the change's own suite result" lacks_fragments .gemini/SKILLS/reviewer.md "own suite result"
+    it_finds_nothing "The review rules block evidence that omits the change's own suite result" lacks_fragments .gemini/RULES/review.md "own suite result"
 
     scenario "The cleanliness rule keeps the standing orders for kept backups and for agent memory"
     it_finds_nothing "The cleanliness rule states both standing orders" lacks_fragments .gemini/RULES/scratch.md "${CLEANLINESS_FRAGMENTS[@]}"

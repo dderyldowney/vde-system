@@ -25,7 +25,7 @@ When performing a review in this project, adhere to the following standards:
 
 ## 4a. Tool errors and verification (BLOCK)
 - Block a change that hides the output of a docker, ssh or git action (`.gemini/RULES/tool-errors.md`).
-- Block a change whose evidence lacks the before and after sweep of agents, sockets, containers and scratch folders and the wider-checks result (`.gemini/RULES/verify-before-done.md`).
+- Block a change whose evidence lacks the change's own suite result, the before and after sweep of agents, sockets, containers and scratch folders, or the wider-checks result (`.gemini/RULES/verify-before-done.md`).
 
 ## 5. Exit Gate (MANDATORY — review is not complete until BOTH pass)
 

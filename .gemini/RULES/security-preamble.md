@@ -21,4 +21,6 @@
 
 12. Platforms: VDE supports Windows (through WSL2), Linux and macOS: every command, script and rule you write or recommend must work on all three (options GNU and BSD tools share, a trailing slash when you name a directory to list), and anything run on only one of them is labelled unverified for the others. Keep one common version wherever you can; where the platforms truly differ (security most of all), write each platform's own version and say which is which. See `.gemini/RULES/verify-before-done.md`.
 
+13. Verify before done: whatever work you did, code or not, do not say it is done until you have verified the whole effect of what you did. Take a before-list of the running ssh-agents, the open unix sockets, the containers and the scratch folders, run the change's own suite and the wider checks where the work has them, take the after-list, remove by exact name or id what you started, and report the suite result, the wider-checks result and the sweep in the same message that says the work is done. The steps are in `.gemini/RULES/verify-before-done.md`.
+
 The full rules are in `.gemini/RULES/security.md`; the full process is in `docs/governance/security-process.md`.
