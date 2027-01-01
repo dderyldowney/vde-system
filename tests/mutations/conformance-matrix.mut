@@ -1,0 +1,25 @@
+# Mutants for tests/unit/conformance-matrix.test.zsh (#1023).
+# @forge (Governance Sentinel)
+CM-STATUS-ANY	bin/vde-conformance-matrix-check.zsh	(( ${allowed[(Ie)$2]} )) || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-NOT-MET-ALWAYS-ALLOWED	bin/vde-conformance-matrix-check.zsh	(( FULL )) && print -r -- "not met"	print -r -- "not met"	tests/unit/conformance-matrix.test.zsh
+CM-DEVIATION-STATUS-DROPPED	bin/vde-conformance-matrix-check.zsh	typeset -ga PUBLIC_STATUSES=( met 'not applicable' 'documented deviation' )	typeset -ga PUBLIC_STATUSES=( met 'not applicable' )	tests/unit/conformance-matrix.test.zsh
+CM-NOT-APPLICABLE-STATUS-DROPPED	bin/vde-conformance-matrix-check.zsh	typeset -ga PUBLIC_STATUSES=( met 'not applicable' 'documented deviation' )	typeset -ga PUBLIC_STATUSES=( met 'documented deviation' )	tests/unit/conformance-matrix.test.zsh
+CM-DAYS-OF-MONTH-IGNORED	bin/vde-conformance-matrix-check.zsh	(( day >= 1 && day <= last_day ))	(( day >= 1 && day <= 31 ))	tests/unit/conformance-matrix.test.zsh
+CM-LEAP-DAY-IGNORED	bin/vde-conformance-matrix-check.zsh	(( month == 2 && (year % 4 == 0 && year % 100 != 0 || year % 400 == 0) )) && last_day=29	(( 0 )) && last_day=29	tests/unit/conformance-matrix.test.zsh
+CM-EVIDENCE-NOT-CHECKED	bin/vde-conformance-matrix-check.zsh	[[ -e "${ROOT}/${match[1]}" ]] || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-EMPTY-FIELD-ALLOWED	bin/vde-conformance-matrix-check.zsh	[[ -n "${cells[index]}" ]] || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-FIELD-COUNT-NOT-CHECKED	bin/vde-conformance-matrix-check.zsh	(( ${#cells} == 6 )) ||	(( ${#cells} >= 0 )) ||	tests/unit/conformance-matrix.test.zsh
+CM-NO-ROWS-ALLOWED	bin/vde-conformance-matrix-check.zsh	(( ROWS_SEEN )) || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-ANY-HEADER-ACCEPTED	bin/vde-conformance-matrix-check.zsh	if [[ "${row_text}" == "${MATRIX_HEADER}" ]]; then	if [[ "${row_text}" == \|* ]]; then	tests/unit/conformance-matrix.test.zsh
+CM-SEPARATOR-NOT-CHECKED	bin/vde-conformance-matrix-check.zsh	[[ "${row_text}" == "${MATRIX_SEPARATOR}" ]] || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-MISSING-FILE-NOT-USAGE-ERROR	bin/vde-conformance-matrix-check.zsh	not a file: ${MATRIX_FILE}" >&2; return 2	not a file: ${MATRIX_FILE}" >&2; return 1	tests/unit/conformance-matrix.test.zsh
+CM-PUBLIC-GAP-ADDED	docs/governance/conformance-matrix.md	recognises in its community profile | met | `README.md`	recognises in its community profile | not met | `README.md`	tests/unit/conformance-matrix.test.zsh
+CM-PUBLIC-DATE-BROKEN	docs/governance/conformance-matrix.md	| 2027-01-01 | BCP 14: RFC 2119 (S. Bradner	| 01/01/2027 | BCP 14: RFC 2119 (S. Bradner	tests/unit/conformance-matrix.test.zsh
+CM-PUBLIC-EVIDENCE-MISSING	docs/governance/conformance-matrix.md	`.github/dependabot.yml` (the pip	`.github/dependabot.yaml` (the pip	tests/unit/conformance-matrix.test.zsh
+CM-PUBLIC-SOURCE-EMPTY	docs/governance/conformance-matrix.md	ossf/scorecard docs/checks.md, as served at raw.githubusercontent.com, read 2027-01-01; the check tests that the tool is enabled, not that its pull requests are merged |	 |	tests/unit/conformance-matrix.test.zsh
+CM-RULE-MATRIX-FILE-DROPPED	.gemini/RULES/standards-conformance.md	the public `docs/governance/conformance-matrix.md`, which holds	the public matrix file, which holds	tests/unit/conformance-matrix.test.zsh
+CM-RULE-TOOL-DROPPED	.gemini/RULES/standards-conformance.md	checked by `bin/vde-conformance-matrix-check.zsh`, and	checked by a tool, and	tests/unit/conformance-matrix.test.zsh
+CM-RULE-SAYS-UNBUILT	.gemini/RULES/standards-conformance.md	The four fields are also recorded in the commit message	Until it exists, the four fields are recorded in the commit message	tests/unit/conformance-matrix.test.zsh
+CM-ROW-OUTSIDE-TABLE-IGNORED	bin/vde-conformance-matrix-check.zsh	[[ "$2" != *"|"* ]] || report_a_problem "$1" "a line outside	true || report_a_problem "$1" "a line outside	tests/unit/conformance-matrix.test.zsh
+CM-LOOSE-ROW-IGNORED	bin/vde-conformance-matrix-check.zsh	report_a_problem "$1" "a line inside the table does not start with a bar in the first column"	:	tests/unit/conformance-matrix.test.zsh
+CM-TABLE-NEVER-ENDS	bin/vde-conformance-matrix-check.zsh	table_part=after_table	table_part=rows	tests/unit/conformance-matrix.test.zsh
