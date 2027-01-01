@@ -338,7 +338,9 @@ vde_leftover_birth() {
     zmodload zsh/datetime || return 1
     if [[ "${kind}" == folder ]]; then
         made="$(stat -c %W -- "${rest}")" || return 1
-        [[ "${made}" == <1-> ]] || made="$(stat -c %Y -- "${rest}")" || return 1
+        # No birth time (a filesystem that keeps none) is not guessed from the modification time: a later change to the folder
+        # would name the wrong suites.
+        [[ "${made}" == <1-> ]] || { print -u2 -r -- "vde_leftover_birth: no birth time for ${rest}"; return 1; }
         print -r -- "${made}"
     else
         seconds_running="$(ps -o etimes= -p "${rest%% *}")" || return 1
@@ -347,13 +349,13 @@ vde_leftover_birth() {
 }
 
 # vde_leftover_suspects <second> <suite times>: prints, on one line, the suites that were running at that second. The times
-# are one line per suite: "<suite> <first second> <last second>". A second either side is allowed, because the times are whole
+# are one line per suite, separated by tabs (a suite name may hold a space): "<suite><TAB><first second><TAB><last second>". A second either side is allowed, because the times are whole
 # seconds. Prints an empty line when no suite was running then (another run, or a step that is not a unit suite).
 vde_leftover_suspects() {
     emulate -L zsh
     local second="$1" name first last
     local -a running=()
-    while read -r name first last; do
+    while IFS=$'\t' read -r name first last; do
         [[ -n "${name}" ]] || continue
         (( second >= first - 1 && second <= last + 1 )) && running+=( "${name}" )
     done <<< "$2"

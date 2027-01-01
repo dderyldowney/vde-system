@@ -20,6 +20,7 @@ typeset -g ROOT="${_VDE_SELF:A:h:h:h}"
 typeset -g FIX="" SCRATCH="" LEAKBASE="" OUT="" HELD_PID=""
 typeset -gi RC=0
 typeset -ga STARTED_PIDS=()
+typeset -g RUNNER_JOBS=1       # the suites the runner runs at a time; 1 runs every suite alone, more use the pool
 
 # A fixture tree the runner can run in: the stand-ins it calls, a folder for the caller's home, and one for state. The folder
 # the leftover check looks in (the real runner looks in /tmp) is LEAKBASE, made apart from the fixture on a short path: an
@@ -58,6 +59,8 @@ STUB
 a_suite_that_leaves_a_test_home_folder() {
     write_a_suite b-leaves-a-folder <<'STUB'
 #!/usr/bin/env zsh
+zmodload zsh/zselect
+zselect -t 300    # three seconds: the clean suite before it ended well before the folder was made
 mkdir -p "${VDE_LEAK_BASE}/vde-ssh-test-$$/home" && print x > "${VDE_LEAK_BASE}/vde-ssh-test-$$/home/forgotten"
 print -r -- "${VDE_LEAK_BASE}/vde-ssh-test-$$" > "${RP_STATE}/leaked-folder"
 exit 0
@@ -103,7 +106,7 @@ a_ps_that_fails() {
 run_the_runner() {
     local raw
     raw="$(cd "${FIX}" && timeout 120 env -i HOME="${FIX}/callerhome" PATH="${FIX}/stubs:${PATH}" TMPDIR="${FIX}/tmproot" \
-        RP_STATE="${FIX}/state" VDE_LEAK_BASE="${LEAKBASE}" VDE_TEST_JOBS=1 zsh tests/run-sovereign-tests.zsh 2>&1; print -r -- "RC=$?")"
+        RP_STATE="${FIX}/state" VDE_LEAK_BASE="${LEAKBASE}" VDE_TEST_JOBS="${RUNNER_JOBS:-1}" zsh tests/run-sovereign-tests.zsh 2>&1; print -r -- "RC=$?")"
     RC="${raw##*RC=}"
     OUT="${raw%RC=*}"
     OUT="${OUT//$'\e'\[[0-9\;]#m/}"
@@ -168,8 +171,22 @@ stop_what_the_fixture_started() {
     return 0
 }
 
+# The line under the leftover lists the suites that ran then: the one that left it, and not the one that ended seconds before.
+the_line_of_suites_in_the_report() {
+    local -a lines=( ${(M)${(@f)OUT}:#*made while these suites ran:*} )
+    print -r -- "${lines[1]}"
+}
+
 the_report_names_the_suite_that_left_it() {
-    [[ "${OUT}" == *"made while these suites ran:"*"b-leaves-a-folder.test.zsh"* ]]
+    local line
+    line="$(the_line_of_suites_in_the_report)"
+    [[ "${line}" == *"b-leaves-a-folder.test.zsh"* && "${line}" != *"a-clean.test.zsh"* ]]
+}
+
+the_report_names_the_serial_suite_that_left_it() {
+    local line
+    line="$(the_line_of_suites_in_the_report)"
+    [[ "${line}" == *"s-serial-leaker.test.zsh"* ]]
 }
 
 the_report_names_the_suite_that_left_the_agent() {
@@ -177,13 +194,25 @@ the_report_names_the_suite_that_left_the_agent() {
 }
 
 # The suites the runner timed: name, first second, last second.
-typeset -g WINDOWS=$'old.test.zsh 100 110\nnew.test.zsh 200 210\nlate.test.zsh 205 230'
+typeset -g WINDOWS=$'old.test.zsh\t100\t110\nnew.test.zsh\t200\t210\nlate.test.zsh\t205\t230\nwith a space.test.zsh\t300\t310'
 
 the_suites_running_then_are() {      # the_suites_running_then_are <second> <expected text>
-    [[ "$(vde_leftover_suspects "$1" "${WINDOWS}")" == "$2" ]]
+    local answer
+    answer="$(vde_leftover_suspects "$1" "${WINDOWS}")" || return 1    # a missing function or a failure is not an empty answer
+    [[ "${answer}" == "$2" ]]
 }
 
 # The clock is read from date, not from the library's own module, so a library that lost its clock cannot agree with itself.
+# A filesystem that keeps no birth time answers 0. The library must then say it does not know, not guess from the folder's
+# modification time (a later change to the folder would name the wrong suites).
+the_birth_of_a_folder_without_a_birth_time_is_not_guessed() {
+    local answer="" exit_code=0
+    stat() { print -r -- 0; }
+    answer="$(vde_leftover_birth "folder ${LEAKBASE}" 2>/dev/null)" || exit_code=$?
+    unfunction stat
+    [[ "${exit_code}" != 0 && -z "${answer}" ]]
+}
+
 the_second_is_just_now() {
     local now
     now="$(date +%s)"
@@ -235,6 +264,30 @@ main() {
     it "the report names the folder" the_report_names_the_leaked_folder
     it "the report names the suite that was running when it was made" the_report_names_the_suite_that_left_it
     it "the folder is removed afterwards" the_leaked_folder_is_gone
+
+    scenario "When two suites run at a time in the pool and one of them leaves a test home folder"
+    remove_every_suite
+    a_clean_suite
+    a_suite_that_leaves_a_test_home_folder
+    RUNNER_JOBS=2
+    run_the_runner
+    RUNNER_JOBS=1
+    it "the run fails" the_run_ended_with 1
+    it "the report names the suite that was running when it was made, and not the clean one" the_report_names_the_suite_that_left_it
+
+    scenario "When a suite that runs alone, after the pool (a serial suite), leaves a test home folder"
+    remove_every_suite
+    a_clean_suite
+    write_a_suite s-serial-leaker <<'STUB'
+#!/usr/bin/env zsh
+mkdir -p "${VDE_LEAK_BASE}/vde-ssh-test-$$/home" && print x > "${VDE_LEAK_BASE}/vde-ssh-test-$$/home/forgotten"
+exit 0
+STUB
+    print -l -- '# Serial unit suites (fixture)' 's-serial-leaker.test.zsh keeps to itself in this fixture' > "${FIX}/tests/serial-unit-suites.txt"
+    run_the_runner
+    it "the run fails" the_run_ended_with 1
+    it "the report names the serial suite that was running when the folder was made" the_report_names_the_serial_suite_that_left_it
+    print -l -- '# Serial unit suites (fixture): header only' > "${FIX}/tests/serial-unit-suites.txt"
 
     scenario "When a suite leaves an ssh-agent whose socket folder is gone"
     remove_every_suite
@@ -313,8 +366,10 @@ STUB
     it "a suite that ended before it was made is not named" the_suites_running_then_are 205 "new.test.zsh, late.test.zsh"
     it "a suite that had not started yet is not named" the_suites_running_then_are 105 "old.test.zsh"
     it "when no suite was running, no suite is named" the_suites_running_then_are 500 ""
+    it "a suite whose name holds a space is named whole" the_suites_running_then_are 305 "with a space.test.zsh"
     it "a folder made just now has a birth second of just now" a_folder_made_just_now_has_a_birth_second_of_just_now
     it "an agent started just now has a birth second of just now" an_agent_started_just_now_has_a_birth_second_of_just_now
+    it "a folder on a filesystem with no birth time has no guessed time" the_birth_of_a_folder_without_a_birth_time_is_not_guessed
 
     scenario "When the cleanup is given something that has an owner by now"
     it "a folder whose owner is running is left alone" clear_leaves_a_folder_whose_owner_is_running
