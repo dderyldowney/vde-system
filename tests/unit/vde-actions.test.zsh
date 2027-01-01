@@ -46,7 +46,14 @@ cat > "${_root}/stubs/docker" <<'STUB'
 #!/usr/bin/env zsh
 print -r -- "docker $*" >> "${STUB_LOG}"
 [[ "$1" == ps ]] && print -rl -- ${=STUB_PS:-}
-[[ -n "${STUB_FAIL:-}" && "$1" == "${STUB_FAIL}" ]] && exit 1
+if [[ -n "${STUB_FAIL:-}" && "$1" == "${STUB_FAIL}" ]]; then
+    [[ -n "${STUB_FAIL_ERR:-}" ]] && print -u2 -r -- "${STUB_FAIL_ERR}"
+    exit 1
+fi
+if [[ "$1" == compose ]]; then
+    [[ -n "${STUB_COMPOSE_OUT:-}" ]] && print -r -- "${STUB_COMPOSE_OUT}"
+    [[ -n "${STUB_COMPOSE_ERR:-}" ]] && { print -u2 -r -- "${STUB_COMPOSE_ERR}"; exit 1; }
+fi
 exit 0
 STUB
 chmod +x "${_root}/stubs/docker"
@@ -70,7 +77,7 @@ run_vde() {
 expect() {
     local label="$1" want="$2" so="$3" se="$4" lg="$5"
     test_start "${label}"
-    if (( rc != want )); then test_fail "${label}" "rc=${rc} want ${want} out=[${so_text[1,100]}] err=[${se_text[1,100]}]"; return; fi
+    if [[ -n "${want}" ]] && (( rc != want )); then test_fail "${label}" "rc=${rc} want ${want} out=[${so_text[1,100]}] err=[${se_text[1,100]}]"; return; fi
     [[ -n "${so}" && "${so_text}" != *"${so}"* ]] && { test_fail "${label}" "stdout lacks [${so}]: [${so_text[1,100]}]"; return; }
     [[ -n "${se}" && "${se_text}" != *"${se}"* ]] && { test_fail "${label}" "stderr lacks [${se}]: [${se_text[1,100]}]"; return; }
     [[ -n "${lg}" && "${dk_log}" != *"${lg}"* ]] && { test_fail "${label}" "docker log lacks [${lg}]: [${dk_log}]"; return; }
@@ -107,6 +114,37 @@ run_vde "" restart nosuch;             expect "restart: unknown alias warns, exi
 run_vde "" start;                      expect "start: no target -> usage, exit 1" 1 "" "Usage: vde start"
 run_vde "" start nosuchvm;             expect "start: unknown alias reported, exit 0" 0 "Unknown VM type or alias: 'nosuchvm'" "" "docker ps"
 run_vde "vde-python" start python;     expect "start: already running is skipped, exit 0" 0 "vde enter python" ""
+
+# ── start: a Spoke that fails to ignite says why (#1009) ─────────────────────
+# VDE_HOST_SSH_AUTH_SOCK names a caller's own socket, so the agent preflight is not part of these runs.
+typeset _why="error during container init: failed to fulfil mount request: open /x/agent.sock: no such file or directory"
+STUB_COMPOSE_ERR="${_why}" VDE_HOST_SSH_AUTH_SOCK=/caller/own.sock run_vde "" start python
+expect "start: compose up fails -> exit 1 and Docker's own reason on stderr" 1 "" "failed to fulfil mount request"
+expect "start: the failure came from compose up, which really ran" 1 "" "" "up -d"
+STUB_COMPOSE_ERR="${_why}" VDE_HOST_SSH_AUTH_SOCK=/caller/own.sock run_vde "" restart python
+expect "restart: a start that fails shows Docker's own reason too, exit 1" 1 "" "failed to fulfil mount request" "up -d"
+VDE_HOST_SSH_AUTH_SOCK=/caller/own.sock run_vde "" restart python
+expect "restart: a warning from the start it runs still reaches the user, exit 0" 0 "" "[WARN" "up -d"
+STUB_COMPOSE_OUT="a noisy progress line" VDE_HOST_SSH_AUTH_SOCK=/caller/own.sock run_vde "" start python
+test_start "start: compose up succeeds -> its output is not dumped on the screen"
+if (( rc == 0 )) && [[ "${dk_log}" == *"up -d"* && "${so_text}${se_text}" != *"a noisy progress line"* ]]; then test_pass "a successful ignition ran compose up and stays quiet"
+else test_fail "quiet success" "rc=${rc} out=[${so_text[1,100]}] err=[${se_text[1,100]}]"; fi
+
+# (Every run that reaches `compose up` names a caller's own socket: without it the agent preflight would start a real ssh-agent.)
+# ── stop, remove and a forced start say why a Docker command failed (#1009) ─────
+typeset _denied="Error response from daemon: cannot stop container: permission denied"
+STUB_FAIL=stop STUB_FAIL_ERR="${_denied}" run_vde "vde-python" stop python
+expect "stop: docker stop fails -> exit 1 and the whole of Docker's reply on stderr" 1 "" "${_denied}"
+STUB_FAIL=rm STUB_FAIL_ERR="${_denied}" run_vde "vde-python" rm python
+expect "remove: docker rm fails -> exit 1 and the whole of Docker's reply on stderr" 1 "" "${_denied}"
+STUB_FAIL=stop STUB_FAIL_ERR="${_denied}" run_vde "vde-python" restart python
+expect "restart: the stop fails -> exit 1 and the whole of Docker's reply on stderr" 1 "" "${_denied}"
+STUB_FAIL=stop STUB_FAIL_ERR="${_denied}" VDE_HOST_SSH_AUTH_SOCK=/caller/own.sock run_vde "" start python -f
+expect "start -f: the stop before re-ignition fails for a real reason -> exit 1 and the whole of Docker's reply" 1 "" "${_denied}"
+STUB_FAIL=stop STUB_FAIL_ERR="Error response from daemon: No such container: vde-python" VDE_HOST_SSH_AUTH_SOCK=/caller/own.sock run_vde "" start python -f
+test_start "start -f: a container that does not exist is the normal case and stays quiet"
+if [[ "${dk_log}" == *"docker stop"* && "${dk_log}" == *"docker rm -f"* && "${se_text}${so_text}" != *"No such container"* ]]; then test_pass "both forced steps ran and there is no noise about a container that is not there"
+else test_fail "quiet force" "err=[${se_text[1,120]}] out=[${so_text[1,120]}]"; fi
 
 # ── exec / enter ─────────────────────────────────────────────────────────────
 run_vde "" exec;                       expect "exec: no target -> usage, exit 1" 1 "" "Usage: vde exec"
