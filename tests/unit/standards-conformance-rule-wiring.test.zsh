@@ -22,7 +22,9 @@ typeset -g KEYWORD_SENTENCE='The key words "MUST", "MUST NOT", "REQUIRED", "SHAL
 typeset -ga CONFORMANCE_RULE_FRAGMENTS=( 'RFC 2119' 'RFC 8174' 'BCP 14' 'primary source' 'never from memory' 'conforms to' 'complies with' 'conformance record' 'documented deviation' 'personal circumstances' 'unverified' 'conformance matrix' )
 # The requirement sentences themselves, so that removing one cannot hide behind a phrase the rule repeats elsewhere.
 # They are checked with the exact capitals: a lowercase "must" is not a requirement under BCP 14 (RFC 8174).
-typeset -ga CONFORMANCE_REQUIREMENTS=( 'A deviation MUST be written in the repository' 'personal circumstances MUST NOT appear in any document' 'MUST carry a conformance record for itself' 'Conformance MUST be recorded in the conformance matrix' 'MUST be labelled unverified' 'through the normal Strike steps' 'the four fields of item 3' 'requires it, naming that source' 'MUST explain to the owner, in plain words, what the standard requires and why it exists' )
+typeset -ga CONFORMANCE_REQUIREMENTS=( 'A deviation MUST be written in the repository' 'personal circumstances MUST NOT appear in any document' 'MUST carry a conformance record for itself' 'Conformance MUST be recorded in the conformance matrix' 'MUST be labelled unverified' 'through the normal Strike steps' 'the four fields of item 3' 'requires it, naming that source' 'MUST explain to the owner, in plain words, what the standard requires and why it exists' 'MUST look for ways to conform to them' 'MUST change whatever the repository needs to align' )
+# The rule's own conformance record (its "Basis" section) gives the status and explains the standard in plain words, as issue #1019 asks of the change that introduces the rule.
+typeset -ga CONFORMANCE_RECORD_PARTS=( '- Status: met (2027-01-01). This rule file conforms to BCP 14' "- In plain words: BCP 14 is the IETF's rule" )
 # What each reviewer file must direct: block a claim about the repository, a change or a component, and block one that leaves out a part of the record.
 # Each starts with the words that come before it, so that "and do not BLOCK a claim ..." or "- Do not block a claim ..." does not pass.
 typeset -g REVIEWER_BLOCK_DIRECTIVE='and BLOCK a claim that the repository, a change or a component conforms to a standard'
@@ -62,6 +64,7 @@ main() {
     it_finds_nothing "The rule holds every required statement" lacks_fragments .gemini/RULES/standards-conformance.md "${CONFORMANCE_RULE_FRAGMENTS[@]}"
     it_finds_nothing "The rule states each requirement as a MUST sentence" lacks_exact_fragments .gemini/RULES/standards-conformance.md "${CONFORMANCE_REQUIREMENTS[@]}"
     it_finds_nothing "The rule carries the key-word sentence of BCP 14 exactly" lacks_exact_fragments .gemini/RULES/standards-conformance.md "${KEYWORD_SENTENCE}"
+    it_finds_nothing "The rule's own record states its status and explains BCP 14 in plain words" lacks_exact_fragments .gemini/RULES/standards-conformance.md "${CONFORMANCE_RECORD_PARTS[@]}"
     it_finds_nothing "The rule writes MUST in capitals" lacks_capital_keyword .gemini/RULES/standards-conformance.md MUST
     it_finds_nothing "The rule writes MUST NOT in capitals" lacks_capital_keyword .gemini/RULES/standards-conformance.md 'MUST NOT'
     it_finds_nothing "The rule writes SHOULD in capitals" lacks_capital_keyword .gemini/RULES/standards-conformance.md SHOULD
