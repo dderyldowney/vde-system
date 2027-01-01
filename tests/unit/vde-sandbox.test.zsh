@@ -43,6 +43,7 @@ typeset SCR
 SCR="$(mktemp -d /tmp/vde-sbxtest.XXXXXX)" || { print -r -- "cannot create the scratch root"; exit 1; }
 SCR="${SCR:A}"
 typeset -a CHILD_PIDS=()
+typeset A8_DECOY=""    # test A8's decoy folder: the suite's cleanup removes it, whatever way the suite ends
 zmodload zsh/zselect
 cleanup_suite() {
     emulate -L zsh
@@ -50,11 +51,16 @@ cleanup_suite() {
     for pid in "${CHILD_PIDS[@]}"; do
         kill "${pid}" 2>/dev/null
     done
-    # The folders the wrapper made (the mktemp shim logged them): a wrapper that leaves one, as a defect or a mutant does, leaves it
+    if [[ "${A8_DECOY:h}" == /tmp && "${A8_DECOY:t}" == vde-?????? && -d "${A8_DECOY}" && ! -L "${A8_DECOY}" ]]; then
+        rm -rf -- "${A8_DECOY}"
+    fi
+    # The folders the wrapper made (the mktemp shim logged them): a wrapper that leaves one, as a defect or a
+    # mutant does, leaves it
     # in the real /tmp, so the suite removes what it made.
     if [[ -f "${SCR}/mktemp.log" ]]; then
         for made in ${(f)"$(<"${SCR}/mktemp.log")"}; do
-            [[ "${made:h}" == /tmp && "${made:t}" == vde-?????? && -d "${made}" && ! -L "${made}" ]] && rm -rf -- "${made}"
+            [[ "${made:h}" == /tmp && "${made:t}" == vde-?????? && -d "${made}" && ! -L "${made}" ]] \
+                && rm -rf -- "${made}"
         done
     fi
     if [[ -n "${OUTSIDE}" && "${OUTSIDE:h}" == /dev/shm && "${OUTSIDE:t}" == vde-sbxtest.* && -d "${OUTSIDE}" && ! -L "${OUTSIDE}" ]]; then
@@ -88,17 +94,27 @@ exit ${SHIM_RC:-0}
 SHIM
 chmod 755 "${SCR}/shim/bwrap"
 
-# The mktemp shim: makes the folder the real mktemp makes and, when MKTEMP_LOG is set, writes its path on a line of that file,
-# so a test can name the folders the wrapper made (and not depend on what else is in /tmp).
+# The mktemp shim: makes the folder the real mktemp makes and, when MKTEMP_LOG is set, writes its path on a line of that
+# file, so a test can name the folders the wrapper made (and not depend on what else is in /tmp). It fails, and removes
+# the folder, when it cannot write that line: a folder nobody logged would go unnoticed.
 cat > "${SCR}/shim/mktemp" <<'SHIM'
 #!/usr/bin/env zsh
-made="$(/usr/bin/mktemp "$@")" || exit $?
-print -r -- "${made}"
-[[ -n "${MKTEMP_LOG:-}" ]] && print -r -- "${made}" >> "${MKTEMP_LOG}"
-exit 0
+typeset _ZSH_PURE=${(%):-%x}
+main() {
+    local made
+    made="$(/usr/bin/mktemp "$@")" || return $?
+    if [[ -n "${MKTEMP_LOG:-}" ]] && ! print -r -- "${made}" >> "${MKTEMP_LOG}"; then
+        rm -rf -- "${made}"
+        print -u2 -r -- "mktemp shim: cannot write ${MKTEMP_LOG}"
+        return 1
+    fi
+    print -r -- "${made}"
+}
+main "$@"
 SHIM
 chmod 755 "${SCR}/shim/mktemp"
-# The same shim alone in a folder of its own: the real bwrap is found behind it, and what the wrapper makes is still logged.
+# The same shim alone in a folder of its own: the real bwrap is found behind it, and what the wrapper makes is
+# still logged.
 mkdir -p "${SCR}/shim-real"
 ln -s "${SCR}/shim/mktemp" "${SCR}/shim-real/mktemp"
 
@@ -108,14 +124,20 @@ typeset -i RC
 # run_shim <wrapper args...>: runs the wrapper with the bwrap shim first on PATH; the shim logs to ${SCR}/args.log.
 run_shim() {
     rm -f -- "${SCR}/args.log"
-    OUT="$(env -i HOME="${SCR}/home" PATH="${SCR}/shim:/usr/bin:/bin" SHIM_LOG="${SCR}/args.log" SHIM_RC="${SHIM_RC_VALUE:-0}" SHIM_REMOVE="${SHIM_REMOVE_VALUE:-}" MKTEMP_LOG="${SCR}/mktemp.log" \
+    OUT="$(env -i HOME="${SCR}/home" PATH="${SCR}/shim:/usr/bin:/bin" \
+        SHIM_LOG="${SCR}/args.log" \
+        SHIM_RC="${SHIM_RC_VALUE:-0}" \
+        SHIM_REMOVE="${SHIM_REMOVE_VALUE:-}" \
+        MKTEMP_LOG="${SCR}/mktemp.log" \
         "${ZSH_BIN}" "${WRAPPER}" "$@" 2>"${SCR}/err")"
     RC=$?
     ERR="$(<"${SCR}/err")"
 }
 # run_real <wrapper args...>: the real bwrap (no shim), a cleared PATH apart from the system directories.
 run_real() {
-    OUT="$(env -i HOME="${SCR}/home" PATH="${SCR}/shim-real:/usr/bin:/bin" MKTEMP_LOG="${SCR}/mktemp.log" "$@" 2>"${SCR}/err")"
+    OUT="$(env -i HOME="${SCR}/home" PATH="${SCR}/shim-real:/usr/bin:/bin" \
+        MKTEMP_LOG="${SCR}/mktemp.log" \
+        "$@" 2>"${SCR}/err")"
     RC=$?
     ERR="$(<"${SCR}/err")"
 }
@@ -296,7 +318,9 @@ mkdir -p "${REPO}"
 rm -f -- "${SCR}/args.log"
 (
     cd "${REPO}" || exit 1
-    env -i HOME="${SCR}/home" PATH="${SCR}/shim:/usr/bin:/bin" SHIM_LOG="${SCR}/args.log" MKTEMP_LOG="${SCR}/mktemp.log" "${ZSH_BIN}" "${WRAPPER}" "${BASE_ARGS[@]}" true >/dev/null 2>&1
+    env -i HOME="${SCR}/home" PATH="${SCR}/shim:/usr/bin:/bin" \
+        SHIM_LOG="${SCR}/args.log" MKTEMP_LOG="${SCR}/mktemp.log" \
+        "${ZSH_BIN}" "${WRAPPER}" "${BASE_ARGS[@]}" true >/dev/null 2>&1
 )
 load_args
 args_seq --ro-bind "${REPO}" "${REPO}" && expect "A6: the work tree top level is bound read-only" 0 || expect "A6: the top level bound read-only" 1 "missing"
@@ -304,7 +328,9 @@ args_seq --chdir "${REPO}" && expect "A6: the command starts in the work tree" 0
 rm -f -- "${SCR}/args.log"
 (
     cd "${SCR}/linked" || exit 1
-    env -i HOME="${SCR}/home" PATH="${SCR}/shim:/usr/bin:/bin" SHIM_LOG="${SCR}/args.log" MKTEMP_LOG="${SCR}/mktemp.log" "${ZSH_BIN}" "${WRAPPER}" "${BASE_ARGS[@]}" true >/dev/null 2>&1
+    env -i HOME="${SCR}/home" PATH="${SCR}/shim:/usr/bin:/bin" \
+        SHIM_LOG="${SCR}/args.log" MKTEMP_LOG="${SCR}/mktemp.log" \
+        "${ZSH_BIN}" "${WRAPPER}" "${BASE_ARGS[@]}" true >/dev/null 2>&1
 )
 load_args
 args_seq --ro-bind "${SCR}/linked" "${SCR}/linked" && expect "A6: the linked work tree is bound read-only" 0 || expect "A6: the linked work tree" 1 "missing"
@@ -313,36 +339,54 @@ args_seq --ro-bind "${REPO}/.git" "${REPO}/.git" && expect "A6: the common git d
 # ===== A8: the wrapper leaves nothing of its own behind in /tmp =====
 # It makes a private directory for the sandbox's status report (and a default work directory) and must remove both on
 # every exit path, whatever the exit status.
-test_start "A8: no /tmp/vde-XXXXXX directory of the wrapper's own is left behind (success, failing bwrap, and a refusal)"
-# Runs the wrapper five ways and checks the folders it made (the ones the mktemp shim logged). A folder that somebody else makes
-# or removes in /tmp meanwhile is not the wrapper's: the decoy is there before the wrapper runs and is removed while it runs.
+test_start "A8: no /tmp/vde-XXXXXX folder of the wrapper's own is left behind (success, failure, refusal)"
+# Runs the wrapper five ways and checks the folders it made (the ones the mktemp shim logged). A folder that
+# somebody else makes
+# or removes in /tmp meanwhile is not the wrapper's: the decoy is there before the wrapper runs and is removed
+# while it runs.
 # Inside a function: zsh -n reads a top-level $(<file) while it parses, and the log does not exist then.
 a8_the_wrapper_leaves_nothing_of_its_own() {
-    local a8_decoy a8_folder a8_kept=""
+    local a8_folder a8_kept=""
     local -a a8_made a8_logged
     local -i a8_before
-    a8_decoy="$(mktemp -d /tmp/vde-XXXXXX)"
+    A8_DECOY="$(mktemp -d /tmp/vde-XXXXXX)"
     : >> "${SCR}/mktemp.log"
     a8_logged=( ${(f)"$(<"${SCR}/mktemp.log")"} )
     a8_before=${#a8_logged}
-    SHIM_REMOVE_VALUE="${a8_decoy}" run_shim true
+    SHIM_REMOVE_VALUE="${A8_DECOY}" run_shim true
     SHIM_RC_VALUE=5 run_shim true
     run_shim --work "${W}" -- true
     SHIM_RC_VALUE=9 run_shim --work "${W}" -- true
     run_shim --rw / -- true
-    rm -rf -- "${a8_decoy}"
+    rm -rf -- "${A8_DECOY}"
     a8_logged=( ${(f)"$(<"${SCR}/mktemp.log")"} )
     a8_made=( "${(@)a8_logged[a8_before+1,-1]}" )
     for a8_folder in "${a8_made[@]}"; do
         [[ -e "${a8_folder}" ]] && a8_kept+="${a8_folder} "
     done
     if [[ -n "${a8_made[1]}" && -z "${a8_kept}" ]]; then
-        expect "A8: every folder the wrapper made (${#a8_made}) is gone, and a folder that is not its own is not blamed on it" 0
+        expect "A8: every folder the wrapper made (${#a8_made}) is gone, and another one is not blamed" 0
     else
         expect "A8: directories left behind" 1 "made=[${a8_made[*]}] still there=[${a8_kept}]"
     fi
 }
 a8_the_wrapper_leaves_nothing_of_its_own
+
+# ===== A8b: the mktemp shim itself =====
+# A folder nobody logged would go unnoticed by A8, so the shim must fail, and leave no folder, when it cannot
+# write its log.
+the_mktemp_shim_fails_when_it_cannot_log() {
+    local shim_status=0 place
+    place="$(mktemp -d "${SCR}/shim-check.XXXXXX")" || return 1
+    MKTEMP_LOG="${SCR}/no-such-folder/log" "${SCR}/shim/mktemp" -d "${place}/made.XXXXXX" || shim_status=$?
+    [[ "${shim_status}" != 0 && -z "$(ls -A "${place}")" ]]
+}
+test_start "A8b: the mktemp shim fails, and leaves no folder, when it cannot write its log"
+if the_mktemp_shim_fails_when_it_cannot_log; then
+    expect "A8b: the shim failed and left nothing" 0
+else
+    expect "A8b: the shim failed and left nothing" 1 "it did not fail, or it left a folder"
+fi
 
 # ===== P: the real bubblewrap =====
 typeset REAL_OK=0
@@ -443,7 +487,10 @@ else
         # the command is a long-lived process the sandbox must not leave behind; the word is kept in a variable so
         # no line of this file reads like a sleep call (the audit forbids those)
         marker="${long_lived} 4${$}${round}"
-        env -i HOME="${SCR}/home" PATH="${SCR}/shim-real:/usr/bin:/bin" MKTEMP_LOG="${SCR}/mktemp.log" "${ZSH_BIN}" "${WRAPPER}" --work "${W}" -- "${ZSH_BIN}" -c "${marker} & wait" >/dev/null 2>&1 &
+        env -i HOME="${SCR}/home" PATH="${SCR}/shim-real:/usr/bin:/bin" \
+            MKTEMP_LOG="${SCR}/mktemp.log" \
+            "${ZSH_BIN}" "${WRAPPER}" --work "${W}" -- "${ZSH_BIN}" \
+            -c "${marker} & wait" >/dev/null 2>&1 &
         wpid=$!
         CHILD_PIDS+=(${wpid})
         tries=0 found=0
