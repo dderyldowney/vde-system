@@ -10,3 +10,12 @@ WR-TOUCHED-SUITES-STEP-DROPPED	.gemini/RULES/workflow.md	**Before every commit:*
 WR-FIXED-WORKTREE-PATH-RESTORED	.gemini/RULES/workflow.md	<root>/<slug> develop`, where	<root>/wt develop`, where	tests/unit/project-isolation-wiring.test.zsh
 WR-ROOT-REMOVAL-DROPPED	.gemini/RULES/workflow.md	and then `<root>` when nothing else is left in it	and then `rm -rf <root>`	tests/unit/project-isolation-wiring.test.zsh
 WR-LIFECYCLE-GUIDE-REVERTED	docs/development/github-lifecycle.md	`git worktree add -b <type>/<slug> <root>/<slug> develop`	`git checkout -b <type>/<slug> develop`	tests/unit/project-isolation-wiring.test.zsh
+WR-CLAUDE-HALT-ISSUE-FORM	CLAUDE.md	(`wo set pr N waiting You`)	(`wo set N waiting You`)	tests/unit/project-isolation-wiring.test.zsh
+WR-AGENTS-DONE-ISSUE-FORM	AGENTS.md	(`wo set pr N status Done`)	(`wo set N status Done`)	tests/unit/project-isolation-wiring.test.zsh
+WR-GITMANAGER-HALT-ISSUE-FORM	.gemini/SKILLS/git-manager.md	`wo set pr N waiting You`, `wo set pr N status Done`	`wo set N waiting You`, `wo set N status Done`	tests/unit/project-isolation-wiring.test.zsh
+WR-CLAUDE-SCOPE-DEVELOP-DROPPED	CLAUDE.md	in the body of a pull request merged into `develop`, and	in the body of a pull request, and	tests/unit/project-isolation-wiring.test.zsh
+WR-CLAUDE-QUALIFIED-REF-DROPPED	CLAUDE.md	an `owner/repo#N` reference is not read, so close those by hand; run this	run this	tests/unit/project-isolation-wiring.test.zsh
+WR-CLAUDE-RUN-WAIT-DROPPED	CLAUDE.md	run this after the workflow's run has finished (`gh run list --workflow close-linked-issues.yml --limit 1`); `wo reconcile`	`wo reconcile`	tests/unit/project-isolation-wiring.test.zsh
+WR-WORKFLOW-SCOPE-DEVELOP-DROPPED	.gemini/RULES/workflow.md	in the body of a pull request merged into `develop`, and	in the body of a pull request, and	tests/unit/project-isolation-wiring.test.zsh
+WR-WORKFLOW-QUALIFIED-REF-DROPPED	.gemini/RULES/workflow.md	an `owner/repo#N` reference is not read, so close those by hand; run this	run this	tests/unit/project-isolation-wiring.test.zsh
+WR-WORKFLOW-RUN-WAIT-DROPPED	.gemini/RULES/workflow.md	run this after the workflow's run has finished (`gh run list --workflow close-linked-issues.yml --limit 1`); `wo reconcile`	`wo reconcile`	tests/unit/project-isolation-wiring.test.zsh
