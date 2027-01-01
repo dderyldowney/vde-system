@@ -330,6 +330,38 @@ vde_leftovers() {
     return 1
 }
 
+# vde_leftover_birth <leftover line>: prints the second (epoch) a leftover came to be: the folder was made, or the agent was
+# started. Status 1, with the reason on standard error, when that cannot be read.
+vde_leftover_birth() {
+    emulate -L zsh
+    local kind="${1%% *}" rest="${1#* }" made seconds_running
+    zmodload zsh/datetime || return 1
+    if [[ "${kind}" == folder ]]; then
+        made="$(stat -c %W -- "${rest}")" || return 1
+        # No birth time (a filesystem that keeps none) is not guessed from the modification time: a later change to the folder
+        # would name the wrong suites.
+        [[ "${made}" == <1-> ]] || { print -u2 -r -- "vde_leftover_birth: no birth time for ${rest}"; return 1; }
+        print -r -- "${made}"
+    else
+        seconds_running="$(ps -o etimes= -p "${rest%% *}")" || return 1
+        print -r -- $(( EPOCHSECONDS - ${seconds_running// /} ))
+    fi
+}
+
+# vde_leftover_suspects <second> <suite times>: prints, on one line, the suites that were running at that second. The times
+# are one line per suite, separated by tabs (a suite name may hold a space): "<suite><TAB><first second><TAB><last second>". A second either side is allowed, because the times are whole
+# seconds. Prints an empty line when no suite was running then (another run, or a step that is not a unit suite).
+vde_leftover_suspects() {
+    emulate -L zsh
+    local second="$1" name first last
+    local -a running=()
+    while IFS=$'\t' read -r name first last; do
+        [[ -n "${name}" ]] || continue
+        (( second >= first - 1 && second <= last + 1 )) && running+=( "${name}" )
+    done <<< "$2"
+    print -r -- "${(j:, :)running}"
+}
+
 # vde_leftovers_clear <leftover lines>: removes the folders and stops the agents the lines name (clean as you go). What a line
 # named is checked again just before it is touched: a folder only when it is a real directory directly under the base, with a
 # name a test makes, and no running owner; an agent only while the process is still an ssh-agent (its program name, not only its

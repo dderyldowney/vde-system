@@ -512,6 +512,7 @@ run_test_file() {
     _vde_scratch_verdict rc "${stmp}"
     local -i leaked=${_VDE_SCRATCH_LEAKED}
     _vde_record_timing "${test_name}" $(( t1 - t0 )) "${e0}" "${e1}"
+    SERIAL_SUITE_TIMES+=( "${test_name}"$'\t'"${e0%.*}"$'\t'"${e1%.*}" )
     if (( rc != 0 && FLAKE_RERUN && ! leaked )); then
         # Signet #779: rerun once. The first run keeps its own timing row; the rerun gets a row of its own.
         first_rc="${rc}"
@@ -533,6 +534,7 @@ run_test_file() {
         e1="${EPOCHREALTIME}"
         [[ -n "${stmp}" ]] && _vde_scratch_verdict rc "${stmp}" "${rehome}"
         _vde_record_timing "${test_name}[rerun]" $(( t1 - t0 )) "${e0}" "${e1}"
+        SERIAL_SUITE_TIMES+=( "${test_name}[rerun]"$'\t'"${e0%.*}"$'\t'"${e1%.*}" )
     fi
     dur="$(vde_test_fmt1 $(( t1 - t0 )))s"
     _vde_note_result "${test_name}" "${rc}" "${dur}" "${first_rc}"
@@ -584,7 +586,7 @@ _vde_launch_suite() {
             r1=$(( $(vde_test_now) - r0 ))
             _vde_scratch_verdict rc "${rstmp}" "${rehome}" >>"${relog}" 2>&1
         fi
-        print -r -- "${rc} $(( t1 - t0 )) ${e0%.*} ${first_rc} ${r1}" >"${meta}.part" && mv -f -- "${meta}.part" "${meta}"
+        print -r -- "${rc} $(( t1 - t0 )) ${e0%.*} ${first_rc} ${r1} ${EPOCHSECONDS}" >"${meta}.part" && mv -f -- "${meta}.part" "${meta}"
     ) &!
     UNIT_PIDS[${name}]=$!
 }
@@ -637,7 +639,7 @@ run_unit_pool() {
                 continue
             fi
             if [[ -f "${meta}" ]]; then
-                read -r rc secs start first_rc resecs <"${meta}"
+                read -r rc secs start first_rc resecs _ <"${meta}"
             else
                 rc=255 secs=0 start="${EPOCHSECONDS}" first_rc='-' resecs=0
             fi
@@ -759,8 +761,40 @@ _vde_budget_gate() {
 # (another run) is not a leftover.
 typeset -g LEFTOVER_SNAPSHOT_BEFORE=""
 typeset -gi LEFTOVER_CHECK_BROKEN=0
+# The windows of the suites run_test_file ran (the serial suites and the integration suite), one "<suite><TAB><first><TAB><last>".
+typeset -ga SERIAL_SUITE_TIMES=()
+
+# _vde_suite_times: one line per unit suite that ran, "<suite> <first second> <last second>", read from the suites' meta files.
+_vde_suite_times() {
+    setopt local_options null_glob
+    local meta name rc secs start first_rc resecs ended
+    for meta in "${UNIT_JOBS_DIR}"/meta.*; do
+        [[ "${meta}" == *.part ]] && continue
+        name="${${meta:t}#meta.}"
+        read -r rc secs start first_rc resecs ended <"${meta}" || continue
+        print -r -- "${name}"$'\t'"${start}"$'\t'"${ended:-$(( int(start + secs + ${resecs:-0}) ))}"
+    done
+    (( ${#SERIAL_SUITE_TIMES} )) && print -rl -- "${SERIAL_SUITE_TIMES[@]}"
+    return 0
+}
+
+# _vde_describe_leftovers <leftover lines>: each line, then the unit suites that were running when it came to be. Several suites
+# run at a time, so the answer is the suites that could have left it, not one certain name.
+_vde_describe_leftovers() {
+    local line birth suspects times="$(_vde_suite_times)"
+    for line in "${(@f)1}"; do
+        print -r -- "    ${line}"
+        if birth="$(vde_leftover_birth "${line}")"; then
+            suspects="$(vde_leftover_suspects "${birth}" "${times}")"
+            print -r -- "        made while these suites ran: ${suspects:-none (another run, or a step that is not a unit suite)}"
+        else
+            print -r -- "        (the time it was made could not be read: see the message above)"
+        fi
+    done
+}
+
 _vde_leftover_gate() {
-    local after leftovers
+    local after leftovers described
     if (( LEFTOVER_CHECK_BROKEN )) || ! after="$(vde_leftover_snapshot)"; then
         # A check that could not run is not a pass: the run fails, as it does for the time budget.
         _vde_say "${RED}" "✗ [RUN-LEAK] the leftover check could not run: the processes could not be listed (see the message above)"
@@ -771,11 +805,12 @@ _vde_leftover_gate() {
     fi
     leftovers="$(vde_leftovers "${LEFTOVER_SNAPSHOT_BEFORE}" "${after}")" && return 0
     _vde_say "${RED}" "✗ [RUN-LEAK] the run left behind, outside its scratch folders:"
-    print -rl -- ${(@)${(@f)leftovers}/#/    }
+    described="$(_vde_describe_leftovers "${leftovers}")"
+    print -r -- "${described}"
     vde_leftovers_clear "${leftovers}"
     ((TOTAL_FAILED++))
     FAILED_TESTS+=("run leak: ${#${(@f)leftovers}} leftover(s) outside the suites' scratch folders")
-    _vde_junit_add "run leak" fail 0 failure "${leftovers[1,500]}"
+    _vde_junit_add "run leak" fail 0 failure "${described[1,500]}"
 }
 
 # _vde_budget_fail MESSAGE: the run fails; the failure is also a JUnit case so the CI summary cannot say PASS

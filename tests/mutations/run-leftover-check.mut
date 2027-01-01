@@ -14,3 +14,8 @@ RL-PS-FAILURE-IGNORED	lib/vde-test-env	    if ! processes="$(ps -u "${UID}" -o p
 RL-CLEAR-DOES-NOT-CHECK-THE-OWNER-AGAIN	lib/vde-test-env	            if _vde_leak_owner_is_running "${owner%.queue}"; then continue; fi    # checked again just before the removal	            :	tests/unit/run-leftover-check.test.zsh
 RL-CLEAR-TRUSTS-THE-COMMAND-LINE	lib/vde-test-env	    [[ "${program}" == ssh-agent && "${args}" == (|*/)ssh-agent*"-a $2"* ]]	    [[ "${args}" == (|*/)ssh-agent*"-a $2"* ]]	tests/unit/run-leftover-check.test.zsh
 RL-BROKEN-CHECK-PASSES	tests/run-sovereign-tests.zsh	    if (( LEFTOVER_CHECK_BROKEN )) || ! after="$(vde_leftover_snapshot)"; then	    if false; then	tests/unit/run-leftover-check.test.zsh
+RL-SUSPECTS-NAMES-EVERY-SUITE	lib/vde-test-env	        (( second >= first - 1 && second <= last + 1 )) && running+=( "${name}" )	        running+=( "${name}" )	tests/unit/run-leftover-check.test.zsh
+RL-REPORT-WITHOUT-SUITES	tests/run-sovereign-tests.zsh	    described="$(_vde_describe_leftovers "${leftovers}")"	    described="${leftovers}"	tests/unit/run-leftover-check.test.zsh
+RL-BIRTH-GUESSED-FROM-MODIFICATION-TIME	lib/vde-test-env	        [[ "${made}" == <1-> ]] || { print -u2 -r -- "vde_leftover_birth: no birth time for ${rest}"; return 1; }	        [[ "${made}" == <1-> ]] || made="$(stat -c %Y -- "${rest}")"	tests/unit/run-leftover-check.test.zsh
+RL-SERIAL-SUITE-TIME-NOT-KEPT	tests/run-sovereign-tests.zsh	    SERIAL_SUITE_TIMES+=( "${test_name}"$'\t'"${e0%.*}"$'\t'"${e1%.*}" )	    :	tests/unit/run-leftover-check.test.zsh
+RL-SUITE-NAME-SPLIT-AT-SPACES	lib/vde-test-env	    while IFS=$'\t' read -r name first last; do	    while read -r name first last; do	tests/unit/run-leftover-check.test.zsh
