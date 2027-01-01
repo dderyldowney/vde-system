@@ -54,6 +54,20 @@ vde_spoke_env_scrub() {
     return 0
 }
 
+# _vde_run_keep_output NAME CMD...: runs CMD as vde_run does, but keeps what it printed in _VDE_RUN_OUTPUT instead of
+# letting it run into the spinner's line; the status is the command's own. _vde_print_run_output shows it (stderr), which
+# a caller does after the spinner has stopped and only when the command failed, so the tool's own reason is on the screen
+# and a success stays quiet (#1009).
+typeset -g _VDE_RUN_OUTPUT=""
+_vde_run_keep_output() {
+    local run_rc=0
+    _VDE_RUN_OUTPUT="$(vde_run "$@" 2>&1)" || run_rc=$?
+    return ${run_rc}
+}
+_vde_print_run_output() {
+    [[ -z "${_VDE_RUN_OUTPUT}" ]] || print -r -- "${_VDE_RUN_OUTPUT}" >&2
+}
+
 # vde_action_start - vde start <alias...|default|all> [-f]  - ignite Spokes (disk/breath checks, locks, compose up)
 vde_action_start() {
     vde_ensure_disk_space "${VDE_DISK_THRESHOLD:-95}" || exit $?
@@ -89,8 +103,14 @@ vde_action_start() {
         
         if [[ "${force}" == "true" ]]; then
             vde_log_info "Forcing re-ignition of ${CANONICAL_NAME}..." "docker"
-            vde_run "${CANONICAL_NAME}" docker stop "${CANONICAL_NAME}" >/dev/null 2>&1 || true
-            vde_run "${CANONICAL_NAME}" docker rm -f "${CANONICAL_NAME}" >/dev/null 2>&1 || true
+            # A container that is not there is the normal case and stays quiet; any other failure is shown.
+            local force_step
+            for force_step in "docker stop" "docker rm -f"; do
+                if ! _vde_run_keep_output "${CANONICAL_NAME}" ${=force_step} "${CANONICAL_NAME}" \
+                        && [[ "${_VDE_RUN_OUTPUT}" != *"No such container"* ]]; then
+                    _vde_print_run_output
+                fi
+            done
         fi
 
         if is_vm_running "${CANONICAL_NAME}"; then
@@ -255,11 +275,14 @@ vde_action_start() {
         compose_up_cmd+=(up -d)
         [[ -n "${VDE_TRACE_MODE}" ]] && vde_trace_debug "compose_up_cmd=${compose_up_cmd[*]}"
 
-        if vde_run "${CANONICAL_NAME}" "${compose_up_cmd[@]}" >/dev/null 2>&1; then
+        # The output is kept and shown only when the start fails, after the spinner has stopped, so Docker's own
+        # reason (a missing mount, a port in use) is on the screen and a successful start stays quiet (#1009).
+        if _vde_run_keep_output "${CANONICAL_NAME}" "${compose_up_cmd[@]}"; then
             vde_progress_spinner_stop "${CANONICAL_NAME} ignited"
             vde_print_next_steps "start" "${CANONICAL_NAME}"
         else
             vde_progress_spinner_stop "" "Failed to ignite ${CANONICAL_NAME}" 1
+            _vde_print_run_output
             GLOBAL_RC=1
         fi
         release_lock "${vm_lock}"
@@ -283,11 +306,12 @@ vde_action_stop() {
 
         if docker ps -a --format '{{.Names}}' | grep -q "^${CANONICAL_NAME}$"; then
             vde_progress_spinner_start "Stopping ${CANONICAL_NAME}"
-            if vde_run "${CANONICAL_NAME}" docker stop "${CANONICAL_NAME}" >/dev/null 2>&1; then
+            if _vde_run_keep_output "${CANONICAL_NAME}" docker stop "${CANONICAL_NAME}"; then
                 vde_progress_spinner_stop "${CANONICAL_NAME} stopped"
                 last_stopped="${CANONICAL_NAME}"
             else
                 vde_progress_spinner_stop "" "Failed to stop ${CANONICAL_NAME}" 1
+                _vde_print_run_output
                 action_rc=1
             fi
         else
@@ -314,17 +338,22 @@ vde_action_restart() {
             continue
         fi
 
+        local stop_failure=""
         vde_progress_spinner_start "Restarting ${CANONICAL_NAME}"
         if docker ps -a --format '{{.Names}}' | grep -q "^${CANONICAL_NAME}$"; then
-            vde_run "${CANONICAL_NAME}" docker stop "${CANONICAL_NAME}" >/dev/null 2>&1
+            _vde_run_keep_output "${CANONICAL_NAME}" docker stop "${CANONICAL_NAME}" || stop_failure="${_VDE_RUN_OUTPUT}"
         fi
-        if ./bin/vde start "${CANONICAL_NAME}" >/dev/null 2>&1; then
+        local start_rc=0
+        _VDE_RUN_OUTPUT="$(./bin/vde start "${CANONICAL_NAME}" 2>&1)" || start_rc=$?
+        if (( start_rc == 0 )); then
             vde_progress_spinner_stop "${CANONICAL_NAME} restarted"
             last_restarted="${CANONICAL_NAME}"
         else
             vde_progress_spinner_stop "" "Failed to restart ${CANONICAL_NAME}" 1
+            _vde_print_run_output
             action_rc=1
         fi
+        [[ -z "${stop_failure}" ]] || print -r -- "${stop_failure}" >&2
     done
     if [[ -n "${last_restarted}" ]]; then
         vde_print_next_steps "restart" "${last_restarted}"
@@ -348,11 +377,12 @@ vde_action_remove() {
 
         if docker ps -a --format '{{.Names}}' | grep -q "^${CANONICAL_NAME}$"; then
             vde_progress_spinner_start "Removing container ${CANONICAL_NAME}"
-            if vde_run "${CANONICAL_NAME}" docker rm -f "${CANONICAL_NAME}" >/dev/null 2>&1; then
+            if _vde_run_keep_output "${CANONICAL_NAME}" docker rm -f "${CANONICAL_NAME}"; then
                 vde_progress_spinner_stop "${CANONICAL_NAME} removed"
                 last_removed="${CANONICAL_NAME}"
             else
                 vde_progress_spinner_stop "" "Failed to remove ${CANONICAL_NAME}" 1
+                _vde_print_run_output
                 action_rc=1
             fi
         else
