@@ -147,7 +147,24 @@ main() {
 
     expect_frags "P10a CLAUDE.md: a sub-agent reports the placement to the main agent" CLAUDE.md 'a sub-agent reports the placement to the main agent'
     expect_frags "P10b AGENTS.md: a sub-agent reports the placement to the main agent" AGENTS.md 'a sub-agent reports the placement to the main agent'
-    expect_order "P11 CLAUDE.md: Waiting on = You is set before the PR is presented" CLAUDE.md '`wo set N waiting You`' 'Present the PR URL'
+    expect_order "P11 CLAUDE.md: Waiting on = You is set before the PR is presented" CLAUDE.md '`wo set pr N waiting You`' 'Present the PR URL'
+    # P20: a pull request's Project item is reached with `wo set pr N` ("wo set N" means an issue), and the merge-step sentence says
+    # what the close workflow really does (review of #1010)
+    expect_absent "P20a CLAUDE.md never sends a pull request through the issue form of wo set" CLAUDE.md '`wo set N waiting You`' '`wo set N status Done`'
+    expect_absent "P20b AGENTS.md never sends a pull request through the issue form of wo set" AGENTS.md '`wo set N waiting You`' '`wo set N status Done`'
+    expect_absent "P20c git-manager never sends a pull request through the issue form of wo set" .gemini/SKILLS/git-manager.md '`wo set N waiting You`' '`wo set N status Done`'
+    expect_frags "P20d AGENTS.md uses the pull request form at the halt and at the merge" AGENTS.md '`wo set pr N waiting You`' '`wo set pr N status Done`'
+    expect_frags "P20e git-manager uses the pull request form at the halt and at the merge" .gemini/SKILLS/git-manager.md '`wo set pr N waiting You`' '`wo set pr N status Done`'
+    expect_frags "P20f CLAUDE.md: the close workflow sentence states its real scope" CLAUDE.md \
+        'merged into `develop`' 'owner/repo#N' 'gh run list --workflow close-linked-issues.yml'
+    expect_frags "P20g workflow rule: the close workflow sentence states its real scope" .gemini/RULES/workflow.md \
+        'merged into `develop`' 'owner/repo#N' 'gh run list --workflow close-linked-issues.yml'
+
+    expect_frags "P20h CLAUDE.md: the close workflow sentence lists every closing keyword it reads" CLAUDE.md \
+        'close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved'
+    expect_frags "P20i workflow rule: the close workflow sentence lists every closing keyword it reads" .gemini/RULES/workflow.md \
+        'close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved'
+
     expect_frags "P12 the PR template adds the pull request to the item" .github/PULL_REQUEST_TEMPLATE.md 'the pull request is added to it (`wo place pr N GOAL`)'
     expect_frags "P13a CLAUDE.md: a failed Done update is retried and checked" CLAUDE.md 'retry it before any other work' 'wo verify'
     expect_frags "P13b AGENTS.md: a failed Done update is retried and checked" AGENTS.md 'retry it before any other work' 'wo verify'
