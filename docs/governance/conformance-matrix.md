@@ -3,11 +3,11 @@
 
 This matrix records where the project conforms to a published standard. Each row says what the standard requires, whether the project meets it, the evidence, the date, which standard and version it is, and which primary source was read. The rule behind it is `.gemini/RULES/standards-conformance.md`.
 
-**What is on this page.** Only matches and fixed items. The full matrix, with the gaps, is kept outside the repository until each fix has shipped, because the repository is public and a gap is weakness detail (`.gemini/RULES/security.md`). A gap moves onto this page, as a match, when its fix has merged.
+**What is on this page.** Only matches and fixed items. The full matrix is kept outside the repository (`.gemini/RULES/security.md`). A requirement appears on this page as a match once it is met.
 
 **How to read a row.**
-- Status is `met`, `not applicable` or `documented deviation`. A deviation states its reason generically.
-- Evidence names the files that show it (between backticks, so the checker can confirm each exists) and what was run.
+- Status is `met`, `not applicable` or `documented deviation`. A deviation gives its reason in the Evidence field as `Reason: ...`, worded generically.
+- Evidence names the files that show it between backticks, so the checker can confirm each exists, or a command (`gh ...` or `git ...`) between backticks that shows it.
 - The date is the day the row was last checked.
 - The source column names the text of the standard that was read, never a summary from memory. A row that cannot name its source is not written.
 

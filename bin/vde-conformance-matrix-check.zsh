@@ -6,7 +6,8 @@ typeset _ZSH_PURE=${(%):-%x}
 # vde-conformance-matrix-check.zsh: checks a conformance matrix file (issue #1023).
 #
 # Usage: vde-conformance-matrix-check.zsh [--full] [--root DIR] FILE
-#   --full      FILE is the full private matrix: a row may also have the status "not met" (a gap).
+#   --full      FILE is the full matrix, which is kept outside the repository: a row may also have the status "not met". A FILE
+#               inside the repository is refused with --full (a usage error).
 #   --root DIR  the repository that the evidence files are looked up in (default: the repository this script is in).
 #
 # The matrix is a markdown table with six columns (see MATRIX_HEADER). The standards-conformance rule
@@ -16,8 +17,10 @@ typeset _ZSH_PURE=${(%):-%x}
 #   - six fields, none of them empty;
 #   - a status from the list (met, not applicable, documented deviation; "not met" only with --full);
 #   - a date that exists on the calendar, written YYYY-MM-DD;
-#   - evidence: every file or folder written between backticks must exist under the root (a command is written without them).
-# The public matrix (docs/governance/conformance-matrix.md) is checked without --full, so a gap cannot be put in it by mistake.
+#   - evidence: at least one thing between backticks, each backtick with its partner; each thing is a file or folder that exists
+#     under the root, or a named command that starts with "gh " or "git " (shown, not looked up);
+#   - a documented deviation gives its reason in the Evidence field as "Reason: ...".
+# The public matrix (docs/governance/conformance-matrix.md) is checked without --full, so a row that is not met cannot be put in it.
 # The table is strict, so that no row can slip past the checks by its shape: after the separator every line up to the first
 # blank line is a row and starts with a bar in the first column, and a line above the header or after the table holds no "|".
 # A cell holds no "|" character. A good file prints nothing.
@@ -28,6 +31,7 @@ typeset -g _VDE_SELF="${0:A}"
 typeset -g ROOT="${_VDE_SELF:h:h}" MATRIX_FILE=""
 typeset -gi FULL=0 PROBLEMS=0 ROWS_SEEN=0
 
+typeset -g MATRIX_BACKTICK='`'
 typeset -g MATRIX_HEADER='| Requirement | Status | Evidence | Date | Standard and version | Primary source read |'
 typeset -g MATRIX_SEPARATOR='| --- | --- | --- | --- | --- | --- |'
 typeset -ga FIELD_NAMES=( Requirement Status Evidence Date 'Standard and version' 'Primary source read' )
@@ -82,11 +86,33 @@ check_the_date() {        # check_the_date LINE_NUMBER DATE
 
 # check_the_evidence LINE_NUMBER CELL: each piece of text between backticks must be a file or folder under the root.
 check_the_evidence() {
-    local remaining="$2"
+    local line_number="$1" remaining="$2" backticks="${2//[^${MATRIX_BACKTICK}]/}"
+    local -i pieces_named=0
+    (( ${#backticks} % 2 == 0 )) || report_a_problem "${line_number}" "the evidence has a backtick with no partner"
     while [[ "${remaining}" =~ '`([^`]*)`' ]]; do
-        [[ -e "${ROOT}/${match[1]}" ]] || report_a_problem "$1" "evidence '${match[1]}' does not exist under the repository root"
+        check_one_piece_of_evidence "${line_number}" "${match[1]}"
+        [[ -z "${match[1]}" ]] || (( ++pieces_named ))
         remaining="${remaining#*"${MATCH}"}"
     done
+    (( pieces_named )) || report_a_problem "${line_number}" "the evidence names no file or command between backticks"
+}
+
+# check_one_piece_of_evidence LINE_NUMBER PIECE: a piece is a file or folder under the root, or a named command (it starts with
+# "gh " or "git ") that is shown and not looked up.
+check_one_piece_of_evidence() {
+    local piece="$2"
+    if [[ -z "${piece}" ]]; then
+        report_a_problem "$1" "the evidence has an empty pair of backticks"
+    elif [[ "${piece}" == (gh|git)\ * ]]; then
+        return 0
+    elif [[ ! -e "${ROOT}/${piece}" ]]; then
+        report_a_problem "$1" "evidence '${piece}' does not exist under the repository root"
+    fi
+}
+
+# check_the_deviation_reason LINE_NUMBER EVIDENCE: a documented deviation gives its reason in the Evidence field.
+check_the_deviation_reason() {
+    [[ "$2" =~ 'Reason: [^ ]' ]] || report_a_problem "$1" "a documented deviation gives its reason in the Evidence field as 'Reason: ...'"
 }
 
 # check_the_row LINE_NUMBER ROW: the whole row, field by field.
@@ -103,6 +129,7 @@ check_the_row() {
         [[ -n "${cells[index]}" ]] || report_a_problem "${line_number}" "the field '${FIELD_NAMES[index]}' is empty"
     done
     [[ -z "${cells[2]}" ]] || check_the_status "${line_number}" "${cells[2]}"
+    [[ "${cells[2]}" != "documented deviation" ]] || check_the_deviation_reason "${line_number}" "${cells[3]}"
     [[ -z "${cells[4]}" ]] || check_the_date "${line_number}" "${cells[4]}"
     check_the_evidence "${line_number}" "${cells[3]}"
     return 0
@@ -171,6 +198,10 @@ read_the_arguments() {
     [[ -n "${MATRIX_FILE}" ]] || { usage; return 2; }
     [[ -f "${MATRIX_FILE}" ]] || { print -r -- "${_VDE_SELF:t}: not a file: ${MATRIX_FILE}" >&2; return 2; }
     [[ -d "${ROOT}" ]] || { print -r -- "${_VDE_SELF:t}: not a folder: ${ROOT}" >&2; return 2; }
+    if (( FULL )) && [[ "${MATRIX_FILE:A}" == "${ROOT:A}"/* ]]; then
+        print -r -- "${_VDE_SELF:t}: --full is for the full matrix, which is kept outside the repository: ${MATRIX_FILE} is inside ${ROOT}" >&2
+        return 2
+    fi
 }
 
 main() {

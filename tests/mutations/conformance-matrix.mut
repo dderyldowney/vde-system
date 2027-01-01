@@ -6,7 +6,7 @@ CM-DEVIATION-STATUS-DROPPED	bin/vde-conformance-matrix-check.zsh	typeset -ga PUB
 CM-NOT-APPLICABLE-STATUS-DROPPED	bin/vde-conformance-matrix-check.zsh	typeset -ga PUBLIC_STATUSES=( met 'not applicable' 'documented deviation' )	typeset -ga PUBLIC_STATUSES=( met 'documented deviation' )	tests/unit/conformance-matrix.test.zsh
 CM-DAYS-OF-MONTH-IGNORED	bin/vde-conformance-matrix-check.zsh	(( day >= 1 && day <= last_day ))	(( day >= 1 && day <= 31 ))	tests/unit/conformance-matrix.test.zsh
 CM-LEAP-DAY-IGNORED	bin/vde-conformance-matrix-check.zsh	(( month == 2 && (year % 4 == 0 && year % 100 != 0 || year % 400 == 0) )) && last_day=29	(( 0 )) && last_day=29	tests/unit/conformance-matrix.test.zsh
-CM-EVIDENCE-NOT-CHECKED	bin/vde-conformance-matrix-check.zsh	[[ -e "${ROOT}/${match[1]}" ]] || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-EVIDENCE-NOT-CHECKED	bin/vde-conformance-matrix-check.zsh	elif [[ ! -e "${ROOT}/${piece}" ]]; then	elif false; then	tests/unit/conformance-matrix.test.zsh
 CM-EMPTY-FIELD-ALLOWED	bin/vde-conformance-matrix-check.zsh	[[ -n "${cells[index]}" ]] || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
 CM-FIELD-COUNT-NOT-CHECKED	bin/vde-conformance-matrix-check.zsh	(( ${#cells} == 6 )) ||	(( ${#cells} >= 0 )) ||	tests/unit/conformance-matrix.test.zsh
 CM-NO-ROWS-ALLOWED	bin/vde-conformance-matrix-check.zsh	(( ROWS_SEEN )) || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
@@ -23,3 +23,11 @@ CM-RULE-SAYS-UNBUILT	.gemini/RULES/standards-conformance.md	The four fields are 
 CM-ROW-OUTSIDE-TABLE-IGNORED	bin/vde-conformance-matrix-check.zsh	[[ "$2" != *"|"* ]] || report_a_problem "$1" "a line outside	true || report_a_problem "$1" "a line outside	tests/unit/conformance-matrix.test.zsh
 CM-LOOSE-ROW-IGNORED	bin/vde-conformance-matrix-check.zsh	report_a_problem "$1" "a line inside the table does not start with a bar in the first column"	:	tests/unit/conformance-matrix.test.zsh
 CM-TABLE-NEVER-ENDS	bin/vde-conformance-matrix-check.zsh	table_part=after_table	table_part=rows	tests/unit/conformance-matrix.test.zsh
+CM-EVIDENCE-PROSE-ALLOWED	bin/vde-conformance-matrix-check.zsh	(( pieces_named )) || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-EMPTY-SPAN-ALLOWED	bin/vde-conformance-matrix-check.zsh	report_a_problem "$1" "the evidence has an empty pair of backticks"	:	tests/unit/conformance-matrix.test.zsh
+CM-UNPAIRED-BACKTICK-ALLOWED	bin/vde-conformance-matrix-check.zsh	(( ${#backticks} % 2 == 0 )) ||	true ||	tests/unit/conformance-matrix.test.zsh
+CM-COMMAND-EVIDENCE-LOOKED-UP	bin/vde-conformance-matrix-check.zsh	elif [[ "${piece}" == (gh|git)\ * ]]; then	elif false; then	tests/unit/conformance-matrix.test.zsh
+CM-DEVIATION-REASON-NOT-REQUIRED	bin/vde-conformance-matrix-check.zsh	[[ "$2" =~ 'Reason: [^ ]' ]] || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-FULL-ACCEPTED-INSIDE-REPOSITORY	bin/vde-conformance-matrix-check.zsh	if (( FULL )) && [[ "${MATRIX_FILE:A}" == "${ROOT:A}"/* ]]; then	if false; then	tests/unit/conformance-matrix.test.zsh
+CM-RULE-SAYS-GAPS	.gemini/RULES/standards-conformance.md	and the full matrix, which stays outside	and the full matrix with the gaps, which stays outside	tests/unit/conformance-matrix.test.zsh
+CM-PUBLIC-PAGE-SAYS-FIXES-PENDING	docs/governance/conformance-matrix.md	The full matrix is kept outside the repository (	The full matrix is kept outside the repository until each fix has shipped (	tests/unit/conformance-matrix.test.zsh
