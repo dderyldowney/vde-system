@@ -168,6 +168,43 @@ stop_what_the_fixture_started() {
     return 0
 }
 
+the_report_names_the_suite_that_left_it() {
+    [[ "${OUT}" == *"made while these suites ran:"*"b-leaves-a-folder.test.zsh"* ]]
+}
+
+the_report_names_the_suite_that_left_the_agent() {
+    [[ "${OUT}" == *"made while these suites ran:"*"c-leaves-an-agent.test.zsh"* ]]
+}
+
+# The suites the runner timed: name, first second, last second.
+typeset -g WINDOWS=$'old.test.zsh 100 110\nnew.test.zsh 200 210\nlate.test.zsh 205 230'
+
+the_suites_running_then_are() {      # the_suites_running_then_are <second> <expected text>
+    [[ "$(vde_leftover_suspects "$1" "${WINDOWS}")" == "$2" ]]
+}
+
+# The clock is read from date, not from the library's own module, so a library that lost its clock cannot agree with itself.
+the_second_is_just_now() {
+    local now
+    now="$(date +%s)"
+    [[ "$1" == <-> ]] && (( $1 >= now - 3 && $1 <= now + 1 ))
+}
+
+a_folder_made_just_now_has_a_birth_second_of_just_now() {
+    local folder="${LEAKBASE}/vde-ssh-test-$$" birth
+    mkdir -p "${folder}"
+    birth="$(vde_leftover_birth "folder ${folder}")" || return 1
+    rmdir "${folder}"
+    the_second_is_just_now "${birth}"
+}
+
+an_agent_started_just_now_has_a_birth_second_of_just_now() {
+    local birth
+    hold_a_process
+    birth="$(vde_leftover_birth "agent ${HELD_PID} ${LEAKBASE}/vde-ssh-test-$$/agent.sock")" || return 1
+    the_second_is_just_now "${birth}"
+}
+
 clean_up() {
     stop_what_the_fixture_started
     rm -rf -- "${SCRATCH}" "${LEAKBASE}"
@@ -196,6 +233,7 @@ main() {
     it "the run fails" the_run_ended_with 1
     it "the report says the run left something behind" the_report_has_the_text "RUN-LEAK"
     it "the report names the folder" the_report_names_the_leaked_folder
+    it "the report names the suite that was running when it was made" the_report_names_the_suite_that_left_it
     it "the folder is removed afterwards" the_leaked_folder_is_gone
 
     scenario "When a suite leaves an ssh-agent whose socket folder is gone"
@@ -205,6 +243,7 @@ main() {
     run_the_runner
     it "the run fails" the_run_ended_with 1
     it "the report names the agent" the_report_names_the_leaked_agent
+    it "the report names the suite that was running when it was started" the_report_names_the_suite_that_left_the_agent
     it "the agent is stopped afterwards" the_leaked_agent_is_stopped
 
     scenario "When the base already held an old folder before the run began"
@@ -269,6 +308,13 @@ STUB
     it "the run fails: a check that could not run is not a pass" the_run_ended_with 1
     it "the report says the check could not run" the_report_has_the_text "could not run"
     rm -f -- "${FIX}/stubs/ps"
+
+    scenario "When a leftover's time is compared with the times the suites ran"
+    it "a suite that ended before it was made is not named" the_suites_running_then_are 205 "new.test.zsh, late.test.zsh"
+    it "a suite that had not started yet is not named" the_suites_running_then_are 105 "old.test.zsh"
+    it "when no suite was running, no suite is named" the_suites_running_then_are 500 ""
+    it "a folder made just now has a birth second of just now" a_folder_made_just_now_has_a_birth_second_of_just_now
+    it "an agent started just now has a birth second of just now" an_agent_started_just_now_has_a_birth_second_of_just_now
 
     scenario "When the cleanup is given something that has an owner by now"
     it "a folder whose owner is running is left alone" clear_leaves_a_folder_whose_owner_is_running

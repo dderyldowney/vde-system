@@ -759,8 +759,36 @@ _vde_budget_gate() {
 # (another run) is not a leftover.
 typeset -g LEFTOVER_SNAPSHOT_BEFORE=""
 typeset -gi LEFTOVER_CHECK_BROKEN=0
+
+# _vde_suite_times: one line per unit suite that ran, "<suite> <first second> <last second>", read from the suites' meta files.
+_vde_suite_times() {
+    setopt local_options null_glob
+    local meta name rc secs start first_rc resecs
+    for meta in "${UNIT_JOBS_DIR}"/meta.*; do
+        [[ "${meta}" == *.part ]] && continue
+        name="${${meta:t}#meta.}"
+        read -r rc secs start first_rc resecs <"${meta}" || continue
+        print -r -- "${name} ${start} $(( int(start + secs + ${resecs:-0}) ))"
+    done
+}
+
+# _vde_describe_leftovers <leftover lines>: each line, then the unit suites that were running when it came to be. Several suites
+# run at a time, so the answer is the suites that could have left it, not one certain name.
+_vde_describe_leftovers() {
+    local line birth suspects times="$(_vde_suite_times)"
+    for line in "${(@f)1}"; do
+        print -r -- "    ${line}"
+        if birth="$(vde_leftover_birth "${line}")"; then
+            suspects="$(vde_leftover_suspects "${birth}" "${times}")"
+            print -r -- "        made while these suites ran: ${suspects:-none (another run, or a step that is not a unit suite)}"
+        else
+            print -r -- "        (the time it was made could not be read: see the message above)"
+        fi
+    done
+}
+
 _vde_leftover_gate() {
-    local after leftovers
+    local after leftovers described
     if (( LEFTOVER_CHECK_BROKEN )) || ! after="$(vde_leftover_snapshot)"; then
         # A check that could not run is not a pass: the run fails, as it does for the time budget.
         _vde_say "${RED}" "✗ [RUN-LEAK] the leftover check could not run: the processes could not be listed (see the message above)"
@@ -771,11 +799,12 @@ _vde_leftover_gate() {
     fi
     leftovers="$(vde_leftovers "${LEFTOVER_SNAPSHOT_BEFORE}" "${after}")" && return 0
     _vde_say "${RED}" "✗ [RUN-LEAK] the run left behind, outside its scratch folders:"
-    print -rl -- ${(@)${(@f)leftovers}/#/    }
+    described="$(_vde_describe_leftovers "${leftovers}")"
+    print -r -- "${described}"
     vde_leftovers_clear "${leftovers}"
     ((TOTAL_FAILED++))
     FAILED_TESTS+=("run leak: ${#${(@f)leftovers}} leftover(s) outside the suites' scratch folders")
-    _vde_junit_add "run leak" fail 0 failure "${leftovers[1,500]}"
+    _vde_junit_add "run leak" fail 0 failure "${described[1,500]}"
 }
 
 # _vde_budget_fail MESSAGE: the run fails; the failure is also a JUnit case so the CI summary cannot say PASS
