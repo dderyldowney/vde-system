@@ -1,0 +1,7 @@
+# Mutants for bin/vde-worktree-finish.zsh (#978, layer 3), judged by tests/unit/vde-worktree-finish.test.zsh.
+# @forge (Governance Sentinel)
+WF-DIRTY-WORKTREE-NOT-REFUSED	bin/vde-worktree-finish.zsh	    if [[ -n "$(git -C "${worktree}" status --porcelain)" ]]; then	    if false; then	tests/unit/vde-worktree-finish.test.zsh
+WF-MAIN-CHECKOUT-NOT-REFUSED	bin/vde-worktree-finish.zsh	    is_a_linked_worktree "${worktree}" || { print -u2 -r -- "${worktree} is not a linked worktree"; return 2; }	    :	tests/unit/vde-worktree-finish.test.zsh
+WF-ROOT-NOT-REMOVED	bin/vde-worktree-finish.zsh	        rmdir -- "${root}" || return 1	        :	tests/unit/vde-worktree-finish.test.zsh
+WF-ANY-FOLDER-COUNTS-AS-ROOT	bin/vde-worktree-finish.zsh	    [[ "${1:h}" == "$2" && "${1:t}" == vde-?????? ]]	    true	tests/unit/vde-worktree-finish.test.zsh
+WF-LEFTOVERS-NOT-NAMED	bin/vde-worktree-finish.zsh	    local -a left=( "${root}"/*(N) "${root}"/.[^.]*(N) )	    local -a left=()	tests/unit/vde-worktree-finish.test.zsh
