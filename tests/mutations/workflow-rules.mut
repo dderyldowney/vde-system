@@ -19,3 +19,5 @@ WR-CLAUDE-RUN-WAIT-DROPPED	CLAUDE.md	run this after the workflow's run has finis
 WR-WORKFLOW-SCOPE-DEVELOP-DROPPED	.gemini/RULES/workflow.md	in the body of a pull request merged into `develop`, and	in the body of a pull request, and	tests/unit/project-isolation-wiring.test.zsh
 WR-WORKFLOW-QUALIFIED-REF-DROPPED	.gemini/RULES/workflow.md	an `owner/repo#N` reference is not read, so close those by hand; run this	run this	tests/unit/project-isolation-wiring.test.zsh
 WR-WORKFLOW-RUN-WAIT-DROPPED	.gemini/RULES/workflow.md	run this after the workflow's run has finished (`gh run list --workflow close-linked-issues.yml --limit 1`); `wo reconcile`	`wo reconcile`	tests/unit/project-isolation-wiring.test.zsh
+WR-CLAUDE-KEYWORD-LIST-DROPPED	CLAUDE.md	(close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved)	(closes)	tests/unit/project-isolation-wiring.test.zsh
+WR-WORKFLOW-KEYWORD-LIST-DROPPED	.gemini/RULES/workflow.md	(close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved)	(closes)	tests/unit/project-isolation-wiring.test.zsh

@@ -160,6 +160,11 @@ main() {
     expect_frags "P20g workflow rule: the close workflow sentence states its real scope" .gemini/RULES/workflow.md \
         'merged into `develop`' 'owner/repo#N' 'gh run list --workflow close-linked-issues.yml'
 
+    expect_frags "P20h CLAUDE.md: the close workflow sentence lists every closing keyword it reads" CLAUDE.md \
+        'close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved'
+    expect_frags "P20i workflow rule: the close workflow sentence lists every closing keyword it reads" .gemini/RULES/workflow.md \
+        'close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved'
+
     expect_frags "P12 the PR template adds the pull request to the item" .github/PULL_REQUEST_TEMPLATE.md 'the pull request is added to it (`wo place pr N GOAL`)'
     expect_frags "P13a CLAUDE.md: a failed Done update is retried and checked" CLAUDE.md 'retry it before any other work' 'wo verify'
     expect_frags "P13b AGENTS.md: a failed Done update is retried and checked" AGENTS.md 'retry it before any other work' 'wo verify'
