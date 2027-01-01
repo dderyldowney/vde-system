@@ -68,6 +68,16 @@ _vde_print_run_output() {
     [[ -z "${_VDE_RUN_OUTPUT}" ]] || print -r -- "${_VDE_RUN_OUTPUT}" >&2
 }
 
+# _vde_print_warnings: shows only the [WARN lines of what a successful run printed, so a restart keeps the warnings its start
+# gave (a missing SSH key setting, an unexpected projects directory) and still drops the progress noise.
+_vde_print_warnings() {
+    local line
+    for line in "${(@f)_VDE_RUN_OUTPUT}"; do
+        [[ "${line}" == *"[WARN"* ]] && print -r -- "${line}" >&2
+    done
+    return 0
+}
+
 # vde_action_start - vde start <alias...|default|all> [-f]  - ignite Spokes (disk/breath checks, locks, compose up)
 vde_action_start() {
     vde_ensure_disk_space "${VDE_DISK_THRESHOLD:-95}" || exit $?
@@ -109,6 +119,7 @@ vde_action_start() {
                 if ! _vde_run_keep_output "${CANONICAL_NAME}" ${=force_step} "${CANONICAL_NAME}" \
                         && [[ "${_VDE_RUN_OUTPUT}" != *"No such container"* ]]; then
                     _vde_print_run_output
+                    GLOBAL_RC=1
                 fi
             done
         fi
@@ -345,12 +356,13 @@ vde_action_restart() {
         fi
         local start_rc=0
         _VDE_RUN_OUTPUT="$(./bin/vde start "${CANONICAL_NAME}" 2>&1)" || start_rc=$?
-        if (( start_rc == 0 )); then
+        if (( start_rc == 0 )) && [[ -z "${stop_failure}" ]]; then
             vde_progress_spinner_stop "${CANONICAL_NAME} restarted"
             last_restarted="${CANONICAL_NAME}"
+            _vde_print_warnings
         else
             vde_progress_spinner_stop "" "Failed to restart ${CANONICAL_NAME}" 1
-            _vde_print_run_output
+            if (( start_rc == 0 )); then _vde_print_warnings; else _vde_print_run_output; fi
             action_rc=1
         fi
         [[ -z "${stop_failure}" ]] || print -r -- "${stop_failure}" >&2
