@@ -1,0 +1,21 @@
+# Mutants for tests/unit/verify-before-done-rule-wiring.test.zsh (#1012).
+# @forge (Governance Sentinel)
+VBD-RULE-SOCKET-DROPPED	.gemini/RULES/verify-before-done.md	the open unix sockets (`ss -xl` on Linux and WSL2, `lsof -U` on macOS)	the open files	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-RULE-TRAILING-SLASH-DROPPED	.gemini/RULES/verify-before-done.md	Name a directory with a trailing slash when you list it	Name a directory when you list it	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-RULE-WIDER-CHECKS-DROPPED	.gemini/RULES/verify-before-done.md	Run the change's own suite alone, then the wider checks (`zsh bin/vde-wider-checks.zsh --root DIR`).	Run the change's own suite alone.	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-RULE-REPORT-DROPPED	.gemini/RULES/verify-before-done.md	Report what each check showed, in the same message	Report the outcome, in the same message	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-PREAMBLE-ITEM-DROPPED	.gemini/RULES/testing-preamble.md	15. Verify before done:	15. Verify:	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-INSTRUCTIONS-LINE-DROPPED	.gemini/instructions.md	`.gemini/RULES/verify-before-done.md`: before an agent says	`.gemini/RULES/other.md`: before an agent says	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-AGENTS-LINE-DROPPED	AGENTS.md	`.gemini/RULES/verify-before-done.md`: before an agent says	`.gemini/RULES/other.md`: before an agent says	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-REVIEWER-TOOL-ERRORS-DROPPED	.gemini/SKILLS/reviewer.md	BLOCK a change that hides the output of a docker, ssh or git action (`.gemini/RULES/tool-errors.md`)	BLOCK a change that hides the output of a docker, ssh or git action	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-REVIEWER-SWEEP-DROPPED	.gemini/SKILLS/reviewer.md	(`.gemini/RULES/verify-before-done.md`)	(the sweep)	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-REVIEW-TOOL-ERRORS-DROPPED	.gemini/RULES/review.md	hides the output of a docker, ssh or git action (`.gemini/RULES/tool-errors.md`)	hides the output of a docker, ssh or git action	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-REVIEW-SWEEP-DROPPED	.gemini/RULES/review.md	lacks the before and after sweep of agents, sockets, containers and scratch folders and the wider-checks result (`.gemini/RULES/verify-before-done.md`)	lacks the sweep	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-SCRATCH-BACKUP-DROPPED	.gemini/RULES/scratch.md	are permanent and read-only	are kept	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-SCRATCH-MEMORY-DROPPED	.gemini/RULES/scratch.md	Agent memory holds the current truth only, one note per fact	Agent memory holds notes	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-RULE-PLATFORMS-DROPPED	.gemini/RULES/verify-before-done.md	VDE supports Windows (through WSL2), Linux and macOS, so every command	VDE supports Linux, so every command	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-PREAMBLE-PLATFORMS-DROPPED	.gemini/RULES/testing-preamble.md	16. Platforms: VDE supports Windows (through WSL2), Linux and macOS:	16. Platforms: VDE supports Linux:	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-INSTRUCTIONS-PLATFORMS-DROPPED	.gemini/instructions.md	VDE supports Windows (through WSL2), Linux and macOS: every command, script and rule you write	VDE supports Linux: every command, script and rule you write	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-AGENTS-PLATFORMS-DROPPED	AGENTS.md	VDE supports Windows (through WSL2), Linux and macOS: every command, script and rule you write	VDE supports Linux: every command, script and rule you write	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-SECURITY-PREAMBLE-PLATFORMS-DROPPED	.gemini/RULES/security-preamble.md	12. Platforms: VDE supports Windows (through WSL2), Linux and macOS:	12. Platforms: VDE supports Linux:	tests/unit/verify-before-done-rule-wiring.test.zsh
+VBD-RULE-DIFFER-DROPPED	.gemini/RULES/verify-before-done.md	where the platforms truly differ (security most of all), write each platform's own version	where the platforms differ, write one version	tests/unit/verify-before-done-rule-wiring.test.zsh
