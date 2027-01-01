@@ -1,0 +1,4 @@
+# Mutants for bin/vde-sandbox (issue #1004), judged by tests/unit/vde-sandbox.test.zsh: test A8 must notice a folder the wrapper itself leaves in /tmp.
+# @forge (Governance Sentinel)
+SBX-DEFAULT-WORK-FOLDER-LEFT	bin/vde-sandbox	        rm -rf -- "$WORK"	        :	tests/unit/vde-sandbox.test.zsh
+SBX-STATUS-FOLDER-LEFT	bin/vde-sandbox	        rm -rf -- "$META"	        :	tests/unit/vde-sandbox.test.zsh
