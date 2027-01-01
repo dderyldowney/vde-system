@@ -366,9 +366,9 @@ main() {
         'Windows (through WSL2), Linux and macOS'
         'holds the current truth only'
     )
-    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' '#902' '#904' '#905' 'test-health baseline' 'layer-removal proof' '#908' '#909' '#910' '#911' '#913' '#915' '#917' '#920' 'the baseline study is complete' '#997' '#1007' '#1013' '#1016')
-    typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875' 'NEXT ACTION: the baseline study is complete' 'NEXT ACTION (2027-01-01)')
-    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' '#904' '#905' 'test-health baseline' 'layer-removal proof' '#909' '#910' '#913' '#917' '#920' 'the baseline study is complete' '#997' '#1007' '#1013' '#1016')
+    typeset -a RECORD_FRAGS=('#820' '#828' '#829' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#860' '#862' '#865' '#866' '#869' '#870' '#877' '#878' '#882' '#883' '#884' '#886' '#902' '#904' '#905' 'test-health baseline' 'layer-removal proof' '#908' '#909' '#910' '#911' '#913' '#915' '#917' '#920' 'the baseline study is complete' '#997' '#1007' '#1013' '#1016' '5 reviews and 7 findings on #1016')
+    typeset -a HANDOVER_FRAGS=('Everything below this line is HISTORY' '#834' '#832' 'retired in #875' 'Earlier order of work (2026-12-14, behind the owner' 'NEXT ACTION (2027-01-01)' '5 reviews and 7 findings on #1016')
+    typeset -a PLAN_FRAGS=('#828' '#823' '#834' '#832' '#833' '#830' '#835' '#836' '#838' '#837' '#841' '#845' '#846' '#854' '#859' '#843' '#864' '#865' '#882' '#883' '#884' '#886' 'retired in #875' '#904' '#905' 'test-health baseline' 'layer-removal proof' '#909' '#910' '#913' '#917' '#920' 'the baseline study is complete' '#997' '#1007' '#1013' '#1016' '5 reviews and 7 findings on #1016')
     # Private WORDS (personal details, names of private files) are never written in this public file: listing them here would
     # publish them. They are read from a list in the private security directory when it exists, one per line. The path comes
     # from vde_private_markers_path in lib/vde-security-dir (VDE_PRIVATE_MARKERS_FILE when set); the push gate passes
@@ -494,6 +494,10 @@ main() {
         '**#777** step 3 (the last pull request on it says `Closes`)'
         'then #802 PRs 3 and 4, #777 step 3'
         'Indentation (#777): step 3, the enforcement check'
+        # Review of the refresh (pull request for issue #1014): one NEXT ACTION only, and no entry that says #777 is still open.
+        'NEXT ACTION: the baseline study is complete'
+        'stays open for step 3'
+        'first slice of the active-use loop (issue #784, section 5).` (optional)'
     )
     # Issue #990: the owner dropped the plan to rewrite VDE in Rust (2026-12-30). Unlike the stale markers above, these are
     # looked for in the WHOLE text of every state file and entry point, history included: a removed plan must not survive anywhere.
