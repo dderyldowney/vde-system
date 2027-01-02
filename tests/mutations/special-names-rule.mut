@@ -1,0 +1,20 @@
+# Mutants for the special zsh names rule and where it is wired (#1021).
+# @forge (Governance Sentinel)
+SR-MUST-NOT-LOWERCASE	.gemini/RULES/special-zsh-names.md	An agent MUST NOT use a special zsh name	An agent must not use a special zsh name	tests/unit/special-names-rule-wiring.test.zsh
+SR-EXCEPTIONS-ALLOWED	.gemini/RULES/special-zsh-names.md	no list of exceptions	a list of exceptions	tests/unit/special-names-rule-wiring.test.zsh
+SR-STATUS-OPEN	.gemini/RULES/special-zsh-names.md	- Status: met (2027-01-01)	- Status: open (2027-01-01)	tests/unit/special-names-rule-wiring.test.zsh
+SR-KEYWORD-SENTENCE-WRONG-RFC	.gemini/RULES/special-zsh-names.md	BCP 14 [RFC2119]	BCP 14 [RFC2118]	tests/unit/special-names-rule-wiring.test.zsh
+SR-TIED-SCALAR-WRONG	.gemini/RULES/special-zsh-names.md	(with `PATH`)	(with `HOME`)	tests/unit/special-names-rule-wiring.test.zsh
+SR-LIST-NAME-NOT-IN-RULE	.gemini/RULES/special-zsh-names.txt	ARGC 	ARGX 	tests/unit/special-names-rule-wiring.test.zsh
+SR-INSTRUCTIONS-UNWIRED	.gemini/instructions.md	Special zsh names (binding)	Names (binding)	tests/unit/special-names-rule-wiring.test.zsh
+SR-AGENTS-UNWIRED	AGENTS.md	Special zsh names (binding)	Names (binding)	tests/unit/special-names-rule-wiring.test.zsh
+SR-SECURITY-PREAMBLE-UNWIRED	.gemini/RULES/security-preamble.md	15. Special zsh names:	15. Names:	tests/unit/special-names-rule-wiring.test.zsh
+SR-TESTING-PREAMBLE-UNWIRED	.gemini/RULES/testing-preamble.md	18. Special zsh names:	18. Names:	tests/unit/special-names-rule-wiring.test.zsh
+SR-REVIEWER-NO-BLOCK	.gemini/SKILLS/reviewer.md	and BLOCK a change that uses a special zsh name	and note a change that uses a special zsh name	tests/unit/special-names-rule-wiring.test.zsh
+SR-REVIEW-NO-BLOCK	.gemini/RULES/review.md	- Block a change that uses a special zsh name	- Note a change that uses a special zsh name	tests/unit/special-names-rule-wiring.test.zsh
+SR-WIDER-CHECKS-STEP-DROPPED	bin/vde-wider-checks.zsh	special-names   vde-special-names-check.zsh	special-names   vde-indent-check.zsh	tests/unit/special-names-rule-wiring.test.zsh
+SR-SCRIPTS-REFERENCE-UNWIRED	docs/reference/scripts.md	| `vde-special-names-check.zsh` |	| `vde-special-names.zsh` |	tests/unit/special-names-rule-wiring.test.zsh
+SR-STYLE-GUIDE-UNWIRED	STYLE_GUIDE.md	**Variable names**	**Names**	tests/unit/special-names-rule-wiring.test.zsh
+SR-USER-DROPPED-FROM-THE-LIST	.gemini/RULES/special-zsh-names.txt	USER own-job environment	USERX own-job environment	tests/unit/special-names-rule-wiring.test.zsh
+SR-RELEASE-LABEL-DROPPED-FROM-THE-RULE	.gemini/RULES/special-zsh-names.md	- Present from zsh 5.4.2 	- Present from zsh 5.4.3 	tests/unit/special-names-rule-wiring.test.zsh
+SR-WATCH-TIE-NOT-SAID	.gemini/RULES/special-zsh-names.md	`watch` (with `WATCH`)	`watch`	tests/unit/special-names-rule-wiring.test.zsh

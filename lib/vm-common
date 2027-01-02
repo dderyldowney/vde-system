@@ -984,8 +984,8 @@ resolve_vm_name() {
     
     # 3. Check aliases
     for name in "${(@k)VM_ALIASES}"; do
-        local aliases="${VM_ALIASES[${name}]}"
-        if [[ ",${aliases}," == *",${input},"* ]]; then
+        local alias_list="${VM_ALIASES[${name}]}"
+        if [[ ",${alias_list}," == *",${input},"* ]]; then
             echo "${name}"
             return 0
         fi

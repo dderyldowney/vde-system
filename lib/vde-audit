@@ -179,10 +179,10 @@ vde_audit_delete_vm() {
 vde_audit_query() {
     local pattern="${1:-.*}"
     shift
-    local options="${@}"
-    
+    local grep_options="${@}"
+
     if [[ -f "${VDE_AUDIT_LOG}" ]] ; then
-        command grep -E "${pattern}" "${VDE_AUDIT_LOG}" ${options}
+        command grep -E "${pattern}" "${VDE_AUDIT_LOG}" ${grep_options}
     fi
 }
 

@@ -162,8 +162,8 @@ else
                 
                 if [[ -n "${state_json}" ]]; then
                     # Use docker ps for basic info, state file for additional details
-                    local status ports
-                    status=$(echo "${state_json}" | vde_query_json -r '.status // "unknown"' 2>/dev/null)
+                    local vm_status ports
+                    vm_status=$(echo "${state_json}" | vde_query_json -r '.status // "unknown"' 2>/dev/null)
                     local display
                     display=$(echo "${state_json}" | vde_query_json -r '.display // ""' 2>/dev/null)
 

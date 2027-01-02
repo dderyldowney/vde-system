@@ -123,9 +123,9 @@ while (( elapsed < TIMEOUT )); do
             [[ "${actual_state}" == "${opts[--state]}" ]] && success=1
         fi
     elif [[ -n "${opts[--health]}" ]]; then
-        local status
-        status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${CONTAINER_NAME}" 2>/dev/null)
-        [[ "${status}" == "healthy" || "${status}" == "none" ]] && success=1
+        local health_status
+        health_status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${CONTAINER_NAME}" 2>/dev/null)
+        [[ "${health_status}" == "healthy" || "${health_status}" == "none" ]] && success=1
     elif [[ -n "${opts[--port]}" ]]; then
         if nc -z localhost "${opts[--port]}" 2>/dev/null; then
             success=1

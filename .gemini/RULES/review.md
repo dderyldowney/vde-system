@@ -27,6 +27,7 @@ When performing a review in this project, adhere to the following standards:
 - Block a change that hides the output of a docker, ssh or git action (`.gemini/RULES/tool-errors.md`).
 - Block a change whose evidence lacks the change's own suite result, the before and after sweep of agents, sockets, containers and scratch folders, or the wider-checks result (`.gemini/RULES/verify-before-done.md`).
 - Block a claim that the repository, a change or a component conforms to a standard when the change shows no source read, names the standard or its requirements from memory, or leaves out the standard, its version or its publisher (`.gemini/RULES/standards-conformance.md`).
+- Block a change that uses a special zsh name (`path`, `status`, `argv` and the others on the list) as the name of a variable of its own: a loop variable, a `read` target, a declaration, an assignment or a `print -v` target (`.gemini/RULES/special-zsh-names.md`).
 
 ## 5. Exit Gate (MANDATORY — review is not complete until BOTH pass)
 

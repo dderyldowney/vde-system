@@ -133,25 +133,25 @@ get_vm_conf_dir() {
 # Usage: vde_path_normalize "/home//user/../user/./file"
 # Output: /home/user/file
 vde_path_normalize() {
-    local path="${1}"
+    local file_path="${1}"
 
-    if [[ -z "${path}" ]]; then
+    if [[ -z "${file_path}" ]]; then
         echo ""
         return ${VDE_ERR_GENERAL}
     fi
 
     # Use cd to resolve . and ..
-    if [[ -d "${path}" ]] || [[ -f "${path}" ]]; then
-        cd "${path}" 2>/dev/null && pwd
+    if [[ -d "${file_path}" ]] || [[ -f "${file_path}" ]]; then
+        cd "${file_path}" 2>/dev/null && pwd
     else
         # For non-existent paths, do string-based normalization
         # Remove double slashes using while loop
-        while [[ ${path} == *//* ]]; do
-            path=${path//\/\//\/}
+        while [[ ${file_path} == *//* ]]; do
+            file_path=${file_path//\/\//\/}
         done
         # Remove /. references
-        path="${path//\/./}"  # Remove /./
-        echo "${path}"
+        file_path="${file_path//\/./}"  # Remove /./
+        echo "${file_path}"
     fi
 }
 
@@ -345,13 +345,13 @@ vde_projects_dir() {
 # Usage: vde_is_home_path "/home/user/.ssh"
 # Output: 0 (true) or 1 (false)
 vde_is_home_path() {
-    local path="${1}"
+    local file_path="${1}"
 
-    if [[ -z "${path}" ]]; then
+    if [[ -z "${file_path}" ]]; then
         return 1
     fi
 
-    if [[ "${path}" == "${HOME}"* ]]; then
+    if [[ "${file_path}" == "${HOME}"* ]]; then
         return 0
     else
         return 1
@@ -362,16 +362,16 @@ vde_is_home_path() {
 # Usage: vde_make_portable "~/.ssh/vde/vde_student"
 # Output: /home/user/.ssh/vde_student (if HOME=/home/user)
 vde_make_portable() {
-    local path="${1}"
+    local file_path="${1}"
 
-    if [[ -z "${path}" ]]; then
+    if [[ -z "${file_path}" ]]; then
         echo ""
         return ${VDE_ERR_GENERAL}
     fi
 
     # Convert to absolute if needed
     local abs_path
-    abs_path=$(vde_path_from_home_rel "${path}")
+    abs_path=$(vde_path_from_home_rel "${file_path}")
 
     # Normalize the path
     vde_path_normalize "${abs_path}"
@@ -381,12 +381,12 @@ vde_make_portable() {
 # Usage: vde_make_home_relative "/home/user/.ssh/vde_student"
 # Output: ~/.ssh/vde/vde_student
 vde_make_home_relative() {
-    local path="${1}"
+    local file_path="${1}"
 
-    if [[ -z "${path}" ]]; then
+    if [[ -z "${file_path}" ]]; then
         echo ""
         return ${VDE_ERR_GENERAL}
     fi
 
-    vde_path_to_home_rel "${path}"
+    vde_path_to_home_rel "${file_path}"
 }

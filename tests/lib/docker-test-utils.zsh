@@ -239,10 +239,10 @@ wait_for_container_ready() {
     echo "[WAIT] Waiting for ${container} to be ready (timeout: ${timeout}s)..."
 
     while [[ ${elapsed} -lt ${timeout} ]]; do
-        local status
-        status=$(docker inspect -f '{{.State.Status}}' "${container}" 2>/dev/null)
+        local container_state
+        container_state=$(docker inspect -f '{{.State.Status}}' "${container}" 2>/dev/null)
 
-        if [[ "${status}" == "running" ]]; then
+        if [[ "${container_state}" == "running" ]]; then
             # Also check healthcheck if it exists
             local health
             health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${container}" 2>/dev/null)
@@ -254,14 +254,14 @@ wait_for_container_ready() {
                 return 1
             fi
             # still starting: wait
-        elif [[ "${status}" == "exited" || "${status}" == "dead" ]]; then
-            echo "[WAIT] ${container} exited unexpectedly (status: ${status})" >&2
+        elif [[ "${container_state}" == "exited" || "${container_state}" == "dead" ]]; then
+            echo "[WAIT] ${container} exited unexpectedly (status: ${container_state})" >&2
             docker logs "${container}" 2>&1 | tail -20 >&2
             return 1
         fi
 
         printf "[WAIT] %ds: %s (status=%s, health=%s)\n" \
-            "${elapsed}" "${container}" "${status:-not_found}" "${health:-?}"
+            "${elapsed}" "${container}" "${container_state:-not_found}" "${health:-?}"
         # High-precision sub-second wait via zselect (Rule 23)
         zmodload zsh/zselect 2>/dev/null && zselect -t $((interval * 100))
         elapsed=$((elapsed + interval))

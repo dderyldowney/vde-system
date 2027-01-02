@@ -244,17 +244,17 @@ test_agent_reach() {
         expect_has "${f} contains security-preamble.md" "${f}" 'security-preamble.md'
         expect_has "${f} contains NO AID TO THE ENEMY" "${f}" 'NO AID TO THE ENEMY'
     done
-    local -a skills commands
+    local -a skills command_files
     skills=("${VDE_ROOT_DIR}"/.gemini/SKILLS/*.md(N))
-    commands=("${VDE_ROOT_DIR}"/.gemini/COMMANDS/*.md(N))
+    command_files=("${VDE_ROOT_DIR}"/.gemini/COMMANDS/*.md(N))
     (( ${#skills[@]} >= 11 )) && test_pass "at least 11 skill files were found (${#skills[@]})" \
         || test_fail "at least 11 skill files were found" "found ${#skills[@]}"
-    (( ${#commands[@]} >= 8 )) && test_pass "at least 8 command files were found (${#commands[@]})" \
-        || test_fail "at least 8 command files were found" "found ${#commands[@]}"
+    (( ${#command_files[@]} >= 8 )) && test_pass "at least 8 command files were found (${#command_files[@]})" \
+        || test_fail "at least 8 command files were found" "found ${#command_files[@]}"
     for f in "${skills[@]}"; do
         expect_has "skill ${f:t} binds the security preamble" ".gemini/SKILLS/${f:t}" '.gemini/RULES/security-preamble.md'
     done
-    for f in "${commands[@]}"; do
+    for f in "${command_files[@]}"; do
         expect_has "command ${f:t} binds the security preamble" ".gemini/COMMANDS/${f:t}" '.gemini/RULES/security-preamble.md'
     done
     expect_has "the security process names the fix/sec-item-NN branch for every security item" "${PROCESS}" \
