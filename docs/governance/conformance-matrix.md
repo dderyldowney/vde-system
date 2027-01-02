@@ -11,7 +11,7 @@ This matrix records where the project conforms to a published standard. Each row
 - The date is the day the row was last checked.
 - The source column names the text of the standard that was read, never a summary from memory. A row that cannot name its source is not written.
 
-**How it is checked.** `bin/vde-conformance-matrix-check.zsh docs/governance/conformance-matrix.md` checks every row: six fields, none empty, a status from the list, a real calendar date, and evidence files that exist. The suite `tests/unit/conformance-matrix.test.zsh` runs it on this file and shows on fixtures that each check can fail. A status of `not met` is refused here.
+**How it is checked.** `bin/vde-conformance-matrix-check.zsh docs/governance/conformance-matrix.md` checks every row: six fields, none empty, a status from the list, a real calendar date, a standard that gives its version (or says the publisher shows none), a source that gives the day it was read, and evidence that names files that exist. The suite `tests/unit/conformance-matrix.test.zsh` runs it on this file and shows on fixtures that each check can fail. A status of `not met` is refused here.
 
 | Requirement | Status | Evidence | Date | Standard and version | Primary source read |
 | --- | --- | --- | --- | --- | --- |

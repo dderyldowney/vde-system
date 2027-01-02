@@ -31,3 +31,5 @@ CM-DEVIATION-REASON-NOT-REQUIRED	bin/vde-conformance-matrix-check.zsh	[[ "$2" =~
 CM-FULL-ACCEPTED-INSIDE-REPOSITORY	bin/vde-conformance-matrix-check.zsh	if (( FULL )) && [[ "${MATRIX_FILE:A}" == "${ROOT:A}"/* ]]; then	if false; then	tests/unit/conformance-matrix.test.zsh
 CM-RULE-SAYS-GAPS	.gemini/RULES/standards-conformance.md	and the full matrix, which stays outside	and the full matrix with the gaps, which stays outside	tests/unit/conformance-matrix.test.zsh
 CM-PUBLIC-PAGE-SAYS-FIXES-PENDING	docs/governance/conformance-matrix.md	The full matrix is kept outside the repository (	The full matrix is kept outside the repository until each fix has shipped (	tests/unit/conformance-matrix.test.zsh
+CM-STANDARD-VERSION-NOT-REQUIRED	bin/vde-conformance-matrix-check.zsh	[[ "$2" =~ '[0-9]' || "$2" == *"no version"* ]] || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh
+CM-SOURCE-READ-DATE-NOT-REQUIRED	bin/vde-conformance-matrix-check.zsh	[[ "$2" =~ '[0-9]{4}-[0-9]{2}-[0-9]{2}' ]] || report_a_problem	true || report_a_problem	tests/unit/conformance-matrix.test.zsh

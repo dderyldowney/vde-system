@@ -138,13 +138,14 @@ the_scenarios() {
     feature "The conformance matrix shows how the project conforms to each standard"
 
     scenario "The public matrix lists matches with their evidence and the source that was read"
-    it_finds_nothing "Every row of the public matrix has all six fields, a status that is not a gap, an ISO date and evidence that exists" the_tool_checks_the_real_public_matrix
+    it_finds_nothing "Every row of the public matrix has all six fields, a status from the public list, an ISO date and evidence that exists" the_tool_checks_the_real_public_matrix
 
     scenario "The tool accepts a well-formed row"
     it "A row with six fields, a listed status, an ISO date and existing evidence passes" the_tool_accepts_the_row "${GOOD_ROW}"
 
     it "A row whose status is not applicable passes" the_tool_accepts_the_row "${GOOD_ROW/| met |/| not applicable |}"
     it "A row whose status is a documented deviation and that gives its reason passes" the_tool_accepts_the_row "${DEVIATION_ROW_WITH_REASON}"
+    it "A row whose standard says the publisher shows no version passes" the_tool_accepts_the_row "${GOOD_ROW/BCP 14 \(RFC 2119, RFC 8174\)/The example guide (no version)}"
     it "A row whose evidence is a named command passes" the_tool_accepts_the_row "${GOOD_ROW/${BT}present.md${BT}/${BT}gh api repos/example/project/rulesets${BT}}"
     it "A row dated on a leap day passes" the_tool_accepts_the_row "${GOOD_ROW/2027-01-01 | BCP/2028-02-29 | BCP}"
 
@@ -157,6 +158,8 @@ the_scenarios() {
     it "A row with a date that does not exist is rejected" the_tool_rejects_the_row "${GOOD_ROW/2027-01-01 | BCP/2027-13-45 | BCP}" "date"
     it "A row with a day that the month does not have is rejected" the_tool_rejects_the_row "${GOOD_ROW/2027-01-01 | BCP/2027-02-30 | BCP}" "date"
     it "A row whose evidence file does not exist is rejected" the_tool_rejects_the_row "${GOOD_ROW/present.md/absent.md}" "absent.md"
+    it "A row whose standard gives no version is rejected" the_tool_rejects_the_row "${GOOD_ROW/BCP 14 \(RFC 2119, RFC 8174\)/the standard}" "no version"
+    it "A row whose source gives no date it was read is rejected" the_tool_rejects_the_row "${GOOD_ROW/The RFC Editor texts of both RFCs, read 2027-01-01/The RFC Editor texts of both RFCs}" "was read"
     it "A row that names no standard version is rejected" the_tool_rejects_the_row "${GOOD_ROW/BCP 14 \(RFC 2119, RFC 8174\)/ }" "empty"
     it "A file with no matrix header is rejected" the_tool_refuses_a_file_made_of "header" "# Nothing here"
     it "A matrix with a changed header is rejected" the_tool_refuses_a_file_made_of "header" "${HEADER/Date/When}" "${SEPARATOR}" "${GOOD_ROW}"
@@ -178,7 +181,7 @@ the_scenarios() {
     it "A matrix with no rows is rejected" the_tool_refuses_a_matrix_with_no_rows
     it "A file that does not exist is refused with a usage error" the_tool_refuses_a_missing_file
 
-    scenario "The full private matrix may list gaps, the public one may not"
+    scenario "The full matrix is checked with the full option, the public one is not"
     it "A row that is not met passes with --full" the_tool_accepts_the_row "${GOOD_ROW/| met |/| not met |}" --full
     it "The full option is refused for a matrix file that lies inside the repository" the_tool_refuses_the_full_option_inside_the_repository
     it "A row with a status outside the list is still rejected with --full" the_tool_rejects_the_row "${GOOD_ROW/| met |/| probably |}" "status" --full

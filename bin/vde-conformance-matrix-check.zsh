@@ -17,6 +17,7 @@ typeset _ZSH_PURE=${(%):-%x}
 #   - six fields, none of them empty;
 #   - a status from the list (met, not applicable, documented deviation; "not met" only with --full);
 #   - a date that exists on the calendar, written YYYY-MM-DD;
+#   - a standard that gives its version (a digit, or the words "no version") and a source that gives the day it was read;
 #   - evidence: at least one thing between backticks, each backtick with its partner; each thing is a file or folder that exists
 #     under the root, or a named command that starts with "gh " or "git " (shown, not looked up);
 #   - a documented deviation gives its reason in the Evidence field as "Reason: ...".
@@ -84,6 +85,17 @@ check_the_date() {        # check_the_date LINE_NUMBER DATE
     is_a_calendar_date "$2" || report_a_problem "$1" "date '$2' is not a day on the calendar written YYYY-MM-DD"
 }
 
+# check_the_standard_gives_a_version LINE_NUMBER TEXT: the standard names its version (a digit), or says the publisher shows none.
+# Only the form is checked here; whether the named standard and version are right is for the reviewer.
+check_the_standard_gives_a_version() {
+    [[ "$2" =~ '[0-9]' || "$2" == *"no version"* ]] || report_a_problem "$1" "the standard gives no version; write the version, or 'no version' when the publisher shows none"
+}
+
+# check_the_source_gives_a_read_date LINE_NUMBER TEXT: the source names the day it was read, written YYYY-MM-DD.
+check_the_source_gives_a_read_date() {
+    [[ "$2" =~ '[0-9]{4}-[0-9]{2}-[0-9]{2}' ]] || report_a_problem "$1" "the source gives no date it was read (YYYY-MM-DD)"
+}
+
 # check_the_evidence LINE_NUMBER CELL: each piece of text between backticks must be a file or folder under the root.
 check_the_evidence() {
     local line_number="$1" remaining="$2" backticks="${2//[^${MATRIX_BACKTICK}]/}"
@@ -131,6 +143,8 @@ check_the_row() {
     [[ -z "${cells[2]}" ]] || check_the_status "${line_number}" "${cells[2]}"
     [[ "${cells[2]}" != "documented deviation" ]] || check_the_deviation_reason "${line_number}" "${cells[3]}"
     [[ -z "${cells[4]}" ]] || check_the_date "${line_number}" "${cells[4]}"
+    [[ -z "${cells[5]}" ]] || check_the_standard_gives_a_version "${line_number}" "${cells[5]}"
+    [[ -z "${cells[6]}" ]] || check_the_source_gives_a_read_date "${line_number}" "${cells[6]}"
     check_the_evidence "${line_number}" "${cells[3]}"
     return 0
 }
