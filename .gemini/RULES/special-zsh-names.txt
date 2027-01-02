@@ -2,8 +2,13 @@
 # @forge (Governance Sentinel)
 #
 # Source: the zsh 5.9 manual, read on 2027-01-01: zshparam(1) ("PARAMETERS SET BY THE SHELL", "PARAMETERS USED BY THE
-# SHELL") and zshmodules(1) (the modules parameter, datetime, system, mapfile, langinfo, termcap, terminfo and
-# zleparameter). Published by the zsh project (https://zsh.sourceforge.io/Doc/). The rule is .gemini/RULES/special-zsh-names.md
+# SHELL") and zshmodules(1) (the modules parameter, datetime, system, mapfile, langinfo, termcap, terminfo, zleparameter,
+# curses, db/gdbm, watch, sched and complist; the modules attr, cap, clone, compctl, complete, computil, deltochar, example,
+# files, mathfunc, nearcolor, newuser, param/private, pcre, regex, net/socket, stat, net/tcp, zftp, zprof, zpty, zselect and
+# zutil have no parameter section: zftp says its parameters are not special). The parameters of the line editor widgets (zshzle(1):
+# BUFFER, CURSOR and the like) are special only inside a widget and were not read.
+# Published by the zsh project (https://zsh.sourceforge.io/Doc/). The release that added a name, where the manual says so: the
+# zsh 5.9 NEWS file (/usr/share/doc/zsh/NEWS.gz, read on 2027-01-01) gives it for the names marked from:. The rule is .gemini/RULES/special-zsh-names.md
 # and the check that reads this file is bin/vde-special-names-check.zsh.
 #
 # KIND  never    the shell owns the name: a script never binds it as a variable of its own, in any form.
@@ -17,6 +22,10 @@
 #            special         special in the shell itself (marked <S> in the manual, or set by the shell).
 #            module:NAME     special only while the module NAME is loaded (zmodload NAME).
 #            setting         used by the shell but not marked special; an ordinary parameter with a meaning.
+#            environment     not a zsh parameter: an environment variable the issue (#1021) names (USER).
+# VERSION    from:X.Y.Z      (fourth field, only where the NEWS file of zsh 5.9 dates the name) the release whose NEWS section
+#                            lists the name as new; the name is special from that release on. The NEWS says nothing about the
+#                            other names, so they carry no label (unverified): avoiding a name costs nothing.
 # The punctuation names (! # * - ? @ $ 0 _) cannot be written as a variable name and are not listed.
 #
 # --- Parameters set by the shell (zshparam(1)) ---
@@ -57,17 +66,17 @@ ZSH_EVAL_CONTEXT never readonly
 ZSH_ARGZERO never special
 ZSH_EXECUTION_STRING never special
 ZSH_NAME never special
-ZSH_PATCHLEVEL never special
+ZSH_PATCHLEVEL never special from:5.0.0
 zsh_scheduled_events never special
 ZSH_SCRIPT never special
-ZSH_SUBSHELL never readonly
+ZSH_SUBSHELL never readonly from:5.0.0
 ZSH_VERSION never special
 # --- Parameters used by the shell (zshparam(1)) ---
 BAUD own-job setting
 cdpath never tied:CDPATH
 CDPATH own-job special
 COLUMNS own-job special
-CORRECT_IGNORE own-job setting
+CORRECT_IGNORE own-job setting from:5.0.0
 CORRECT_IGNORE_FILE own-job setting
 DIRSTACKSIZE own-job setting
 ENV own-job setting
@@ -79,11 +88,11 @@ FPATH own-job special
 histchars never special
 HISTCHARS never special
 HISTFILE own-job setting
-HISTORY_IGNORE own-job setting
+HISTORY_IGNORE own-job setting from:5.0.8
 HISTSIZE own-job special
 HOME own-job special
 IFS own-job special
-KEYBOARD_HACK own-job setting
+KEYBOARD_HACK own-job setting from:5.0.0
 KEYTIMEOUT own-job setting
 LANG own-job special
 LC_ALL own-job special
@@ -147,18 +156,18 @@ WORDCHARS own-job special
 ZBEEP own-job setting
 ZDOTDIR own-job setting
 zle_bracketed_paste own-job setting
-zle_highlight own-job setting
-ZLE_LINE_ABORTED never setting
-ZLE_REMOVE_SUFFIX_CHARS own-job setting
-ZLE_SPACE_SUFFIX_CHARS own-job setting
-ZLE_RPROMPT_INDENT own-job special
+zle_highlight own-job setting from:5.0.0
+ZLE_LINE_ABORTED never setting from:5.0.0
+ZLE_REMOVE_SUFFIX_CHARS own-job setting from:5.0.0
+ZLE_SPACE_SUFFIX_CHARS own-job setting from:5.0.0
+ZLE_RPROMPT_INDENT own-job special from:5.0.8
 # --- The module zsh/parameter (zshmodules(1)) ---
 options never module:zsh/parameter
 commands never module:zsh/parameter
 functions never module:zsh/parameter
 dis_functions never module:zsh/parameter
-functions_source never module:zsh/parameter
-dis_functions_source never module:zsh/parameter
+functions_source never module:zsh/parameter from:5.4.2
+dis_functions_source never module:zsh/parameter from:5.4.2
 builtins never module:zsh/parameter
 dis_builtins never module:zsh/parameter
 reswords never module:zsh/parameter
@@ -181,9 +190,9 @@ jobtexts never module:zsh/parameter
 jobstates never module:zsh/parameter
 nameddirs never module:zsh/parameter
 userdirs never module:zsh/parameter
-usergroups never module:zsh/parameter
-funcfiletrace never module:zsh/parameter
-funcsourcetrace never module:zsh/parameter
+usergroups never module:zsh/parameter from:5.0.0
+funcfiletrace never module:zsh/parameter from:5.0.0
+funcsourcetrace never module:zsh/parameter from:5.0.0
 funcstack never module:zsh/parameter
 functrace never module:zsh/parameter
 # --- The modules datetime, system, mapfile, langinfo, termcap, terminfo and zleparameter ---
@@ -198,3 +207,20 @@ termcap never module:zsh/termcap
 terminfo never module:zsh/terminfo
 keymaps never module:zsh/zleparameter
 widgets never module:zsh/zleparameter
+# --- Parameters of the modules read after the first list (zshmodules(1), zsh 5.9) ---
+ZCURSES_COLORS never module:zsh/curses
+ZCURSES_COLOR_PAIRS never module:zsh/curses
+zcurses_attrs never module:zsh/curses
+zcurses_colors never module:zsh/curses
+zcurses_keycodes never module:zsh/curses
+zcurses_windows never module:zsh/curses
+zgdbm_tied never module:zsh/db/gdbm
+watch never tied:WATCH
+WATCH own-job module:zsh/watch
+LOGCHECK own-job module:zsh/watch
+WATCHFMT own-job module:zsh/watch
+ZLS_COLORS own-job module:zsh/complist
+ZLS_COLOURS own-job module:zsh/complist
+LISTPROMPT own-job module:zsh/complist
+# --- Not a zsh parameter, but named by the issue (#1021) ---
+USER own-job environment

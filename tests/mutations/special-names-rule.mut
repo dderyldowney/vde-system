@@ -15,3 +15,6 @@ SR-REVIEW-NO-BLOCK	.gemini/RULES/review.md	- Block a change that uses a special 
 SR-WIDER-CHECKS-STEP-DROPPED	bin/vde-wider-checks.zsh	special-names   vde-special-names-check.zsh	special-names   vde-indent-check.zsh	tests/unit/special-names-rule-wiring.test.zsh
 SR-SCRIPTS-REFERENCE-UNWIRED	docs/reference/scripts.md	| `vde-special-names-check.zsh` |	| `vde-special-names.zsh` |	tests/unit/special-names-rule-wiring.test.zsh
 SR-STYLE-GUIDE-UNWIRED	STYLE_GUIDE.md	**Variable names**	**Names**	tests/unit/special-names-rule-wiring.test.zsh
+SR-USER-DROPPED-FROM-THE-LIST	.gemini/RULES/special-zsh-names.txt	USER own-job environment	USERX own-job environment	tests/unit/special-names-rule-wiring.test.zsh
+SR-RELEASE-LABEL-DROPPED-FROM-THE-RULE	.gemini/RULES/special-zsh-names.md	- Present from zsh 5.4.2 	- Present from zsh 5.4.3 	tests/unit/special-names-rule-wiring.test.zsh
+SR-WATCH-TIE-NOT-SAID	.gemini/RULES/special-zsh-names.md	`watch` (with `WATCH`)	`watch`	tests/unit/special-names-rule-wiring.test.zsh

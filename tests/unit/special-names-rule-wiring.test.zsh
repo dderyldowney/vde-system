@@ -95,7 +95,9 @@ the_list_lines_are_well_formed() {
     while IFS= read -r line; do
         [[ "${line}" == [[:space:]]#('#'*|) ]] && continue
         fields=( ${=line} )
-        [[ ${#fields} -eq 3 && "${fields[2]}" == (never|own-job|result) && "${fields[3]}" == (readonly|special|setting|tied:[A-Za-z_]##|module:zsh/[a-z/]##) ]] \
+        [[ ${#fields} -ge 3 && ${#fields} -le 4 && "${fields[2]}" == (never|own-job|result) \
+            && "${fields[3]}" == (readonly|special|setting|environment|tied:[A-Za-z_]##|module:zsh/[a-z/]##) \
+            && ( ${#fields} -eq 3 || "${fields[4]}" == from:[0-9].[0-9].[0-9]## ) ]] \
             || print -r -- "a malformed line: ${line}"
     done < "${ROOT}/${NAMES_FILE}"
 }
@@ -112,6 +114,23 @@ the_rule_says_which_names_are_read_only() {
     in_list="$(awk '$2 == "never" && $3 == "readonly" { print $1 }' "${ROOT}/${NAMES_FILE}" | sort | paste -sd' ' -)"
     in_rule="$(grep -m1 '^- Read-only' "${ROOT}/${RULE}" | sed 's/^[^:]*://; s/\. .*//' | grep -o '`[A-Za-z_]*`' | tr -d '`' | sort | paste -sd' ' -)"
     [[ "${in_list}" == "${in_rule}" ]] || print -r -- "read-only in the list: ${in_list}; in the rule: ${in_rule}"
+}
+
+# Every name the issue (#1021) lists as an example is on the list, USER included.
+typeset -ga NAMES_THE_ISSUE_LISTS=( path fpath cdpath manpath status pipestatus argv options commands functions aliases parameters signals reply REPLY prompt terminfo PWD OLDPWD HOME USER UID EUID LINENO RANDOM SECONDS ERRNO TTY )
+the_list_holds_every_name_the_issue_lists() {
+    local name
+    for name in "${NAMES_THE_ISSUE_LISTS[@]}"; do
+        grep -q "^${name} " "${ROOT}/${NAMES_FILE}" || print -r -- "the list lacks ${name}, which the issue lists"
+    done
+}
+
+# A name the list labels from:X.Y.Z is named with that release in the rule: a bullet "Present from zsh X.Y.Z" holds it.
+the_rule_says_from_which_release_a_name_is_special() {
+    local name release
+    awk '$4 ~ /^from:/ { sub(/^from:/, "", $4); print $1, $4 }' "${ROOT}/${NAMES_FILE}" | while read -r name release; do
+        grep "^- Present from zsh ${release} " "${ROOT}/${RULE}" | grep -qF -- "\`${name}\`" || print -r -- "the rule does not say that ${name} is special from zsh ${release}"
+    done
 }
 
 the_rule_says_which_names_are_tied() {
@@ -141,6 +160,8 @@ tests() {
     it_finds_nothing "The rule names exactly the names the list holds" the_list_and_the_rule_name_the_same_names
     it_finds_nothing "The rule says which names are read-only" the_rule_says_which_names_are_read_only
     it_finds_nothing "The rule says which names are tied and to what" the_rule_says_which_names_are_tied
+    it_finds_nothing "The list holds every name the issue lists" the_list_holds_every_name_the_issue_lists
+    it_finds_nothing "The rule says from which release the dated names are special" the_rule_says_from_which_release_a_name_is_special
     it_finds_nothing "The list names the manual pages it was taken from" the_file_lacks "${NAMES_FILE}" 'zshparam(1)' 'zshmodules(1)' 'zsh 5.9'
 
     scenario "The rule is in every place an agent loads"

@@ -27,8 +27,9 @@ typeset _ZSH_PURE=${(%):-%x}
 #===============================================================================
 setopt extended_glob
 
-# The names list, filled from the names file: each name's kind and attribute.
-typeset -gA NAME_KIND NAME_ATTRIBUTE
+# The names list, filled from the names file: each name's kind and attribute, and the release from which the NEWS file of zsh
+# dates it (only for the names it dates).
+typeset -gA NAME_KIND NAME_ATTRIBUTE NAME_SINCE
 
 # What each kind of name may be used for. A form not listed for its kind is a finding.
 typeset -gA ALLOWED_FORMS=(
@@ -80,18 +81,26 @@ load_the_names() {      # load_the_names NAMES_FILE: fills NAME_KIND and NAME_AT
         an_identifier "${fields[1]}" || { print_the_problem "not a plain name in the names file: ${fields[1]}"; return 1; }
         NAME_KIND[${fields[1]}]="${fields[2]}"
         NAME_ATTRIBUTE[${fields[1]}]="${fields[3]}"
+        [[ "${fields[4]:-}" == from:* ]] && NAME_SINCE[${fields[1]}]="${fields[4]#from:}"
     done < "${names_file}"
+    return 0
 }
 
-say_what_the_name_is() {      # say_what_the_name_is NAME: the attribute of the name, in words
-    local attribute="${NAME_ATTRIBUTE[$1]}"
+say_what_the_name_is() {      # say_what_the_name_is NAME: what the name is, in words
+    local name="$1" attribute="${NAME_ATTRIBUTE[$1]}" detail
+    if [[ "${attribute}" == environment ]]; then
+        print -r -- 'an environment variable that login sets, not a zsh parameter'
+        return
+    fi
     case "${attribute}" in
-        readonly)  print -r -- 'read-only' ;;
-        tied:*)    print -r -- "tied to ${attribute#tied:}" ;;
-        module:*)  print -r -- "special while the module ${attribute#module:} is loaded" ;;
-        setting)   print -r -- 'a shell setting' ;;
-        *)         print -r -- "${attribute}" ;;
+        readonly)  detail='read-only' ;;
+        tied:*)    detail="tied to ${attribute#tied:}" ;;
+        module:*)  detail="special while the module ${attribute#module:} is loaded" ;;
+        setting)   detail='a shell setting' ;;
+        *)         detail="${attribute}" ;;
     esac
+    [[ -n "${NAME_SINCE[${name}]:-}" ]] && detail+=", from zsh ${NAME_SINCE[${name}]}"
+    print -r -- "a special zsh parameter (${detail})"
 }
 
 # --- The findings ---------------------------------------------------------------------------------------------------------
@@ -101,7 +110,7 @@ note_a_binding() {      # note_a_binding NAME FORM LINE_NUMBER: a finding when t
     [[ -n "${kind}" ]] || return 0
     [[ " ${ALLOWED_FORMS[${kind}]} " == *" ${form} "* ]] && return 0
     (( ++FINDING_COUNT ))
-    print -r -- "${FILE_LABEL}:${line_number}: '${name}' is a special zsh parameter ($(say_what_the_name_is "${name}")) and is bound by ${FORM_TEXT[${form}]}; use a descriptive name"
+    print -r -- "${FILE_LABEL}:${line_number}: '${name}' is $(say_what_the_name_is "${name}") and is bound by ${FORM_TEXT[${form}]}; use a descriptive name"
 }
 
 # --- Quotes, comments and here-documents ----------------------------------------------------------------------------------

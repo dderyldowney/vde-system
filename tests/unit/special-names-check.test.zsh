@@ -153,6 +153,11 @@ typeset -ga BOUND_FORMS=(
     'a loop variable written in double quotes@@for "argv" in a b; do :; done@@argv'
     'a read inside a command substitution in a string@@print -r -- "$(read -r path)"@@path'
     'a declaration inside a command substitution in a string@@file_name="$(local status)"@@status'
+    'an environment variable the issue names, as a loop variable@@for USER in a b; do :; done@@USER'
+    'a name of the watch module@@local watch@@watch'
+    'a parameter of the curses module@@local zcurses_windows@@zcurses_windows'
+    'a parameter of the gdbm module@@typeset zgdbm_tied@@zgdbm_tied'
+    'a setting of the complist module, as a loop variable@@for LISTPROMPT in a b; do :; done@@LISTPROMPT'
 )
 
 # --- What is accepted ---------------------------------------------------------------------------------------------------------
@@ -187,6 +192,8 @@ typeset -ga FINE_FORMS=(
     'a getopts target that is a fine name@@getopts "ab" option_letter'
     'a let target that is a fine name@@let count=1'
     'a tied pair of fine names@@typeset -T LIST_TEXT list_items :'
+    'an environment variable set for one command@@USER=me true'
+    'a setting of a module set on purpose@@LOGCHECK=5'
     'one element of a module table set on purpose@@mapfile[notes.txt]=text'
     'printing a special name binds nothing@@typeset -p status'
     'listing a function binds nothing@@typeset -f status'
@@ -219,6 +226,8 @@ tests() {
     it "A report says what the name is and asks for a descriptive name" the_tool_reports a.zsh 'for path in a b; do :; done' "a.zsh:1: 'path' is a special zsh parameter (tied to PATH) and is bound by a for loop; use a descriptive name"
     it "One finding is counted in the singular" the_tool_reports a.zsh 'for path in a b; do :; done' '1 special-name finding in'
     it "A read-only name says so" the_tool_reports a.zsh 'local status' "(read-only)"
+    it "A name the NEWS file dates says from which release it is special" the_tool_reports a.zsh 'for CORRECT_IGNORE in a b; do :; done' 'a shell setting, from zsh 5.0.0)'
+    it "A name that is no zsh parameter says so" the_tool_reports a.zsh 'for USER in a b; do :; done' "'USER' is an environment variable that login sets, not a zsh parameter and is bound by a for loop"
     it "The report names the line of the finding" the_tool_reports a.zsh $'true\ntrue\nfor path in a; do :; done' 'a.zsh:3:'
     it "Every finding is reported, not only the first" the_tool_reports a.zsh $'for path in a; do :; done\nlocal status' '2 special-name findings'
     it "A script known only by its shebang is judged" the_tool_reports tool $'#!/usr/bin/env zsh\nlocal status' 'tool:2:'

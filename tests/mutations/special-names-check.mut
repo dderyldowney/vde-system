@@ -39,8 +39,8 @@ SN-FASTPATH-DROPS-READ	bin/vde-special-names-check.zsh	*(for|select|read|local|t
 SN-STATEMENTS-NOT-SPLIT	bin/vde-special-names-check.zsh	code="${code//${~separators}/;}"	:	tests/unit/special-names-check.test.zsh
 SN-LEADING-KEYWORD-KEPT	bin/vde-special-names-check.zsh	(then|do|else|elif|if|while|until|'!'|time|builtin|command|noglob|nocorrect|exec)	(do|else|elif|if|while|until|'!'|time|builtin|command|noglob|nocorrect|exec)	tests/unit/special-names-check.test.zsh
 SN-PRINTING-MODE-JUDGED	bin/vde-special-names-check.zsh	[[ "${word}" == -[[:alpha:]]#[pf]* ]] && return 0	true	tests/unit/special-names-check.test.zsh
-SN-TIED-TEXT-LOST	bin/vde-special-names-check.zsh	tied:*)    print -r -- "tied to ${attribute#tied:}" ;;	tied:*)    print -r -- "tied" ;;	tests/unit/special-names-check.test.zsh
-SN-READONLY-TEXT-LOST	bin/vde-special-names-check.zsh	readonly)  print -r -- 'read-only' ;;	readonly)  print -r -- 'locked' ;;	tests/unit/special-names-check.test.zsh
+SN-TIED-TEXT-LOST	bin/vde-special-names-check.zsh	tied:*)    detail="tied to ${attribute#tied:}" ;;	tied:*)    detail="tied" ;;	tests/unit/special-names-check.test.zsh
+SN-READONLY-TEXT-LOST	bin/vde-special-names-check.zsh	readonly)  detail='read-only' ;;	readonly)  detail='locked' ;;	tests/unit/special-names-check.test.zsh
 SN-NAMES-FILE-MOVED	bin/vde-special-names-check.zsh	/.gemini/RULES/special-zsh-names.txt"	/.gemini/RULES/other-names.txt"	tests/unit/special-names-check.test.zsh
 SN-TRACKS-NOTHING-NOT-WALKED	bin/vde-special-names-check.zsh	    (( ${#FILES} )) && return 0	    return 0	tests/unit/special-names-check.test.zsh
 SN-EMPTY-LIST-WAITS-ON-INPUT	bin/vde-special-names-check.zsh	    (( ${#full_names} )) || return 0      # grep with no file to read would wait for input	    :	tests/unit/special-names-check.test.zsh
@@ -63,3 +63,6 @@ SN-SHORT-FENCE-CLOSES	bin/vde-special-names-check.zsh	${#marks} -ge ${fence_leng
 SN-OTHER-FENCE-CHARACTER-CLOSES	bin/vde-special-names-check.zsh	"${marks[1]}" == "${fence_character}" && 		tests/unit/special-names-check.test.zsh
 SN-SEARCH-FAILURE-IGNORED	bin/vde-special-names-check.zsh	(( grep_exit <= 1 )) || return 1	:	tests/unit/special-names-check.test.zsh
 SN-ODD-NAME-ACCEPTED	bin/vde-special-names-check.zsh	an_identifier "${fields[1]}" || { print_the_problem "not a plain name in the names file: ${fields[1]}"; return 1; }	:	tests/unit/special-names-check.test.zsh
+SN-SINCE-LABEL-LOST	bin/vde-special-names-check.zsh	[[ -n "${NAME_SINCE[${name}]:-}" ]] && detail+=", from zsh ${NAME_SINCE[${name}]}"	:	tests/unit/special-names-check.test.zsh
+SN-ENVIRONMENT-TEXT-LOST	bin/vde-special-names-check.zsh	print -r -- 'an environment variable that login sets, not a zsh parameter'	print -r -- 'a zsh parameter'	tests/unit/special-names-check.test.zsh
+SN-SINCE-COLUMN-NOT-READ	bin/vde-special-names-check.zsh	[[ "${fields[4]:-}" == from:* ]] && NAME_SINCE	[[ "${fields[4]:-}" == nothing:* ]] && NAME_SINCE	tests/unit/special-names-check.test.zsh
