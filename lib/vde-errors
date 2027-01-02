@@ -213,12 +213,12 @@ vde_error_container_exists() {
 }
 
 vde_error_permission_denied() {
-    local path="${1}"
+    local denied_path="${1}"
     vde_error_show \
-        "Permission denied: ${path}" \
+        "Permission denied: ${denied_path}" \
         "You don't have the required permissions to access this resource" \
-        "1. Check file permissions: ls -la ${path}
-2. Fix ownership: sudo chown -R \$(whoami):\$(whoami) ${path}
+        "1. Check file permissions: ls -la ${denied_path}
+2. Fix ownership: sudo chown -R \$(whoami):\$(whoami) ${denied_path}
 3. Or run with appropriate permissions" \
         "troubleshooting.md#permission-issues"
 }

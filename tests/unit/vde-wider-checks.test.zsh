@@ -11,17 +11,17 @@ vde_test_env_clear_private_list
 source "${_VDE_SELF:A:h:h:h}/tests/lib/suite-vocabulary.zsh" || exit 1
 zmodload zsh/zselect
 
-# Unit tests: bin/vde-wider-checks.zsh (issue #996). The tool runs the six checks that are run before a push, always all of
-# them, and shows why a step failed where it failed. These scenarios run the real tool on a fixture tree whose six step
+# Unit tests: bin/vde-wider-checks.zsh (issue #996). The tool runs the seven checks that are run before a push, always all of
+# them, and shows why a step failed where it failed. These scenarios run the real tool on a fixture tree whose seven step
 # scripts are stand-ins: each prints what a file beside it says and exits with the status that file gives.
 
 typeset -g ROOT="${_VDE_SELF:A:h:h:h}"
 typeset -g TOOL="${ROOT}/bin/vde-wider-checks.zsh"
 typeset -g FIX="" SCRATCH="" OUT=""
 typeset -gi RC=0
-typeset -ga STEP_SCRIPTS=( vde-enforce-uap.zsh vde-indent-check.zsh vde-mutate.zsh vde-run-touched-suites.zsh vde-gospel-audit.zsh vde-test-size.zsh )
+typeset -ga STEP_SCRIPTS=( vde-enforce-uap.zsh vde-indent-check.zsh vde-special-names-check.zsh vde-mutate.zsh vde-run-touched-suites.zsh vde-gospel-audit.zsh vde-test-size.zsh )
 
-# A fixture tree: the six step scripts, and two catalogue files. A stand-in prints the lines in .out-<its name> (if any) and
+# A fixture tree: the seven step scripts, and two catalogue files. A stand-in prints the lines in .out-<its name> (if any) and
 # exits with the number in .rc-<its name> (0 when there is none), so a scenario sets those two files and runs the tool.
 build_the_fixture() {
     local script
@@ -91,7 +91,7 @@ the_steps_were_reported_in_this_order() {      # the_steps_were_reported_in_this
 every_step_was_reported_once() {
     local step line
     local -i count
-    for step in sovereign-audit indentation catalogues touched-suites gospel-audit test-size; do
+    for step in sovereign-audit indentation special-names catalogues touched-suites gospel-audit test-size; do
         count=0
         for line in "${(@f)OUT}"; do [[ "${line}" == "PASS ${step}"* ]] && count+=1; done
         (( count == 1 )) || { print -r -- "${step} was reported ${count} times"; return 1; }
@@ -117,12 +117,12 @@ the_output_lacks() {
     return 1
 }
 
-six_steps_passed() {
+seven_steps_passed() {
     local line
     local -i count=0
     for line in "${(@f)OUT}"; do [[ "${line}" == "PASS "* ]] && count+=1; done
-    (( count == 6 )) && return 0
-    print -r -- "${count} steps passed, expected 6: ${OUT[1,400]}"
+    (( count == 7 )) && return 0
+    print -r -- "${count} steps passed, expected 7: ${OUT[1,400]}"
     return 1
 }
 
@@ -249,9 +249,9 @@ the_scenarios() {
     make_every_step_pass
     run_the_tool
     it "the tool exits 0" the_tool_exited_with 0
-    it "all six steps are reported as passed" six_steps_passed
-    it "each of the six steps is reported exactly once" every_step_was_reported_once
-    it "the steps are reported in the order they are run" the_steps_were_reported_in_this_order sovereign-audit indentation catalogues touched-suites gospel-audit test-size
+    it "all seven steps are reported as passed" seven_steps_passed
+    it "each of the seven steps is reported exactly once" every_step_was_reported_once
+    it "the steps are reported in the order they are run" the_steps_were_reported_in_this_order sovereign-audit indentation special-names catalogues touched-suites gospel-audit test-size
     it "the report names the repository that was checked" the_output_has_the_line "checking ${FIX}"
     it "a passing step shows the last line of its output" the_output_has_the_line "all clear"
     it "a passing step does not show an earlier line instead of its last" the_output_lacks "test-size: first line of the size report"
@@ -305,7 +305,7 @@ the_scenarios() {
     make_every_step_pass
     run_the_tool_from_the_parent_folder_with_a_relative_root
     it "the tool exits 0" the_tool_exited_with 0
-    it "all six steps are reported as passed" six_steps_passed
+    it "all seven steps are reported as passed" seven_steps_passed
 
     scenario "When the caller's Git variables point at another repository"
     make_every_step_pass

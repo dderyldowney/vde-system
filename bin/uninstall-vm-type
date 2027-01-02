@@ -89,7 +89,7 @@ print_dry_run() {
 }
 
 ask_yes_no() {
-    local prompt="${1}"
+    local question="${1}"
     local default="${2:-n}"
 
     if [[ "${SKIP_CONFIRM}" = "true" ]]; then
@@ -98,13 +98,13 @@ ask_yes_no() {
 
     local yn
     if [[ "${default}" = "y" ]]; then
-        prompt="${prompt} [Y/n]"
+        question="${question} [Y/n]"
     else
-        prompt="${prompt} [y/N]"
+        question="${question} [y/N]"
     fi
 
     while true; do
-        echo -n "${prompt} "
+        echo -n "${question} "
         read -r yn
         yn=${yn:-${default}}
 

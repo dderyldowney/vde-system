@@ -541,10 +541,10 @@ wait_for_container_healthy() {
             return ${VDE_ERR_NOT_FOUND}
         fi
 
-        local status
-        status=$(docker inspect -f '{{.State.Health.Status}}' "${container_id}" 2>/dev/null)
+        local health_status
+        health_status=$(docker inspect -f '{{.State.Health.Status}}' "${container_id}" 2>/dev/null)
 
-        if [[ "${status}" = "healthy" ]]; then
+        if [[ "${health_status}" = "healthy" ]]; then
             return ${VDE_SUCCESS}
         fi
 

@@ -72,6 +72,7 @@ tests/test-logs/
 !tests/flaky-quarantine.txt
 !tests/unit-budget-exceptions.txt
 !tests/unit-size-exceptions.txt
+!.gemini/RULES/special-zsh-names.txt
 !scripts/setup/*.zsh
 !plans/scripts/**/*.log
 !plans/scripts/**/*.txt

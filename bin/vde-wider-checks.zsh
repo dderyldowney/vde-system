@@ -7,11 +7,12 @@ typeset _ZSH_PURE=${(%):-%x}
 #
 # Usage: vde-wider-checks.zsh [--root DIR] [--only STEP[,STEP...]]
 #   --root DIR   the repository to check (default: the repository the current directory is in, else the one this script is in).
-#   --only STEPS the steps to run, a comma-separated list of names (default: all six).
+#   --only STEPS the steps to run, a comma-separated list of names (default: all seven).
 #
 # The steps, always run in this order and always all of them (a failing step does not stop the next one):
 #   sovereign-audit   bin/vde-enforce-uap.zsh
 #   indentation       bin/vde-indent-check.zsh
+#   special-names     bin/vde-special-names-check.zsh
 #   catalogues        bin/vde-mutate.zsh --check on every catalogue in tests/mutations
 #   touched-suites    bin/vde-run-touched-suites.zsh --run
 #   gospel-audit      bin/vde-gospel-audit.zsh
@@ -30,10 +31,11 @@ typeset -g _VDE_SELF="${0:A}"
 zmodload zsh/zselect
 typeset -g ROOT="" LOGS=""
 typeset -gi FAILED=0 STEP_PID=0
-typeset -ga STEP_NAMES=( sovereign-audit indentation catalogues touched-suites gospel-audit test-size )
+typeset -ga STEP_NAMES=( sovereign-audit indentation special-names catalogues touched-suites gospel-audit test-size )
 typeset -gA STEP_SCRIPT=(
     sovereign-audit vde-enforce-uap.zsh
     indentation     vde-indent-check.zsh
+    special-names   vde-special-names-check.zsh
     catalogues      vde-mutate.zsh
     touched-suites  vde-run-touched-suites.zsh
     gospel-audit    vde-gospel-audit.zsh

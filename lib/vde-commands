@@ -331,7 +331,7 @@ vde_stop_all() {
 vde_add_vm_type() {
     local name="${1}"
     local install_cmd="${2}"
-    local aliases="${3:-}"
+    local alias_list="${3:-}"
     shift 3  # Remove first 3 args
 
     # Parse remaining options
@@ -367,7 +367,7 @@ vde_add_vm_type() {
     [[ -n "${svc_port}" ]] && args+=("--svc-port" "${svc_port}")
     [[ -n "${display}" ]] && args+=("--display" "${display}")
     args+=("${name}" "${install_cmd}")
-    [[ -n "${aliases}" ]] && args+=("${aliases}")
+    [[ -n "${alias_list}" ]] && args+=("${alias_list}")
 
     "${VDE_SCRIPTS_DIR}/add-vm-type" "${args[@]}"
 }
