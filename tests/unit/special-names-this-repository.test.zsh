@@ -32,5 +32,9 @@ tests() {
     spec_summary
 }
 
-suite_run setup tests cleanup
+main() {
+    suite_run setup tests cleanup
+}
+
+main "$@"
 exit $?

@@ -162,5 +162,9 @@ tests() {
 
 setup() { :; }
 cleanup() { :; }
-suite_run setup tests cleanup
+main() {
+    suite_run setup tests cleanup
+}
+
+main "$@"
 exit $?

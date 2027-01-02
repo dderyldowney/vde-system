@@ -11,18 +11,18 @@ SN-READ-IGNORED	bin/vde-special-names-check.zsh	note_the_read_targets "${line_nu
 SN-DECLARATION-IGNORED	bin/vde-special-names-check.zsh	note_the_declared_names declaration "${line_number}" "${WORDS[@]}" ;;	: ;;	tests/unit/special-names-check.test.zsh
 SN-EXPORT-IGNORED	bin/vde-special-names-check.zsh	note_the_declared_names export "${line_number}" "${WORDS[@]}" ;;	: ;;	tests/unit/special-names-check.test.zsh
 SN-PRINT-V-IGNORED	bin/vde-special-names-check.zsh	note_the_print_target "${line_number}" "${WORDS[@]}" ;;	: ;;	tests/unit/special-names-check.test.zsh
-SN-ASSIGNMENT-IGNORED	bin/vde-special-names-check.zsh	[[ -n "${match[2]}" ]] || note_a_binding "${match[1]}" assignment "${line_number}"	[[ -n "${match[2]}" ]] || :	tests/unit/special-names-check.test.zsh
-SN-ELEMENT-ASSIGNMENT-JUDGED	bin/vde-special-names-check.zsh	[[ -n "${match[2]}" ]] || note_a_binding "${match[1]}" assignment "${line_number}"	note_a_binding "${match[1]}" assignment "${line_number}"	tests/unit/special-names-check.test.zsh
+SN-ASSIGNMENT-IGNORED	bin/vde-special-names-check.zsh	            note_a_binding "${match[1]}" assignment "${line_number}"	            :	tests/unit/special-names-check.test.zsh
+SN-ELEMENT-ASSIGNMENT-JUDGED	bin/vde-special-names-check.zsh	if [[ -z "${match[2]}" ]] || ! a_table_of_a_module "${match[1]}"; then	if true; then	tests/unit/special-names-check.test.zsh
 SN-COMMENT-JUDGED	bin/vde-special-names-check.zsh	[[ -z "${code_so_far}" || "${code_so_far}" == ${~ends_a_word} ]]	false	tests/unit/special-names-check.test.zsh
 SN-QUOTED-TEXT-JUDGED	bin/vde-special-names-check.zsh	    OPEN_QUOTE="${quote_character}"	    OPEN_QUOTE=''	tests/unit/special-names-check.test.zsh
 SN-HEREDOC-NOT-SKIPPED	bin/vde-special-names-check.zsh	    HEREDOC_END="${match[3]}"	    HEREDOC_END=''	tests/unit/special-names-check.test.zsh
 SN-HEREDOC-NEVER-ENDS	bin/vde-special-names-check.zsh	a_here_document_ends_on "${line}" && { HEREDOC_END=''; HEREDOC_STRIPS_TABS=0; }	a_here_document_ends_on "${line}" && :	tests/unit/special-names-check.test.zsh
 SN-HEREDOC-TABS-KEPT	bin/vde-special-names-check.zsh	(( HEREDOC_STRIPS_TABS )) && line="${line##$'\t'#}"	:	tests/unit/special-names-check.test.zsh
 SN-QUOTE-NEVER-CLOSES	bin/vde-special-names-check.zsh	REST="${REST#*\'}"; OPEN_QUOTE=''; return 0 ;;	REST="${REST#*\'}"; return 0 ;;	tests/unit/special-names-check.test.zsh
-SN-BACKSLASH-OUTSIDE-STRING-IGNORED	bin/vde-special-names-check.zsh	            '\')      CODE+="${before}x"; REST="${REST:1}" ;;	            '\')      CODE+="${before}x" ;;	tests/unit/special-names-check.test.zsh
+SN-BACKSLASH-OUTSIDE-STRING-IGNORED	bin/vde-special-names-check.zsh	                REST="${REST:1}" ;;	                : ;;	tests/unit/special-names-check.test.zsh
 SN-BACKSLASH-IN-STRING-IGNORED	bin/vde-special-names-check.zsh	REST="${REST:1}"            # a backslash protects the next character	:	tests/unit/special-names-check.test.zsh
 SN-PROMPT-NAME-LOST	bin/vde-special-names-check.zsh	[[ "${REST}" =~ ${PROMPT_NAME} ]] && CODE+="${match[1]}?"	:	tests/unit/special-names-check.test.zsh
-SN-PROSE-JUDGED	bin/vde-special-names-check.zsh	(( inside_fence && fence_is_judged )) && judge_one_line_of_code "${line}" "${line_number}"	judge_one_line_of_code "${line}" "${line_number}"	tests/unit/special-names-check.test.zsh
+SN-PROSE-JUDGED	bin/vde-special-names-check.zsh	[[ -n "${fence_character}" ]] && (( fence_is_judged )) && judge_one_line_of_code "${line}" "${line_number}"	judge_one_line_of_code "${line}" "${line_number}"	tests/unit/special-names-check.test.zsh
 SN-EVERY-FENCE-JUDGED	bin/vde-special-names-check.zsh	a_fence_label_is_judged() { [[ "$1" == (|zsh|sh|bash|shell) ]]; }	a_fence_label_is_judged() { true; }	tests/unit/special-names-check.test.zsh
 SN-UNLABELLED-FENCE-SKIPPED	bin/vde-special-names-check.zsh	a_fence_label_is_judged() { [[ "$1" == (|zsh|sh|bash|shell) ]]; }	a_fence_label_is_judged() { [[ "$1" == (zsh|sh|bash|shell) ]]; }	tests/unit/special-names-check.test.zsh
 SN-MARKDOWN-IGNORED	bin/vde-special-names-check.zsh	if [[ "${file}" == *.md ]]; then	if false; then	tests/unit/special-names-check.test.zsh
@@ -30,18 +30,36 @@ SN-SHEBANG-IGNORED	bin/vde-special-names-check.zsh	    [[ "${first_line}" == '#!
 SN-BASH-SCRIPT-JUDGED	bin/vde-special-names-check.zsh	    [[ "${first_line}" == '#!'*zsh* ]]	    [[ "${first_line}" == '#!'*sh* ]]	tests/unit/special-names-check.test.zsh
 SN-EVERY-FILE-JUDGED	bin/vde-special-names-check.zsh	[[ "${file}" == *.zsh ]] && return 0	return 0	tests/unit/special-names-check.test.zsh
 SN-FINDINGS-EXIT-ZERO	bin/vde-special-names-check.zsh	    (( FINDING_COUNT == 0 ))	    true	tests/unit/special-names-check.test.zsh
-SN-NAMES-FILE-NOT-REQUIRED	bin/vde-special-names-check.zsh	load_the_names "${names_file}" || { print_the_problem "cannot read the names file: ${names_file}"; return 2; }	load_the_names "${names_file}" || :	tests/unit/special-names-check.test.zsh
+SN-NAMES-FILE-NOT-REQUIRED	bin/vde-special-names-check.zsh	    load_the_names "${names_file}" || return 2	    load_the_names "${names_file}" || :	tests/unit/special-names-check.test.zsh
 SN-UNKNOWN-OPTION-ACCEPTED	bin/vde-special-names-check.zsh	*)       print_the_problem "unknown argument: $1"; return 2 ;;	*)       shift ;;	tests/unit/special-names-check.test.zsh
 SN-MISSING-FOLDER-ACCEPTED	bin/vde-special-names-check.zsh	[[ -d "${root}" ]] || { print_the_problem "not a directory: ${root}"; return 2; }	:	tests/unit/special-names-check.test.zsh
 SN-SINGULAR-LOST	bin/vde-special-names-check.zsh	(( FINDING_COUNT == 1 )) && noun='finding'	:	tests/unit/special-names-check.test.zsh
-SN-PREFILTER-DROPS-LOCAL	bin/vde-special-names-check.zsh	(for|select|read|local|typeset|declare|integer|float|readonly|private|export|print|printf)[[:space:]]+(.*[^A-Za-z0-9_])?(${names})	(for|select|read|typeset|declare|integer|float|readonly|private|export|print|printf)[[:space:]]+(.*[^A-Za-z0-9_])?(${names})	tests/unit/special-names-check.test.zsh
-SN-FASTPATH-DROPS-READ	bin/vde-special-names-check.zsh	*(for|select|read|local|typeset|declare|integer|float|readonly|private|export|print)* || "$1" == *=*	*(for|select|local|typeset|declare|integer|float|readonly|private|export|print)* || "$1" == *=*	tests/unit/special-names-check.test.zsh
+SN-PREFILTER-DROPS-LOCAL	bin/vde-special-names-check.zsh	local keywords='for|select|read|local|typeset	local keywords='for|select|read|typeset	tests/unit/special-names-check.test.zsh
+SN-FASTPATH-DROPS-READ	bin/vde-special-names-check.zsh	*(for|select|read|local|typeset|declare|integer|float|readonly|private|export|print|let|vared|getopts)* || "$1" == *=*	*(for|select|local|typeset|declare|integer|float|readonly|private|export|print|let|vared|getopts)* || "$1" == *=*	tests/unit/special-names-check.test.zsh
 SN-STATEMENTS-NOT-SPLIT	bin/vde-special-names-check.zsh	code="${code//${~separators}/;}"	:	tests/unit/special-names-check.test.zsh
 SN-LEADING-KEYWORD-KEPT	bin/vde-special-names-check.zsh	(then|do|else|elif|if|while|until|'!'|time|builtin|command|noglob|nocorrect|exec)	(do|else|elif|if|while|until|'!'|time|builtin|command|noglob|nocorrect|exec)	tests/unit/special-names-check.test.zsh
-SN-PRINTING-MODE-JUDGED	bin/vde-special-names-check.zsh	[[ "${word}" == -[[:alpha:]]#[pfT]* ]] && return 0	:	tests/unit/special-names-check.test.zsh
+SN-PRINTING-MODE-JUDGED	bin/vde-special-names-check.zsh	[[ "${word}" == -[[:alpha:]]#[pf]* ]] && return 0	true	tests/unit/special-names-check.test.zsh
 SN-TIED-TEXT-LOST	bin/vde-special-names-check.zsh	tied:*)    print -r -- "tied to ${attribute#tied:}" ;;	tied:*)    print -r -- "tied" ;;	tests/unit/special-names-check.test.zsh
 SN-READONLY-TEXT-LOST	bin/vde-special-names-check.zsh	readonly)  print -r -- 'read-only' ;;	readonly)  print -r -- 'locked' ;;	tests/unit/special-names-check.test.zsh
 SN-NAMES-FILE-MOVED	bin/vde-special-names-check.zsh	/.gemini/RULES/special-zsh-names.txt"	/.gemini/RULES/other-names.txt"	tests/unit/special-names-check.test.zsh
 SN-TRACKS-NOTHING-NOT-WALKED	bin/vde-special-names-check.zsh	    (( ${#FILES} )) && return 0	    return 0	tests/unit/special-names-check.test.zsh
 SN-EMPTY-LIST-WAITS-ON-INPUT	bin/vde-special-names-check.zsh	    (( ${#full_names} )) || return 0      # grep with no file to read would wait for input	    :	tests/unit/special-names-check.test.zsh
 SN-TREE-LOCAL-PATH-RETURNS	lib/vde-errors	local denied_path="${1}"	local path="${1}"	tests/unit/special-names-this-repository.test.zsh
+SN-ELEMENT-OF-ANY-NAME-EXEMPT	bin/vde-special-names-check.zsh	if [[ -z "${match[2]}" ]] || ! a_table_of_a_module "${match[1]}"; then	if [[ -z "${match[2]}" ]]; then	tests/unit/special-names-check.test.zsh
+SN-READ-DELIMITER-TAKEN	bin/vde-special-names-check.zsh	[[ "${word}" == -[[:alpha:]]#d ]] && skip_next=1	true	tests/unit/special-names-check.test.zsh
+SN-LET-IGNORED	bin/vde-special-names-check.zsh	note_the_let_targets "${line_number}" "${WORDS[@]}" ;;	: ;;	tests/unit/special-names-check.test.zsh
+SN-VARED-IGNORED	bin/vde-special-names-check.zsh	note_the_vared_target "${line_number}" "${WORDS[@]}" ;;	: ;;	tests/unit/special-names-check.test.zsh
+SN-GETOPTS-IGNORED	bin/vde-special-names-check.zsh	note_the_getopts_target "${line_number}" "${WORDS[@]}" ;;	: ;;	tests/unit/special-names-check.test.zsh
+SN-VARED-OPTION-TEXT-TAKEN	bin/vde-special-names-check.zsh	[[ "${word}" == -[pgrMmif] ]] && skip_next=1	true	tests/unit/special-names-check.test.zsh
+SN-TIE-RETURNS-EARLY	bin/vde-special-names-check.zsh	[[ "${word}" == -[[:alpha:]]#[pf]* ]] && return 0	[[ "${word}" == -[[:alpha:]]#[pfT]* ]] && return 0	tests/unit/special-names-check.test.zsh
+SN-QUOTED-NAME-LOST	bin/vde-special-names-check.zsh	if keep_a_quoted_name "${quote_character}"; then	if false; then	tests/unit/special-names-check.test.zsh
+SN-SUBSTITUTION-NOT-JUDGED	bin/vde-special-names-check.zsh	    CODE+="${SUBSTITUTED_CODE}"	    :	tests/unit/special-names-check.test.zsh
+SN-SUBSTITUTION-KEPT-WITH-ITS-QUOTES	bin/vde-special-names-check.zsh	cut_a_substitution "${inner}"	CUT_SUBSTITUTION="${inner}"	tests/unit/special-names-check.test.zsh
+SN-CONTINUATION-NOT-JOINED	bin/vde-special-names-check.zsh	CARRIED_CODE="${CODE} "	CARRIED_CODE=''	tests/unit/special-names-check.test.zsh
+SN-CONTINUATION-LINE-NUMBER-LOST	bin/vde-special-names-check.zsh	        line_number=${CARRIED_LINE_NUMBER}	        :	tests/unit/special-names-check.test.zsh
+SN-CONTINUED-BINDING-NOT-A-CANDIDATE	bin/vde-special-names-check.zsh	shaped_like_a_binding+="|${word_start}(${keywords})([[:space:]].*)?	shaped_like_a_binding+="|${word_start}(${keywords})ZZZ	tests/unit/special-names-check.test.zsh
+SN-TILDE-FENCE-IGNORED	bin/vde-special-names-check.zsh	(`{3,}|~{3,})	(`{3,})	tests/unit/special-names-check.test.zsh
+SN-SHORT-FENCE-CLOSES	bin/vde-special-names-check.zsh	${#marks} -ge ${fence_length}	${#marks} -ge 3	tests/unit/special-names-check.test.zsh
+SN-OTHER-FENCE-CHARACTER-CLOSES	bin/vde-special-names-check.zsh	"${marks[1]}" == "${fence_character}" && 		tests/unit/special-names-check.test.zsh
+SN-SEARCH-FAILURE-IGNORED	bin/vde-special-names-check.zsh	(( grep_exit <= 1 )) || return 1	:	tests/unit/special-names-check.test.zsh
+SN-ODD-NAME-ACCEPTED	bin/vde-special-names-check.zsh	an_identifier "${fields[1]}" || { print_the_problem "not a plain name in the names file: ${fields[1]}"; return 1; }	:	tests/unit/special-names-check.test.zsh

@@ -22,7 +22,7 @@ typeset -g TOOL="${ROOT}/bin/vde-special-names-check.zsh"
 typeset -g SCRATCH=""
 
 setup() {
-    SCRATCH="$(mktemp -d /tmp/vde-XXXXXX)" || return 1
+    SCRATCH="$(mktemp -d "$(vde_test_env_dir)/special-names.XXXXXX")" || return 1
 }
 
 cleanup() {
@@ -141,6 +141,18 @@ typeset -ga BOUND_FORMS=(
     'a result name used as a loop variable@@for REPLY in a b; do :; done@@REPLY'
     'a name after an escaped quote outside a string@@echo \"; local status@@status'
     'a name after a string that holds an escaped quote@@print -r -- "a \" b"; local status@@status'
+    'an element of an array the shell ties to a scalar@@path[1]=/tmp@@path'
+    'a let target@@let status=1@@status'
+    'a vared target@@vared path@@path'
+    'a vared target after an option that takes a text@@vared -p "Go: " path@@path'
+    'a getopts target@@getopts "ab" path@@path'
+    'the scalar of a tied pair@@typeset -T path LIST_ITEMS@@path'
+    'the array of a tied pair@@typeset -T LIST_TEXT path :@@path'
+    'a read target written in double quotes@@read -r "path"@@path'
+    'a declared name written in double quotes@@local "status"@@status'
+    'a loop variable written in double quotes@@for "argv" in a b; do :; done@@argv'
+    'a read inside a command substitution in a string@@print -r -- "$(read -r path)"@@path'
+    'a declaration inside a command substitution in a string@@file_name="$(local status)"@@status'
 )
 
 # --- What is accepted ---------------------------------------------------------------------------------------------------------
@@ -166,6 +178,16 @@ typeset -ga FINE_FORMS=(
     'a function whose name is a special word@@status_of() { :; }'
     'one element of a special table set on purpose@@options[extglob]=on'
     'a function defined through the special table@@functions[exit]=exit_with_cleanup'
+    'a delimiter that is a special name is not a target@@read -d status file_name'
+    'a delimiter in a cluster of options is not a target@@read -rd status file_name'
+    'a quoted special word as an argument@@echo "path" "status"'
+    'a quoted special word in the list of a loop@@for file_name in "path" "status"; do :; done'
+    'a vared target that is a fine name@@vared new_text'
+    'the text of a vared option is not a target@@vared -p prompt new_text'
+    'a getopts target that is a fine name@@getopts "ab" option_letter'
+    'a let target that is a fine name@@let count=1'
+    'a tied pair of fine names@@typeset -T LIST_TEXT list_items :'
+    'one element of a module table set on purpose@@mapfile[notes.txt]=text'
     'printing a special name binds nothing@@typeset -p status'
     'listing a function binds nothing@@typeset -f status'
     'a default assigned inside an expansion of a fine name@@print -r -- ${file_path:-none}'
@@ -200,6 +222,9 @@ tests() {
     it "The report names the line of the finding" the_tool_reports a.zsh $'true\ntrue\nfor path in a; do :; done' 'a.zsh:3:'
     it "Every finding is reported, not only the first" the_tool_reports a.zsh $'for path in a; do :; done\nlocal status' '2 special-name findings'
     it "A script known only by its shebang is judged" the_tool_reports tool $'#!/usr/bin/env zsh\nlocal status' 'tool:2:'
+    it "A binding continued on the next line is reported at the line where it starts" the_tool_reports a.zsh $'true\nread -r first \\\n    path' 'a.zsh:2:'
+    it "A binding continued on the last line of a file is judged" the_tool_reports a.zsh $'true\nlocal status \\' 'a.zsh:2:'
+    it "The line after a continued binding is numbered right" the_tool_reports a.zsh $'read -r first \\\n    second\nlocal status' 'a.zsh:3:'
 
     scenario "A name that only looks like a special one is accepted, and so is a special name used for its own job"
     it_finds_nothing "Each fine form is accepted" no_row_is_reported "${FINE_FORMS[@]}"
@@ -210,6 +235,7 @@ tests() {
     it "The body of a quoted here-document is not judged" the_tool_accepts a.zsh $'cat <<\'EOF\'\nlocal status\nEOF\ntrue'
     it "The body of an indented here-document is not judged" the_tool_accepts a.zsh $'cat <<-EOF\n\tlocal status\n\tEOF\ntrue'
     it "A tab-indented ending word ends an indented here-document, so the next line is judged" the_tool_reports a.zsh $'cat <<-EOF\n\tbody\n\tEOF\nlocal status' 'a.zsh:4:'
+    it "Quoted text inside a command substitution in a string is not judged" the_tool_accepts a.zsh $'print -r -- "$(print -r -- \'first; local status ok\')"'
     it "A line after a here-document is judged again" the_tool_reports a.zsh $'cat <<EOF\nx\nEOF\nlocal status' 'a.zsh:4:'
     it "A string that runs over several lines is not judged" the_tool_accepts a.zsh $'print -r -- \'first\nlocal status\nlast\'\ntrue'
     it "A text quoted in the ANSI-C way with an escaped quote does not hide the next command" the_tool_reports a.zsh $'print -r -- $\'it\\\'s\'; local status' 'a.zsh:1:'
@@ -224,6 +250,9 @@ tests() {
     it "The same words in prose are not judged" the_tool_accepts README.md $'Never write `for path in a b` or local status in prose.'
     it "An example of another language is not judged" the_tool_accepts README.md $'```python\nfor path in a:\n    status = 1\n```'
     it "A line after an example is prose again" the_tool_accepts README.md $'```zsh\ntrue\n```\nlocal status'
+    it "An example fenced with tildes is judged" the_tool_reports README.md $'~~~zsh\nfor path in a b; do :; done\n~~~' 'README.md:2:'
+    it "A fence of four backticks is not closed by a fence of three, so the example goes on" the_tool_reports README.md $'````zsh\n```\nfor path in a b; do :; done\n````' 'README.md:3:'
+    it "A fence of tildes is not closed by backticks" the_tool_reports README.md $'~~~zsh\n```\nlocal status\n~~~' 'README.md:3:'
 
     scenario "The tool reports clearly"
     it "A clean tree ends with status 0 and says so" the_tool_accepts a.zsh 'print hello'
@@ -234,6 +263,8 @@ tests() {
     it "A folder that does not exist is refused with status 2" tool_refuses_a_missing_folder
     it "A missing names file is refused with status 2" tool_refuses_a_missing_names_file
     it "A name added to the names file is judged too" tool_judges_a_name_from_its_own_file
+    it "A name that is not a plain word is refused with status 2" tool_refuses_a_name_that_is_not_a_plain_word
+    it "A file that cannot be read is never reported as clean" tool_fails_when_a_file_cannot_be_read
 
     spec_summary
 }
@@ -267,15 +298,26 @@ tool_judges_a_git_tree_that_tracks_nothing() {
     [[ "${output}" == *'a.zsh:1:'* ]] || { print -r -- "expected a.zsh:1: in: ${output}"; return 1; }
 }
 
+# a_time_limit_command: prints the command that stops a program after some seconds: timeout, or gtimeout where GNU coreutils is
+# installed under that name (macOS); fails when neither exists.
+a_time_limit_command() {
+    local candidate
+    for candidate in timeout gtimeout; do
+        command -v "${candidate}" >/dev/null 2>&1 && { print -r -- "${candidate}"; return 0; }
+    done
+    return 1
+}
+
 # A folder with no file to judge must not make the tool wait for input (a prefilter given no file would read the terminal). Its input
 # is a pipe that is held open and never written to, and the run is bounded, so a wait shows as exit 124.
 tool_does_not_wait_for_input_in_an_empty_folder() {
-    local empty_dir="${SCRATCH}/no-files" input_pipe="${SCRATCH}/held-open" output
+    local empty_dir="${SCRATCH}/no-files" input_pipe="${SCRATCH}/held-open" output time_limit_command
     local -i held_open exit_code
+    time_limit_command="$(a_time_limit_command)" || { print -r -- "this test needs timeout (GNU coreutils; gtimeout on macOS) and found neither"; return 1; }
     mkdir -p -- "${empty_dir}"
     mkfifo "${input_pipe}" || return 1
     exec {held_open}<>"${input_pipe}"
-    output="$(timeout 10 zsh "${TOOL}" --root "${empty_dir}" <&${held_open} 2>&1)"
+    output="$("${time_limit_command}" 10 zsh "${TOOL}" --root "${empty_dir}" <&${held_open} 2>&1)"
     exit_code=$?
     exec {held_open}>&-
     (( exit_code == 0 )) || { print -r -- "expected exit 0; got ${exit_code}: ${output}"; return 1; }
@@ -301,8 +343,35 @@ tool_judges_a_name_from_its_own_file() {
     tree_dir="$(make_tree a.zsh 'local widget_name status')" || return 1
     output="$(the_tool_in "${tree_dir}" --names "${names_file}")"
     (( $? == 1 )) || { print -r -- "expected exit 1; got: ${output}"; return 1; }
-    [[ "${output}" == *"'widget_name'"* && "${output}" != *"'status'"* ]] || print -r -- "expected only widget_name in: ${output}"
+    [[ "${output}" == *"'widget_name'"* && "${output}" != *"'status'"* ]] || { print -r -- "expected only widget_name in: ${output}"; return 1; }
 }
 
-suite_run setup tests cleanup
+# A name that is not a plain word would be read as a pattern by the search for candidate files, so the tool refuses it.
+tool_refuses_a_name_that_is_not_a_plain_word() {
+    local tree_dir output names_file="${SCRATCH}/odd-names.txt"
+    print -r -- '(odd never special' > "${names_file}"
+    tree_dir="$(make_tree a.zsh 'true')" || return 1
+    output="$(the_tool_in "${tree_dir}" --names "${names_file}")"
+    (( $? == 2 )) || { print -r -- "expected exit 2; got: ${output}"; return 1; }
+    [[ "${output}" == *'not a plain name in the names file: (odd'* ]] || { print -r -- "expected the refusal to name the odd name; got: ${output}"; return 1; }
+}
+
+# A scan that could not read a file did not judge it: it must say so and fail, never report clean. (A user who can read every file,
+# root, cannot make a file unreadable, so the test has nothing to show there.)
+tool_fails_when_a_file_cannot_be_read() {
+    local tree_dir output
+    (( EUID == 0 )) && return 0
+    tree_dir="$(make_tree a.zsh 'local status')" || return 1
+    chmod 000 "${tree_dir}/a.zsh" || return 1
+    output="$(the_tool_in "${tree_dir}")"
+    local -i exit_code=$?
+    chmod 600 "${tree_dir}/a.zsh"
+    (( exit_code == 2 )) || { print -r -- "expected exit 2; got ${exit_code}: ${output}"; return 1; }
+}
+
+main() {
+    suite_run setup tests cleanup
+}
+
+main "$@"
 exit $?
